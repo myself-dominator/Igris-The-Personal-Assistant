@@ -1,0 +1,354 @@
+<#
+.SYNOPSIS
+Start the local Igris stack automatically at Windows sign-in.
+
+.EXAMPLE
+.\deploy\windows\igris-startup.ps1 install
+
+.EXAMPLE
+.\deploy\windows\igris-startup.ps1 status
+#>
+
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)]
+    [ValidateSet('install', 'run', 'status', 'uninstall', 'login-briefing')]
+    [string] $Command = 'status',
+    [switch] $OpenBrowser,
+    [switch] $Once,
+    [switch] $RegisterOnly
+)
+
+$ErrorActionPreference = 'Stop'
+$taskName = 'Igris-OpenJarvis'
+$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$jarvis = Join-Path $projectRoot '.venv\Scripts\jarvis.exe'
+$ollamaUrl = 'http://127.0.0.1:11434'
+$apiUrl = 'http://127.0.0.1:8000'
+$webUrl = 'http://127.0.0.1:5173'
+$logDirectory = Join-Path $env:LOCALAPPDATA 'Igris\logs'
+$headers = @{}
+if ($env:OPENJARVIS_API_KEY) { $headers.Authorization = "Bearer $env:OPENJARVIS_API_KEY" }
+
+function Test-Service([string] $Service) {
+    try {
+        switch ($Service) {
+            'Ollama' {
+                $result = Invoke-RestMethod "$ollamaUrl/api/version" -TimeoutSec 3
+                return [bool]$result.version
+            }
+            'Igris API' {
+                $health = Invoke-RestMethod "$apiUrl/health" -TimeoutSec 3
+                return $health.status -eq 'ok'
+            }
+            'Web app' {
+                $page = Invoke-WebRequest $webUrl -UseBasicParsing -TimeoutSec 3
+                return $page.Content -match '<title>\s*(OpenJarvis|Igris)\s*</title>'
+            }
+        }
+    } catch { return $false }
+    return $false
+}
+
+function Wait-Service([string] $Service, [System.Diagnostics.Process] $Process, [int] $Seconds = 90) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        if (Test-Service $Service) { return }
+        if ($Process -and $Process.HasExited) {
+            throw "$Service exited with code $($Process.ExitCode). See $logDirectory and the OpenJarvis server log."
+        }
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "$Service did not become ready. See $logDirectory and the OpenJarvis server log."
+}
+
+function Start-HiddenProcess([string] $Executable, [string[]] $Arguments, [string] $LogName, [string] $WorkingDirectory = $projectRoot) {
+    $launch = @{
+        FilePath = $Executable
+        ArgumentList = $Arguments
+        WorkingDirectory = $WorkingDirectory
+        WindowStyle = 'Hidden'
+        PassThru = $true
+    }
+    try {
+        New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+        return Start-Process @launch `
+            -RedirectStandardOutput (Join-Path $logDirectory "$LogName.out.log") `
+            -RedirectStandardError (Join-Path $logDirectory "$LogName.err.log")
+    } catch [System.UnauthorizedAccessException] {
+        $script:logDirectory = Join-Path ([IO.Path]::GetTempPath()) 'Igris-startup-logs'
+        New-Item -ItemType Directory -Path $script:logDirectory -Force | Out-Null
+        Write-Warning "Using $script:logDirectory for startup logs."
+    }
+    Start-Process @launch `
+        -RedirectStandardOutput (Join-Path $logDirectory "$LogName.out.log") `
+        -RedirectStandardError (Join-Path $logDirectory "$LogName.err.log")
+}
+
+function Get-IgrisNode {
+    # fnm's shell hook is absent in a scheduled task. Use its stable alias.
+    $fnm = Join-Path $env:APPDATA 'fnm\aliases\default'
+    $systemNode = Join-Path $env:ProgramFiles 'nodejs'
+    $bundledNode = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin'
+    $candidates = @($fnm, $systemNode, $bundledNode) | ForEach-Object { Join-Path $_ 'node.exe' }
+    $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+    if ($nodeCommand) { $candidates += $nodeCommand.Source }
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        try {
+            $version = & $candidate --version 2>$null
+            if ($LASTEXITCODE -eq 0 -and $version -match '^v\d+\.\d+\.\d+') { return $candidate }
+        } catch { continue }
+    }
+    throw 'No runnable Node.js executable was found. Check the fnm default or the Node.js installation.'
+}
+
+function Connect-TaskScheduler {
+    $scheduler = New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    return $scheduler
+}
+
+function Get-StartupTask($Folder) {
+    try { return $Folder.GetTask($taskName) }
+    catch {
+        # Task Scheduler returns HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND).
+        if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
+        return $null
+    }
+}
+
+function Get-StartupShortcutPath {
+    $startupDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
+    if ($startupDirectory) { return (Join-Path $startupDirectory 'Igris-OpenJarvis.lnk') }
+    return $null
+}
+
+function Play-IgrisSignInBriefing {
+    $playback = $null
+    try {
+        $ready = $false
+        for ($attempt = 0; $attempt -lt 6; $attempt++) {
+            try {
+                $prefs = Invoke-RestMethod "$apiUrl/v1/tasks/preferences" -Headers $headers -TimeoutSec 5
+                $ready = $null -ne $prefs -and $prefs -isnot [string]
+            } catch {}
+            if ($ready) { break }
+            Start-Sleep -Seconds 3
+        }
+        if (-not $ready) {
+            Write-Warning 'The running Igris API does not have the personal update routes ready.'
+            return
+        }
+        $playback = (Invoke-RestMethod "$apiUrl/v1/tasks/voice/login" -Method Post -Headers $headers -TimeoutSec 75).playback
+        if (-not $playback) { return }
+        foreach ($item in $playback.items) {
+            $body = @{ text = $item.text; speed = 1.35; personal = $true }
+            if ($playback.voice_id) { $body.voice_id = $playback.voice_id }
+            $response = Invoke-WebRequest "$apiUrl/v1/speech/synthesize" -UseBasicParsing -Method Post `
+                -Headers $headers -ContentType 'application/json; charset=utf-8' `
+                -Body ($body | ConvertTo-Json -Compress) -TimeoutSec 60
+            $audioStream = $response.RawContentStream
+            $audioStream.Position = 0
+            $player = [System.Media.SoundPlayer]::new($audioStream)
+            try { $player.PlaySync() }
+            finally {
+                $player.Dispose()
+                $audioStream.Dispose()
+            }
+            Invoke-RestMethod "$apiUrl/v1/tasks/voice/progress" -Method Post -Headers $headers `
+                -ContentType 'application/json' -Body (@{token=$playback.token; key=$item.key} | ConvertTo-Json -Compress) | Out-Null
+        }
+    } catch {
+        Write-Warning 'Igris could not finish playing the sign-in briefing.'
+    } finally {
+        if ($playback) {
+            try {
+                Invoke-RestMethod "$apiUrl/v1/tasks/voice/progress" -Method Post -Headers $headers `
+                    -ContentType 'application/json' -Body (@{token=$playback.token} | ConvertTo-Json -Compress) | Out-Null
+            } catch {}
+        }
+    }
+}
+
+function Start-Igris {
+    $mutex = [System.Threading.Mutex]::new($false, 'Local\IgrisOpenJarvisStartup')
+    $locked = $false
+    try {
+        try { $locked = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+        if (-not $locked) { return }
+
+        if (-not (Test-Service 'Ollama')) {
+            $ollama = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+            if (-not (Test-Path -LiteralPath $ollama)) {
+                $commandInfo = Get-Command ollama.exe -ErrorAction SilentlyContinue
+                if (-not $commandInfo) { throw 'Ollama is not installed.' }
+                $ollama = $commandInfo.Source
+            }
+            $process = Start-HiddenProcess $ollama @('serve') 'ollama'
+            Wait-Service 'Ollama' $process
+        }
+
+        if (-not (Test-Service 'Igris API')) {
+            $process = Start-HiddenProcess $jarvis @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
+            $process.WaitForExit(30000) | Out-Null
+            if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
+                throw "OpenJarvis could not start. See $logDirectory\backend-launch.err.log."
+            }
+            Wait-Service 'Igris API' $null
+        }
+
+        if (-not (Test-Service 'Web app')) {
+            $node = Get-IgrisNode
+            if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\node_modules\vite\bin\vite.js'))) {
+                throw 'Install the frontend dependencies once before registering startup.'
+            }
+            $env:VITE_API_URL = ''
+            $env:OPENJARVIS_VITE_PROXY_TARGET = $apiUrl
+            $viteArgs = @('node_modules/vite/bin/vite.js')
+            if (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\.igris-web\index.html')) {
+                $viteArgs += @('preview', '--outDir', '.igris-web')
+            }
+            $viteArgs += @('--host', '127.0.0.1', '--port', '5173', '--strictPort')
+            $process = Start-HiddenProcess $node $viteArgs 'frontend' (Join-Path $projectRoot 'frontend')
+            Wait-Service 'Web app' $process
+        }
+
+        try {
+            $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+            $voiceHotkey = Join-Path $PSScriptRoot 'igris-voice-hotkey.ps1'
+            Start-HiddenProcess $powershell @('-NoProfile', '-NonInteractive', '-File', ('"' + $voiceHotkey + '"')) 'voice-hotkey' | Out-Null
+        } catch {
+            Write-Warning 'Igris could not start the Windows voice shortcut helper.'
+        }
+
+        if ($OpenBrowser) { Start-Process $webUrl }
+        Write-Host "Igris is ready at $webUrl"
+        if (-not $Once) {
+            try {
+                $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+                Start-HiddenProcess $powershell @(
+                    '-NoProfile', '-NonInteractive', '-File', ('"' + $PSCommandPath + '"'), 'login-briefing'
+                ) 'login-briefing' | Out-Null
+            } catch {
+                Write-Warning 'Igris could not start the sign-in briefing player.'
+            }
+        }
+    } finally {
+        if ($locked) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+switch ($Command) {
+    'login-briefing' {
+        Start-Sleep -Seconds 30
+        if (Test-Service 'Web app') { Play-IgrisSignInBriefing }
+    }
+    'install' {
+        if (-not (Test-Path -LiteralPath $jarvis)) { throw "OpenJarvis is not installed in $projectRoot\.venv." }
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+        $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" run"
+        if ($OpenBrowser) { $arguments += ' -OpenBrowser' }
+        try {
+            $scheduler = Connect-TaskScheduler
+            $definition = $scheduler.NewTask(0)
+            $definition.RegistrationInfo.Description = 'Start the local Igris stack after sign-in'
+            $definition.Principal.UserId = $user
+            $definition.Principal.LogonType = 3  # Interactive token
+            $definition.Principal.RunLevel = 0  # Limited
+            $trigger = $definition.Triggers.Create(9)  # Logon
+            $trigger.UserId = $user
+            $trigger.Delay = 'PT45S'
+            $action = $definition.Actions.Create(0)  # Executable
+            $action.Path = $powershell
+            $action.Arguments = $arguments
+            $action.WorkingDirectory = $projectRoot
+            $settings = $definition.Settings
+            $settings.DisallowStartIfOnBatteries = $false
+            $settings.StopIfGoingOnBatteries = $false
+            $settings.StartWhenAvailable = $true
+            $settings.MultipleInstances = 2  # Ignore a duplicate start
+            $settings.ExecutionTimeLimit = 'PT0S'
+            $task = $scheduler.GetFolder('\').RegisterTaskDefinition($taskName, $definition, 6, $user, $null, 3, $null)
+        } catch {
+            $taskError = $_.Exception.GetBaseException().Message
+            $shortcutPath = Get-StartupShortcutPath
+            if (-not $shortcutPath) { throw "Task Scheduler: $taskError. The Windows Startup folder is unavailable." }
+            try {
+                $shell = New-Object -ComObject 'WScript.Shell'
+                New-Item -ItemType Directory -Path (Split-Path -Parent $shortcutPath) -Force | Out-Null
+                $shortcut = $shell.CreateShortcut($shortcutPath)
+                $shortcut.TargetPath = $powershell
+                $shortcut.Arguments = $arguments
+                $shortcut.WorkingDirectory = $projectRoot
+                $shortcut.WindowStyle = 7
+                $shortcut.Save()
+            } catch {
+                throw "Task Scheduler: $taskError. Startup shortcut: $($_.Exception.GetBaseException().Message)"
+            }
+            Write-Host 'Installed the Igris Startup shortcut. Igris starts automatically at sign-in.'
+            if (-not $RegisterOnly) {
+                Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden
+            }
+            return
+        }
+        $shortcutPath = Get-StartupShortcutPath
+        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) { Remove-Item -LiteralPath $shortcutPath }
+        Write-Host "Registered $taskName. Igris starts automatically at sign-in."
+        if (-not $RegisterOnly) {
+            try { $task.Run($null) | Out-Null } catch { Write-Warning 'The task was registered but could not be started immediately.' }
+        }
+    }
+    'run' {
+        try {
+            Start-Igris
+        } catch {
+            $failure = $_
+            try {
+                New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+                Add-Content -LiteralPath (Join-Path $logDirectory 'startup.log') `
+                    -Value "$(Get-Date -Format s) $($failure.Exception.Message)"
+            } catch { }
+            throw $failure
+        }
+    }
+    'status' {
+        try {
+            $task = Get-StartupTask ((Connect-TaskScheduler).GetFolder('\'))
+            if ($task) {
+                $state = @('unknown', 'disabled', 'queued', 'ready', 'running')[[int]$task.State]
+                Write-Host "Startup task: $state (last result $($task.LastTaskResult))"
+            } else { Write-Host 'Startup task: not registered' }
+        } catch { Write-Host "Startup task: $($_.Exception.GetBaseException().Message)" }
+        $shortcutPath = Get-StartupShortcutPath
+        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) { Write-Host 'Startup shortcut: installed' }
+        else { Write-Host 'Startup shortcut: not installed' }
+        foreach ($service in @('Ollama', 'Igris API', 'Web app')) {
+            $state = if (Test-Service $service) { 'ready' } else { 'offline' }
+            Write-Host "${service}: $state"
+        }
+        try {
+            $info = Invoke-RestMethod "$apiUrl/v1/info" -Headers $headers -TimeoutSec 3
+            if ($info.model) { Write-Host "Model: $($info.model)" }
+        } catch { }
+        Write-Host "Web app: $webUrl"
+    }
+    'uninstall' {
+        $shortcutPath = Get-StartupShortcutPath
+        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
+            Remove-Item -LiteralPath $shortcutPath
+            Write-Host 'Removed the Igris Startup shortcut.'
+        }
+        try {
+            $folder = (Connect-TaskScheduler).GetFolder('\')
+            $task = Get-StartupTask $folder
+            if ($task) {
+                if ($task.State -eq 4) { $task.Stop(0) }
+                $folder.DeleteTask($taskName, 0)
+                Write-Host "Removed $taskName."
+            }
+        } catch { Write-Warning "Could not check Task Scheduler: $($_.Exception.GetBaseException().Message)" }
+    }
+}

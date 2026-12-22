@@ -26,6 +26,7 @@ _AGENT_EVENTS = {
     EventType.AGENT_CHECKPOINT_SAVED,
     EventType.TOOL_CALL_START,
     EventType.TOOL_CALL_END,
+    EventType.BROWSER_PREVIEW,
     EventType.INFERENCE_START,
     EventType.INFERENCE_END,
 }
@@ -52,6 +53,8 @@ def create_ws_router(event_bus: EventBus) -> Any:
             # tick_start/end pass the filter and the trace looks empty).
             data = event.data or {}
             event_agent = data.get("agent_id") or data.get("agent")
+            if event.event_type == EventType.BROWSER_PREVIEW and not agent_filter:
+                continue
             if agent_filter and event_agent != agent_filter:
                 continue
             try:

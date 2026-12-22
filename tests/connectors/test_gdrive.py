@@ -73,6 +73,42 @@ def test_not_connected(connector) -> None:
     assert connector.is_connected() is False
 
 
+def test_folder_tree_keeps_paginated_files_under_their_actual_parents(connector):
+    folder_type = "application/vnd.google-apps.folder"
+    pages = {
+        ("'root' in parents and trashed = false", None): {
+            "files": [{"id": "alpha", "name": "Alpha", "mimeType": folder_type}],
+            "nextPageToken": "next",
+        },
+        ("'root' in parents and trashed = false", "next"): {
+            "files": [
+                {"id": "beta", "name": "Beta", "mimeType": folder_type},
+                {"id": "root-file", "name": "root.txt", "mimeType": "text/plain"},
+            ],
+        },
+        ("'alpha' in parents and trashed = false", None): {
+            "files": [{"id": "a-file", "name": "same.txt", "mimeType": "text/plain"}],
+        },
+        ("'beta' in parents and trashed = false", None): {
+            "files": [{"id": "b-file", "name": "same.txt", "mimeType": "text/plain"}],
+        },
+    }
+    with patch("openjarvis.connectors.gdrive.call_with_refresh") as call:
+        call.side_effect = lambda *args, query, page_token: pages[(query, page_token)]
+        tree = connector.list_folder_tree("", 2)
+
+    assert tree["complete"]
+    children = {
+        folder["path"]: [item["name"] for item in folder["entries"]]
+        for folder in tree["folders"]
+    }
+    assert children == {
+        "My Drive": ["Alpha", "Beta", "root.txt"],
+        "My Drive/Alpha": ["same.txt"],
+        "My Drive/Beta": ["same.txt"],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Test 2 — auth_url contains drive.readonly scope
 # ---------------------------------------------------------------------------

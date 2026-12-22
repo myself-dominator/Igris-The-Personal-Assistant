@@ -3,22 +3,32 @@
 from __future__ import annotations
 
 import base64
+import logging
+import os
+import sys
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Callable, List, Optional
 
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
 from openjarvis.tools._paths import resolve_allowed_dirs
 from openjarvis.tools._stubs import BaseTool, ToolSpec
 
+logger = logging.getLogger(__name__)
+_PREVIEW_ACTIONS = {"browser_navigate", "browser_click", "browser_type"}
+
 
 class _BrowserSession:
     """Manages a shared Playwright browser session (lazy init)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, visible: bool = False) -> None:
         self._playwright = None
         self._browser = None
         self._page = None
+        self._visible = visible
 
     def _ensure_browser(self) -> None:
         if self._page is not None:
@@ -30,8 +40,12 @@ class _BrowserSession:
                 "playwright not installed. Install with: uv sync --extra browser"
             )
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=True)
-        self._page = self._browser.new_page()
+        try:
+            self._browser = self._playwright.chromium.launch(headless=not self._visible)
+            self._page = self._browser.new_page()
+        except Exception:
+            self.close()
+            raise
 
     @property
     def page(self):
@@ -39,14 +53,127 @@ class _BrowserSession:
         return self._page
 
     def close(self) -> None:
-        if self._browser:
-            self._browser.close()
-        if self._playwright:
-            self._playwright.stop()
-        self._playwright = self._browser = self._page = None
+        try:
+            if self._browser:
+                self._browser.close()
+        finally:
+            if self._playwright:
+                self._playwright.stop()
+            self._playwright = self._browser = self._page = None
 
 
 _session = _BrowserSession()
+_run_session: ContextVar[_BrowserSession | None] = ContextVar("browser_run_session", default=None)
+_open_external_var: ContextVar[bool] = ContextVar("browser_open_external", default=False)
+_handoff_var: ContextVar[bool] = ContextVar("browser_handoff_active", default=False)
+
+
+def _open_url_in_desktop_browser(url: str) -> None:
+    """Open *url* in a real visible browser tab/window on the user's desktop."""
+    if sys.platform == "win32":
+        os.startfile(url)  # type: ignore[attr-defined]
+        return
+    if not webbrowser.open_new_tab(url):
+        raise RuntimeError("System web browser did not accept the URL.")
+
+
+class BrowserRun:
+    """Own a fresh browser session and optionally mirror navigations visibly."""
+
+    def __init__(
+        self,
+        on_frame: Callable[[str, str], None],
+        *,
+        open_external: bool = False,
+        visible: bool = False,
+        handoff_final_url: bool = False,
+    ) -> None:
+        self._session = _BrowserSession(visible=visible)
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser-run")
+        self._on_frame = on_frame
+        self._open_external = open_external
+        self._handoff_final_url = handoff_final_url
+        self._opened_urls: set[str] = set()
+
+    def wrap(self, tool: BaseTool) -> BaseTool:
+        return _BrowserRunTool(tool, self)
+
+    def execute(self, tool: BaseTool, **params: Any) -> ToolResult:
+        return self._worker.submit(self._execute, tool, params).result()
+
+    def _execute(self, tool: BaseTool, params: dict[str, Any]) -> ToolResult:
+        token = _run_session.set(self._session)
+        should_open_ext = (
+            self._open_external
+            and not self._handoff_final_url
+            and tool.spec.name == "browser_navigate"
+            and bool(params.get("url"))
+            and str(params.get("url")) not in self._opened_urls
+        )
+        ext_token = _open_external_var.set(should_open_ext)
+        handoff_token = _handoff_var.set(self._handoff_final_url)
+        try:
+            result = tool.execute(**params)
+            if result.success and should_open_ext and params.get("url"):
+                self._opened_urls.add(str(params["url"]))
+            if result.success and tool.spec.name in _PREVIEW_ACTIONS and not should_open_ext:
+                self._preview(tool.spec.name)
+            return result
+        finally:
+            _handoff_var.reset(handoff_token)
+            _open_external_var.reset(ext_token)
+            _run_session.reset(token)
+
+    def _preview(self, action: str) -> None:
+        try:
+            page = self._session.page
+            frame = page.screenshot(
+                type="jpeg",
+                quality=45,
+                timeout=1500,
+                scale="css",
+                mask=[page.locator('input[type="password"]')],
+            )
+            if len(frame) <= 256 * 1024:
+                self._on_frame(action, base64.b64encode(frame).decode("ascii"))
+        except Exception:
+            logger.debug("Could not capture browser preview", exc_info=True)
+
+    def _close_on_worker(self) -> None:
+        try:
+            if self._handoff_final_url and self._session._page is not None:
+                final_url = str(getattr(self._session._page, "url", "") or "").strip()
+                if final_url.startswith(("http://", "https://")) and final_url not in self._opened_urls:
+                    try:
+                        from openjarvis.security.ssrf import check_ssrf
+
+                        if not check_ssrf(final_url):
+                            _open_url_in_desktop_browser(final_url)
+                            self._opened_urls.add(final_url)
+                    except Exception:
+                        logger.debug("Desktop browser handoff skipped for %s", final_url, exc_info=True)
+        finally:
+            self._session.close()
+
+    def close(self) -> None:
+        # Queue cleanup on the owning thread even if a tool just timed out.
+        self._worker.submit(self._close_on_worker)
+        self._worker.shutdown(wait=False)
+
+
+class _BrowserRunTool(BaseTool):
+    def __init__(self, tool: BaseTool, browser_run: BrowserRun) -> None:
+        self._tool = tool
+        self._browser_run = browser_run
+        self.tool_id = tool.tool_id
+        self.is_local = tool.is_local
+
+    @property
+    def spec(self) -> ToolSpec:
+        return self._tool.spec
+
+    def execute(self, **params: Any) -> ToolResult:
+        return self._browser_run.execute(self._tool, **params)
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +210,13 @@ class BrowserNavigateTool(BaseTool):
                             " or 'networkidle'. Default: 'load'."
                         ),
                     },
+                    "open_in_desktop": {
+                        "type": "boolean",
+                        "description": (
+                            "Open the URL visibly in the user's default desktop"
+                            " browser window so it stays open after this turn."
+                        ),
+                    },
                 },
                 "required": ["url"],
             },
@@ -116,8 +250,27 @@ class BrowserNavigateTool(BaseTool):
                 success=False,
             )
 
+        open_in_desktop = (
+            bool(params.get("open_in_desktop")) or _open_external_var.get()
+        ) and not _handoff_var.get()
+        if open_in_desktop:
+            try:
+                _open_url_in_desktop_browser(url)
+            except Exception as exc:
+                return ToolResult(
+                    tool_name="browser_navigate",
+                    content=f"Failed to open browser window: {exc}",
+                    success=False,
+                )
+            return ToolResult(
+                tool_name="browser_navigate",
+                content=f"Opened {url} in the user's desktop browser.",
+                success=True,
+                metadata={"url": url, "opened_in_desktop": True},
+            )
+
         try:
-            page = _session.page
+            page = (_run_session.get() or _session).page
             response = page.goto(url, wait_until=wait_for)
             title = page.title()
             text_content = page.inner_text("body")
@@ -251,16 +404,38 @@ class BrowserClickTool(BaseTool):
         by_text = params.get("by_text", False)
 
         try:
-            page = _session.page
+            page = (_run_session.get() or _session).page
+            before_url = str(getattr(page, "url", "") or "")
             strategy = self._resolve_and_click(page, selector, by_text)
+            try:
+                if hasattr(page, "wait_for_timeout"):
+                    page.wait_for_timeout(700)
+                if str(getattr(page, "url", "") or "") != before_url and hasattr(
+                    page, "wait_for_load_state"
+                ):
+                    page.wait_for_load_state("domcontentloaded", timeout=3000)
+            except Exception:
+                pass
+            after_url = str(getattr(page, "url", "") or "")
+            after_title = ""
+            try:
+                after_title = str(page.title() or "")
+            except Exception:
+                pass
+            details = [f"Clicked element: {selector}"]
+            if after_url:
+                details.append(f"Current URL: {after_url}")
+            if after_title:
+                details.append(f"Page title: {after_title}")
             return ToolResult(
                 tool_name="browser_click",
-                content=f"Clicked element: {selector}",
+                content="\n".join(details),
                 success=True,
                 metadata={
                     "selector": selector,
                     "by_text": by_text,
                     "strategy": strategy,
+                    "url": after_url,
                 },
             )
         except ImportError:
@@ -447,7 +622,7 @@ class BrowserTypeTool(BaseTool):
         clear = params.get("clear", True)
 
         try:
-            page = _session.page
+            page = (_run_session.get() or _session).page
             if clear:
                 page.fill(selector, text)
             else:
@@ -559,7 +734,7 @@ class BrowserScreenshotTool(BaseTool):
                         success=False,
                     )
 
-            page = _session.page
+            page = (_run_session.get() or _session).page
             screenshot_bytes = page.screenshot(full_page=full_page)
             if save_path is not None:
                 save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -652,7 +827,7 @@ class BrowserExtractTool(BaseTool):
             )
 
         try:
-            page = _session.page
+            page = (_run_session.get() or _session).page
 
             if extract_type == "text":
                 content = page.inner_text(selector)

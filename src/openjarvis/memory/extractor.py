@@ -20,11 +20,13 @@ from openjarvis.core.types import Message, Role
 logger = logging.getLogger(__name__)
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You extract durable, long-term facts about the user from a single "
-    "conversation exchange. A good fact is stable over time and useful in "
-    "future conversations: preferences, identity, goals, ongoing projects, "
-    "constraints, or relationships. Ignore one-off task details, small talk, "
-    "and anything the assistant said about itself.\n\n"
+    "You extract durable, long-term things the assistant should remember from a "
+    "single conversation exchange. A good memory is stable over time and useful "
+    "in future conversations: user preferences, identity, goals, ongoing "
+    "projects, constraints, relationships, or standing user instructions "
+    "(including explicit things the user asks the assistant to remember or how "
+    "to address/identify itself). Ignore one-off task details, small talk, and "
+    "unrequested assistant filler.\n\n"
     "Respond with ONLY a JSON array of short fact strings (each under 200 "
     "characters). If there is nothing worth remembering, respond with []."
 )

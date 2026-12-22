@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, Loader2, AlertCircle } from 'lucide-react';
+import { formatErrorText } from '../../lib/error-guide';
 import { loadAudioSource } from '../../lib/authenticated-audio';
 
 interface AudioPlayerProps {
@@ -45,7 +46,7 @@ export function AudioPlayer({ src }: AudioPlayerProps) {
       },
       (message) => {
         setLoading(false);
-        setError(message);
+        setError(formatErrorText(message, { area: 'tts' }));
       },
     );
   }, [src]);
@@ -76,7 +77,7 @@ export function AudioPlayer({ src }: AudioPlayerProps) {
     };
     const onError = () => {
       setPlaying(false);
-      setError('Playback failed');
+      setError(formatErrorText('Playback failed', { area: 'tts' }));
     };
 
     el.addEventListener('timeupdate', onTime);

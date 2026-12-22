@@ -6,7 +6,7 @@ vi.mock('./api', () => ({
 }));
 
 import { synthesizeSpeech, fetchTtsHealth } from './api';
-import { useTtsStore, __resetTtsForTests, shouldAutoplayFinishedReply } from './tts';
+import { useTtsStore, __resetTtsForTests, shouldAutoplayFinishedReply, takeSpeechChunk } from './tts';
 
 const synth = vi.mocked(synthesizeSpeech);
 const health = vi.mocked(fetchTtsHealth);
@@ -17,6 +17,7 @@ class FakeAudio {
   onended: (() => void) | null = null;
   onerror: (() => void) | null = null;
   src: string;
+  currentTime = 0;
   paused = false;
   playCalls = 0;
 
@@ -26,6 +27,7 @@ class FakeAudio {
   }
 
   play(): Promise<void> {
+    this.paused = false;
     this.playCalls += 1;
     return Promise.resolve();
   }
@@ -136,6 +138,45 @@ describe('shared voice output', () => {
     expect(useTtsStore.getState().speakingId).toBeNull();
   });
 
+  it('resumes at the start of the interrupted sentence without repeating earlier sentences', async () => {
+    synth.mockResolvedValue(new Blob(['wav']));
+    const tts = useTtsStore.getState();
+    await tts.speak('m1', 'First sentence. Second sentence. Third sentence.');
+    FakeAudio.instances[0].onended?.();
+    await vi.waitFor(() => expect(FakeAudio.instances).toHaveLength(2));
+    const second = FakeAudio.instances[1];
+    second.currentTime = 1.8;
+    tts.pause();
+    expect(second.paused).toBe(true);
+    expect(second.currentTime).toBe(0);
+    expect(useTtsStore.getState().state).toBe('paused');
+    tts.resume();
+    await vi.waitFor(() => expect(useTtsStore.getState().state).toBe('speaking'));
+    expect(second.playCalls).toBe(2);
+    expect(FakeAudio.instances[0].playCalls).toBe(1);
+    second.onended?.();
+    await vi.waitFor(() => expect(FakeAudio.instances).toHaveLength(3));
+    expect(synth.mock.calls.map(([text]) => text)).toEqual([
+      'First sentence.', 'Second sentence.', 'Third sentence.',
+    ]);
+  });
+
+  it('waits for Resume when speech is paused during synthesis', async () => {
+    const pending = deferred<Blob>();
+    synth.mockReturnValueOnce(pending.promise).mockResolvedValue(new Blob(['next']));
+    const tts = useTtsStore.getState();
+    const starting = tts.speak('m1', 'First sentence.');
+    tts.pause();
+    tts.queueSpeech('m1', 'Arrived while paused.');
+    pending.resolve(new Blob(['first']));
+    await starting;
+    expect(FakeAudio.instances[0].playCalls).toBe(0);
+    expect(useTtsStore.getState().state).toBe('paused');
+    tts.resume();
+    await vi.waitFor(() => expect(synth).toHaveBeenNthCalledWith(2, 'Arrived while paused.', expect.anything()));
+    expect(FakeAudio.instances[0].playCalls).toBe(1);
+  });
+
   it('finishing playback leaves no error behind', async () => {
     synth.mockResolvedValue(new Blob(['wav']));
 
@@ -216,6 +257,52 @@ describe('shared voice output', () => {
 });
 
 describe('autoplay gating', () => {
+  it('starts completed long replies with a short phrase instead of synthesizing the whole sentence', () => {
+    const text = 'The assistant can read this long explanation while the remaining words continue to be prepared for speech without delaying the text on screen.';
+    const first = takeSpeechChunk(text, 0, true);
+    expect(first.length).toBeLessThanOrEqual(49);
+    expect(first.length).toBeGreaterThan(24);
+    let assembled = '';
+    while (assembled.length < text.length) {
+      const chunk = takeSpeechChunk(text, assembled.length, true);
+      expect(chunk.length).toBeGreaterThan(0);
+      assembled += chunk;
+    }
+    expect(assembled).toBe(text);
+  });
+  it('speaks complete sentences before the text reply finishes and flushes the remainder', () => {
+    const text = 'First sentence. The reply continues';
+    const first = takeSpeechChunk(text, 0, false);
+    expect(first).toBe('First sentence.');
+    expect(takeSpeechChunk(text, first.length, false)).toBe('');
+    expect(takeSpeechChunk(text, first.length, true)).toBe(' The reply continues');
+  });
+
+  it('keeps reasoning and fenced code intact across speech boundaries', () => {
+    expect(takeSpeechChunk('<think>Internal sentence. Still reasoning', 0, false)).toBe('');
+    expect(takeSpeechChunk('```js\nfoo();\n', 0, false)).toBe('');
+    const text = '<think>Internal sentence. </think>Answer. More';
+    expect(takeSpeechChunk(text, 0, false)).toBe('<think>Internal sentence. </think>Answer.');
+  });
+
+  it('prefetches the next chunk, plays it in order and stops pending audio', async () => {
+    const second = deferred<Blob>();
+    synth.mockResolvedValueOnce(new Blob(['first'])).mockReturnValueOnce(second.promise);
+    const tts = useTtsStore.getState();
+    await tts.speak('reply', 'First sentence.');
+    tts.queueSpeech('reply', 'Second sentence.');
+    expect(synth).toHaveBeenCalledTimes(2);
+    expect(synth).toHaveBeenNthCalledWith(1, 'First sentence.', expect.objectContaining({ speed: 1.35 }));
+    expect(synth).toHaveBeenNthCalledWith(2, 'Second sentence.', expect.objectContaining({ speed: 1.35 }));
+    expect(FakeAudio.instances).toHaveLength(1);
+    FakeAudio.instances[0].onended?.();
+    second.resolve(new Blob(['second']));
+    await vi.waitFor(() => expect(FakeAudio.instances).toHaveLength(2));
+    tts.stop();
+    tts.queueSpeech('reply', 'Late sentence.');
+    expect(FakeAudio.instances[1].paused).toBe(true);
+    expect(synth).toHaveBeenCalledTimes(2);
+  });
   it('stays silent when a finished conversation is merely restored', () => {
     expect(
       shouldAutoplayFinishedReply(null, 'chat-1', false, { role: 'assistant', id: 'old' }, null),
@@ -250,5 +337,48 @@ describe('autoplay gating', () => {
     expect(
       shouldAutoplayFinishedReply('chat-1', 'chat-2', true, { role: 'assistant', id: 'old' }, null),
     ).toBe(false);
+  });
+
+  it('speaks early clauses and long unpunctuated runs before the reply ends', () => {
+    const clauseText = 'Here are the latest news headlines: stocks rose sharply today';
+    const first = takeSpeechChunk(clauseText, 0, false);
+    expect(first).toBe('Here are the latest news headlines:');
+
+    const longUnpunctuated =
+      'Opening Desktop folder and reading every requested document carefully before sending';
+    const earlyRun = takeSpeechChunk(longUnpunctuated, 0, false);
+    expect(earlyRun.length).toBeGreaterThan(24);
+    expect(earlyRun.length).toBeLessThan(longUnpunctuated.length);
+    expect(earlyRun.endsWith(' ')).toBe(true);
+  });
+
+  it('prefetches queued chunks concurrently even before the first chunk finishes synthesizing', async () => {
+    const first = deferred<Blob>();
+    const second = deferred<Blob>();
+    synth.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const tts = useTtsStore.getState();
+
+    const p1 = tts.speak('m-concurrent', 'First opening clause:');
+    tts.queueSpeech('m-concurrent', 'second clause follows.');
+
+    expect(synth).toHaveBeenCalledTimes(2);
+    expect(synth).toHaveBeenNthCalledWith(1, 'First opening clause:', expect.anything());
+    expect(synth).toHaveBeenNthCalledWith(2, 'second clause follows.', expect.anything());
+
+    first.resolve(new Blob(['a']));
+    await p1;
+    FakeAudio.instances[0].onended?.();
+    second.resolve(new Blob(['b']));
+    await vi.waitFor(() => expect(FakeAudio.instances).toHaveLength(2));
+  });
+
+  it('prevents queueSpeech from restarting voice after stop(id) is called', async () => {
+    const tts = useTtsStore.getState();
+    tts.markAutoSpoken('interrupted-msg');
+    tts.stop('interrupted-msg');
+    tts.queueSpeech('interrupted-msg', 'Remaining streamed sentence.');
+    expect(synth).not.toHaveBeenCalled();
+    expect(useTtsStore.getState().state).toBe('idle');
+    expect(useTtsStore.getState().autoSpokenId).toBe('interrupted-msg');
   });
 });

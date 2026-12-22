@@ -26,7 +26,7 @@ from openjarvis.intelligence import (
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_TOOLS = frozenset({"think", "calculator", "web_search"})
+_DEFAULT_TOOLS = frozenset({"think", "calculator", "web_search", "task_manage"})
 
 
 def _resolve_server_cors_origins(configured: object) -> list[str]:
@@ -592,6 +592,7 @@ def serve(
             engine,
             model_name,
             event_bus=bus,
+            memory_backend=memory_backend,
         )
         if memory_service is not None:
             memory_service.start()
@@ -776,6 +777,16 @@ def serve(
         except Exception as exc:
             logger.debug("ChannelBridge init skipped: %s", exc)
 
+    personal_service = None
+    try:
+        from openjarvis.tasks.personal_service import PersonalService
+
+        personal_service = PersonalService(bus=bus)
+        personal_service.start()
+        console.print("  Personal Briefings: [cyan]1:00 PM & 9:00 PM IST[/cyan]")
+    except Exception as exc:
+        logger.debug("Personal briefing/reminder service skipped: %s", exc)
+
     cors_origins = _resolve_server_cors_origins(config.server.cors_origins)
     app = create_app(
         engine,
@@ -792,6 +803,7 @@ def serve(
         speech_backend=speech_backend,
         agent_manager=agent_manager,
         agent_scheduler=agent_scheduler,
+        personal_service=personal_service,
         mcp_tools=managed_mcp_tools,
         mcp_clients=mcp_clients,
         capability_policy=sec.capability_policy,

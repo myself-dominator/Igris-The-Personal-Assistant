@@ -106,7 +106,10 @@ export function CommandPalette() {
   const setModels = useAppStore((s) => s.setModels);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
 
-  const installedIds = new Set(models.map((m) => m.id));
+  const installedModels = models.filter(
+    (m) => m.owned_by !== 'nim' && m.owned_by !== 'litellm',
+  );
+  const installedIds = new Set(installedModels.map((m) => m.id));
   const desktopKeyStorage = isTauri();
 
   const refreshCloudKeyStatus = useCallback(async () => {
@@ -124,8 +127,8 @@ export function CommandPalette() {
 
   const filtered = tab === 'installed'
     ? (query
-        ? models.filter((m) => m.id.toLowerCase().includes(query.toLowerCase()))
-        : models)
+        ? installedModels.filter((m) => m.id.toLowerCase().includes(query.toLowerCase()))
+        : installedModels)
     : tab === 'catalogue'
     ? CATALOGUE_MODELS.filter((m) =>
         !installedIds.has(m.id) &&
@@ -270,7 +273,7 @@ export function CommandPalette() {
   };
 
   const TAB_LABELS: Record<Tab, string> = {
-    installed: `Installed Models (${models.length})`,
+    installed: `Installed Models (${installedModels.length})`,
     catalogue: 'Download',
     cloud: 'Cloud Models',
   };
@@ -358,7 +361,7 @@ export function CommandPalette() {
           {tab === 'installed' ? (
             filtered.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
-                {models.length === 0
+                {installedModels.length === 0
                   ? 'No models available — switch to "Download" to get started'
                   : 'No matching models'}
               </div>

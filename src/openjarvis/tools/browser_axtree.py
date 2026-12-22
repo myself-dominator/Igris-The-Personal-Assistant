@@ -18,8 +18,9 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 # This is imported at module level so tests can patch
 # ``openjarvis.tools.browser_axtree._session``.
 try:
-    from openjarvis.tools.browser import _session
+    from openjarvis.tools.browser import _run_session, _session
 except Exception:  # pragma: no cover — optional dependency
+    _run_session = None  # type: ignore[assignment]
     _session = None  # type: ignore[assignment]
 
 
@@ -56,7 +57,8 @@ class BrowserAXTreeTool(BaseTool):
         max_depth = params.get("max_depth", 10)
 
         try:
-            page = _session.page  # type: ignore[union-attr]
+            session = _run_session.get() if _run_session is not None else None
+            page = (session or _session).page  # type: ignore[union-attr]
         except ImportError as exc:
             return ToolResult(
                 tool_name="browser_axtree",
@@ -71,6 +73,17 @@ class BrowserAXTreeTool(BaseTool):
             )
 
         try:
+            if not hasattr(page, "accessibility"):
+                lines = page.locator("body").aria_snapshot().splitlines()
+                text = "\n".join(
+                    line for line in lines
+                    if len(line) - len(line.lstrip()) < 2 * max_depth
+                )[:15000]
+                return ToolResult(
+                    tool_name=self.tool_id,
+                    content=text,
+                    success=bool(text),
+                )
             snapshot = page.accessibility.snapshot()
             if not snapshot:
                 return ToolResult(

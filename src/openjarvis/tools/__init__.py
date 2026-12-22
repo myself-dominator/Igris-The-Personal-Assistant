@@ -18,6 +18,7 @@ _BUILTIN_TOOL_MODULES = (
     "retrieval",
     "llm_tool",
     "file_read",
+    "file_explore",
     "web_search",
     "weather",
     "fx_macro",
@@ -27,6 +28,7 @@ _BUILTIN_TOOL_MODULES = (
     "storage_tools",
     "mcp_adapter",
     "channel_tools",
+    "send_message_tool",
     "http_request",
     "docker_shell_exec",
     "shell_exec",
@@ -49,7 +51,9 @@ _BUILTIN_TOOL_MODULES = (
     "knowledge_search",
     "browser",
     "browser_axtree",
+    "windows_desktop",
     "proactive_tools",
+    "task_manage",
 )
 
 for _name in _BUILTIN_TOOL_MODULES:

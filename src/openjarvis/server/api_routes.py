@@ -38,6 +38,7 @@ class SpeechSynthesizeRequest(BaseModel):
     text: str
     voice_id: Optional[str] = None
     speed: Optional[float] = None
+    personal: bool = False
 
 
 class MemoryStoreRequest(BaseModel):
@@ -284,6 +285,152 @@ def memory_stats(request: Request):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@memory_router.get("/items")
+def memory_items(request: Request, limit: int = 200):
+    """List saved memories from the memory backend and extracted fact store."""
+    backend = _get_memory_backend(request)
+    items: List[Dict[str, Any]] = []
+    seen_texts: set[str] = set()
+
+    if backend is not None:
+        lister = getattr(backend, "list_documents", None)
+        if callable(lister):
+            try:
+                for doc in lister(limit=max(1, min(limit, 500))):
+                    content = str(doc.get("content") or "").strip()
+                    if content:
+                        seen_texts.add(content.lower())
+                    items.append(doc)
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=str(exc))
+
+    memory_service = getattr(request.app.state, "memory_service", None)
+    if memory_service is not None:
+        try:
+            for idx, fact in enumerate(memory_service.list_facts()):
+                if not getattr(fact, "trusted_for_recall", True):
+                    continue
+                text = str(getattr(fact, "text", "") or "").strip()
+                if not text or text.lower() in seen_texts:
+                    continue
+                seen_texts.add(text.lower())
+                items.append(
+                    {
+                        "id": f"fact:{idx}:{abs(hash(text))}",
+                        "content": text,
+                        "source": str(getattr(fact, "source", "") or "auto"),
+                        "metadata": {"trust": getattr(fact, "trust", "auto"), "kind": "fact"},
+                        "created_at": float(getattr(fact, "created_at", 0.0) or 0.0),
+                    }
+                )
+        except Exception:
+            logger.debug("Failed to read MemoryService facts for /items", exc_info=True)
+
+    items.sort(key=lambda item: float(item.get("created_at") or 0.0), reverse=True)
+    return {
+        "items": items[: max(1, min(limit, 500))],
+        "total": len(items),
+        "backend": getattr(backend, "backend_id", "none") if backend else "none",
+    }
+
+
+class MemoryUpdateRequest(BaseModel):
+    content: str
+
+
+@memory_router.put("/items/{doc_id}")
+def memory_update_item(doc_id: str, req: MemoryUpdateRequest, request: Request):
+    """Edit the content of a saved memory entry cleanly."""
+    clean = (req.content or "").strip()
+    if not clean:
+        raise HTTPException(status_code=400, detail="Memory content cannot be empty")
+
+    backend = _get_memory_backend(request)
+    memory_service = getattr(request.app.state, "memory_service", None)
+
+    old_text = ""
+    if doc_id.startswith("fact:") and memory_service is not None:
+        parts = doc_id.split(":", 2)
+        try:
+            idx = int(parts[1])
+            facts = memory_service.list_facts()
+            if 0 <= idx < len(facts):
+                old_text = facts[idx].text
+        except (ValueError, IndexError):
+            pass
+    elif backend is not None:
+        getter = getattr(backend, "get_document", None)
+        if callable(getter):
+            existing = getter(doc_id)
+            if existing:
+                old_text = str(existing.get("content") or "").strip()
+
+    if old_text and memory_service is not None and callable(getattr(memory_service, "update_fact", None)):
+        if memory_service.update_fact(old_text, clean):
+            # Look up the re-synced backend item when available
+            if backend is not None and callable(getattr(backend, "list_documents", None)):
+                for doc in backend.list_documents(limit=50):
+                    if str(doc.get("content") or "").strip().lower() == clean.lower():
+                        return {"status": "updated", "item": doc}
+            return {
+                "status": "updated",
+                "item": {
+                    "id": doc_id,
+                    "content": clean,
+                    "source": "memory_service:facts",
+                    "metadata": {"kind": "fact"},
+                    "created_at": 0.0,
+                },
+            }
+
+    if backend is not None and callable(getattr(backend, "update_document", None)):
+        updated = backend.update_document(doc_id, clean)
+        if updated is not None:
+            return {"status": "updated", "item": updated}
+
+    raise HTTPException(status_code=404, detail="Memory item not found")
+
+
+@memory_router.delete("/items/{doc_id}")
+def memory_delete_item(doc_id: str, request: Request):
+    """Delete a saved memory entry from the backend and/or fact store."""
+    backend = _get_memory_backend(request)
+    memory_service = getattr(request.app.state, "memory_service", None)
+
+    deleted_text = ""
+    if backend is not None:
+        getter = getattr(backend, "get_document", None)
+        if callable(getter):
+            existing = getter(doc_id)
+            if existing:
+                deleted_text = str(existing.get("content") or "").strip()
+
+    deleted = False
+    if backend is not None and not doc_id.startswith("fact:"):
+        try:
+            deleted = bool(backend.delete(doc_id))
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    if memory_service is not None:
+        if doc_id.startswith("fact:"):
+            parts = doc_id.split(":", 2)
+            try:
+                idx = int(parts[1])
+                facts = memory_service.list_facts()
+                if 0 <= idx < len(facts):
+                    deleted_text = facts[idx].text
+            except (ValueError, IndexError):
+                pass
+        if deleted_text and callable(getattr(memory_service, "remove_fact", None)):
+            if memory_service.remove_fact(deleted_text):
+                deleted = True
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Memory item not found")
+    return {"status": "deleted", "id": doc_id}
+
+
 @memory_router.get("/config")
 async def memory_config(request: Request):
     """Return current memory configuration.
@@ -488,8 +635,8 @@ def _telemetry_db_path(request: Request) -> Path:
 
 
 @telemetry_router.get("/stats")
-async def telemetry_stats(request: Request):
-    """Get aggregated telemetry statistics."""
+async def telemetry_stats(request: Request, since: float | None = None):
+    """Get persisted cumulative telemetry statistics across restarts."""
     try:
         from dataclasses import asdict
 
@@ -499,10 +646,9 @@ async def telemetry_stats(request: Request):
         if not db_path.exists():
             return {"total_requests": 0, "total_tokens": 0}
 
-        session_start = getattr(request.app.state, "session_start", None)
         agg = TelemetryAggregator(db_path)
         try:
-            stats = agg.summary(since=session_start)
+            stats = agg.summary(since=since)
             d = asdict(stats)
             d.pop("per_model", None)
             d.pop("per_engine", None)
@@ -515,9 +661,11 @@ async def telemetry_stats(request: Request):
 
 
 @telemetry_router.get("/energy")
-async def telemetry_energy(request: Request):
-    """Get energy monitoring data."""
+async def telemetry_energy(request: Request, since: float | None = None):
+    """Get persisted cumulative energy monitoring data and latest GPU temperature."""
     try:
+        import sqlite3
+
         from openjarvis.telemetry.aggregator import TelemetryAggregator
 
         db_path = _telemetry_db_path(request)
@@ -530,13 +678,27 @@ async def telemetry_energy(request: Request):
                 "gpu_temp_c": None,
             }
 
-        session_start = getattr(request.app.state, "session_start", None)
         agg = TelemetryAggregator(db_path)
+        gpu_temp_c = None
         try:
-            stats = agg.summary(since=session_start)
+            stats = agg.summary(since=since)
             total_energy = stats.total_energy_joules
             total_tokens = stats.total_tokens
             total_latency = stats.total_latency
+            try:
+                con = sqlite3.connect(str(db_path))
+                try:
+                    row = con.execute(
+                        "SELECT gpu_temperature_c FROM telemetry "
+                        "WHERE gpu_temperature_c IS NOT NULL "
+                        "ORDER BY timestamp DESC LIMIT 1"
+                    ).fetchone()
+                    if row and row[0] is not None:
+                        gpu_temp_c = float(row[0])
+                finally:
+                    con.close()
+            except Exception:
+                pass
             return {
                 "total_energy_j": total_energy,
                 "energy_per_token_j": (
@@ -546,7 +708,7 @@ async def telemetry_energy(request: Request):
                     total_energy / total_latency if total_latency > 0 else 0
                 ),
                 "cpu_temp_c": None,
-                "gpu_temp_c": None,
+                "gpu_temp_c": gpu_temp_c,
             }
         finally:
             agg.close()
@@ -996,6 +1158,7 @@ async def learning_policy(request: Request):
 # ---- Speech routes ----
 
 speech_router = APIRouter(prefix="/v1/speech", tags=["speech"])
+_TRANSCRIPTION_TIMEOUT_SECONDS = 25
 
 
 @speech_router.post("/transcribe")
@@ -1026,14 +1189,22 @@ async def transcribe_speech(request: Request):
     filename = getattr(audio_file, "filename", "audio.wav")
     ext = filename.rsplit(".", 1)[-1] if "." in filename else "wav"
 
-    try:
-        result = await asyncio.to_thread(
-            backend.transcribe,
-            audio_bytes,
-            format=ext,
-            language=language or None,
-            **extra,
+    pending = getattr(request.app.state, "speech_transcription_task", None)
+    if pending is not None and not pending.done():
+        raise HTTPException(
+            status_code=503, detail="Speech is still processing the previous recording. Please try again shortly.",
         )
+    job = asyncio.create_task(asyncio.to_thread(
+        backend.transcribe, audio_bytes, format=ext, language=language or None, **extra,
+    ))
+    request.app.state.speech_transcription_task = job
+    # Native inference cannot be interrupted by cancelling its asyncio wrapper.
+    # Keep tracking it so subsequent requests cannot queue behind a stuck worker.
+    job.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+    try:
+        result = await asyncio.wait_for(asyncio.shield(job), timeout=_TRANSCRIPTION_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Speech transcription timed out. Try a shorter recording.") from exc
     except Exception as exc:
         logger.exception("Speech transcription failed")
         raise HTTPException(
@@ -1055,9 +1226,14 @@ async def speech_health(request: Request):
     backend = getattr(request.app.state, "speech_backend", None)
     if backend is None:
         return {"available": False, "reason": "No speech backend configured"}
+    pending = getattr(request.app.state, "speech_transcription_task", None)
+    if pending is not None and not pending.done():
+        return {"available": True, "backend": backend.backend_id}
     try:
-        available = backend.health()
+        available = await asyncio.wait_for(asyncio.to_thread(backend.health), timeout=5)
         reason = None
+    except asyncio.TimeoutError:
+        available, reason = False, "Speech backend is taking too long to respond."
     except Exception as exc:
         logger.exception("Speech health check failed")
         available = False
@@ -1143,6 +1319,11 @@ def _tts_voice_and_speed(request: Request, backend) -> tuple[str, float]:
     active = getattr(backend, "backend_id", "")
     if active and active != preferred:
         voice_id = default_voice_for(active)
+    personal = getattr(request.app.state, "personal_service", None)
+    if personal is not None and active == preferred:
+        from openjarvis.tasks.personal_service import personal_preferences
+
+        voice_id = personal_preferences(personal.store).get("voice_id") or voice_id
     return voice_id, speed
 
 
@@ -1164,6 +1345,8 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             status_code=501, detail="No text-to-speech backend available"
         )
 
+    if body.personal and getattr(backend, "backend_id", "") != "kokoro":
+        raise HTTPException(status_code=503, detail="Local Kokoro speech is unavailable.")
     voice_id, speed = _tts_voice_and_speed(request, backend)
     if body.voice_id:
         voice_id = body.voice_id
@@ -1205,6 +1388,7 @@ async def tts_health(request: Request):
         "backend": getattr(backend, "backend_id", ""),
         "voice_id": voice_id,
         "speed": speed,
+        "voices": backend.available_voices() if getattr(backend, "backend_id", "") == "kokoro" else [],
     }
 
 

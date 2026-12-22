@@ -265,27 +265,6 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
       { name: 'token', placeholder: 'grn_...', type: 'password' },
     ],
   },
-  {
-    connector_id: 'imessage',
-    display_name: 'iMessage',
-    auth_type: 'local',
-    category: 'communication',
-    icon: 'MessageSquare',
-    color: 'text-green-400',
-    description: 'macOS Messages history',
-    unitLabel: 'messages',
-    steps: [
-      {
-        label: 'Open the Apple menu () → System Settings → Privacy & Security (in the left sidebar) → scroll down and click "Full Disk Access"',
-      },
-      {
-        label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
-      },
-      {
-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). iMessage data will be detected automatically — no credentials needed',
-      },
-    ],
-  },
   // ── Documents ──────────────────────────────────────────────────────
   {
     connector_id: 'obsidian',
@@ -412,48 +391,6 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     inputFields: [
       { name: 'email', placeholder: 'Client ID', type: 'text' },
       { name: 'password', placeholder: 'Client Secret', type: 'password' },
-    ],
-  },
-  {
-    connector_id: 'apple_notes',
-    display_name: 'Apple Notes',
-    auth_type: 'local',
-    category: 'documents',
-    icon: 'FileText',
-    color: 'text-yellow-400',
-    description: 'macOS Notes app',
-    unitLabel: 'notes',
-    steps: [
-      {
-        label: 'Open the Apple menu () → System Settings → Privacy & Security (in the left sidebar) → scroll down and click "Full Disk Access"',
-      },
-      {
-        label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
-      },
-      {
-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). Apple Notes will be detected automatically — no credentials needed',
-      },
-    ],
-  },
-  {
-    connector_id: 'apple_contacts',
-    display_name: 'Apple Contacts',
-    auth_type: 'local',
-    category: 'pim',
-    icon: 'Users',
-    color: 'text-orange-400',
-    description: 'macOS Contacts app',
-    unitLabel: 'contacts',
-    steps: [
-      {
-        label: 'Open the Apple menu () → System Settings → Privacy & Security (in the left sidebar) → scroll down and click "Full Disk Access"',
-      },
-      {
-        label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
-      },
-      {
-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). Apple Contacts will be detected automatically — no credentials needed',
-      },
     ],
   },
   {

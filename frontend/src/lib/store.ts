@@ -26,6 +26,17 @@ export interface CachedConnector {
   auth_type: string;
 }
 
+export interface QueuedChatMessage {
+  id: string;
+  conversationId: string | null;
+  content: string;
+  actionMode: 'windows' | 'files' | 'auto';
+  autoSwitch: boolean;
+  deepResearch: boolean;
+  speakReply?: boolean;
+  queuedAt: number;
+}
+
 export interface AgentEvent {
   type: string;
   timestamp: number;
@@ -106,8 +117,10 @@ interface Settings {
   temperature: number;
   maxTokens: number;
   speechEnabled: boolean;
+  voiceShortcut?: string;
   voiceOutputEnabled: boolean;
   voiceAutoplay: boolean;
+  ultraShortReplies: boolean;
   // IANA time zone for dates in answers; '' = this device's zone.
   timeZone: string;
 }
@@ -125,12 +138,17 @@ function loadSettings(): Settings {
     speechEnabled: false,
     voiceOutputEnabled: false,
     voiceAutoplay: false,
+    ultraShortReplies: true,
     timeZone: '',
   };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    const parsed = { ...defaults, ...JSON.parse(raw) };
+    if (parsed.defaultModel === 'qwen3.5:4b-q4_K_M' || parsed.defaultModel === 'qwen3.5:9b') {
+      parsed.defaultModel = 'qwen3.5:4b';
+    }
+    return parsed;
   } catch {
     return defaults;
   }
@@ -157,6 +175,7 @@ interface AppState {
   activeId: string | null;
   messages: ChatMessage[];
   streamState: StreamState;
+  queuedMessages: QueuedChatMessage[];
 
   // Models & server
   models: ModelInfo[];
@@ -205,6 +224,9 @@ interface AppState {
   ) => void;
   setStreamState: (state: Partial<StreamState>) => void;
   resetStream: () => void;
+  enqueueMessage: (item: QueuedChatMessage) => void;
+  removeQueuedMessage: (id: string) => void;
+  shiftQueuedMessage: (conversationId?: string | null) => QueuedChatMessage | undefined;
 
   // Deep Research toggle
   deepResearch: boolean;
@@ -282,6 +304,7 @@ export const useAppStore = create<AppState>((set, get) => {
         ? initial.conversations[initial.activeId].messages
         : [],
     streamState: INITIAL_STREAM,
+    queuedMessages: [],
 
     models: [],
     modelsLoading: true,
@@ -401,11 +424,12 @@ export const useAppStore = create<AppState>((set, get) => {
       const activeConv = store.activeId
         ? store.conversations[store.activeId]
         : null;
-      set({
+      set((s) => ({
         conversations: convList,
         activeId: store.activeId,
         messages: activeConv ? activeConv.messages : [],
-      });
+        queuedMessages: s.queuedMessages.filter((m) => m.conversationId !== id),
+      }));
     },
 
     loadMessages: (conversationId: string | null) => {
@@ -478,6 +502,31 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ streamState: INITIAL_STREAM });
     },
 
+    enqueueMessage: (item: QueuedChatMessage) => {
+      set((s) => ({ queuedMessages: [...s.queuedMessages, item] }));
+    },
+
+    removeQueuedMessage: (id: string) => {
+      set((s) => ({
+        queuedMessages: s.queuedMessages.filter((item) => item.id !== id),
+      }));
+    },
+
+    shiftQueuedMessage: (conversationId?: string | null) => {
+      const queue = get().queuedMessages;
+      if (queue.length === 0) return undefined;
+      let idx =
+        conversationId !== undefined
+          ? queue.findIndex((item) => item.conversationId === conversationId)
+          : 0;
+      if (idx === -1) idx = 0;
+      const [next] = queue.slice(idx, idx + 1);
+      set({
+        queuedMessages: [...queue.slice(0, idx), ...queue.slice(idx + 1)],
+      });
+      return next;
+    },
+
     // ── Deep Research ─────────────────────────────────────────────
     deepResearch: false,
     setDeepResearch: (on: boolean) => set({ deepResearch: on }),
@@ -491,10 +540,16 @@ export const useAppStore = create<AppState>((set, get) => {
         // embedder and every chat failed with HTTP 400 "does not support
         // chat". Prefer a real chat model for selection / fallback.
         const chatModels = models.filter((m) => !isEmbedOnlyModel(m.id));
+        const migratedDefault =
+          state.settings.defaultModel === 'qwen3.5:4b-q4_K_M' ||
+          (state.settings.defaultModel === 'qwen3.5:9b' &&
+            !chatModels.some((m) => m.id === 'qwen3.5:9b'))
+            ? (chatModels.find((m) => m.id === 'qwen3.5:4b')?.id ?? '')
+            : state.settings.defaultModel;
         const preferred =
-          (state.settings.defaultModel &&
-            chatModels.some((m) => m.id === state.settings.defaultModel) &&
-            state.settings.defaultModel) ||
+          (migratedDefault &&
+            chatModels.some((m) => m.id === migratedDefault) &&
+            migratedDefault) ||
           chatModels[0]?.id ||
           models.find((m) => !isEmbedOnlyModel(m.id))?.id ||
           '';
@@ -504,6 +559,13 @@ export const useAppStore = create<AppState>((set, get) => {
         const currentMissing =
           !!state.selectedModel &&
           !models.some((m) => m.id === state.selectedModel);
+        const nextSettings =
+          migratedDefault !== state.settings.defaultModel
+            ? { ...state.settings, defaultModel: migratedDefault }
+            : state.settings;
+        if (nextSettings !== state.settings) {
+          saveSettings(nextSettings);
+        }
 
         if (!state.selectedModel || currentIsBad || currentMissing) {
           // Prefer a real chat model. If none exist, clear a bad/missing
@@ -511,9 +573,10 @@ export const useAppStore = create<AppState>((set, get) => {
           return {
             models,
             selectedModel: preferred,
+            settings: nextSettings,
           };
         }
-        return { models };
+        return { models, settings: nextSettings };
       }),
     setModelsLoading: (loading: boolean) => set({ modelsLoading: loading }),
     setSelectedModel: (model: string) => set({ selectedModel: model }),

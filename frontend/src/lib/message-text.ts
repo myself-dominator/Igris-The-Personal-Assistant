@@ -8,12 +8,26 @@ export function stripThinkTags(text: string): string {
 }
 
 /**
+ * Remove an accidental leading "Igris," / "Igris:" vocative or speaker label
+ * that small local models sometimes emit when given an "Answer as Igris" prompt,
+ * without altering answers that mention Igris in normal prose (e.g. "I am Igris.").
+ */
+export function stripLeadingAssistantPrefix(text: string): string {
+  const stripped = text.replace(
+    /^\s*(?:\*{1,2})?igris(?:\*{1,2})?\s*[,:\u2014-]\s*(?:\*{1,2})?\s*(?=\S)/i,
+    '',
+  );
+  if (stripped === text) return text;
+  return stripped.replace(/^[a-z](?=[a-z\s,'’.-])/g, (ch) => ch.toUpperCase());
+}
+
+/**
  * Turn a (usually markdown) answer into text that sounds right when read aloud: no emphasis
  * markers, heading hashes, list bullets, link syntax, bare URLs or emoji, code blocks replaced
  * by a short note, and a pause after lines that lack final punctuation.
  */
 export function toSpeakableText(text: string): string {
-  let t = stripThinkTags(text);
+  let t = stripLeadingAssistantPrefix(stripThinkTags(text));
   t = t.replace(/```[\s\S]*?```/g, ' (code block omitted). ');
   t = t.replace(/`([^`]*)`/g, '$1');
   t = t.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');

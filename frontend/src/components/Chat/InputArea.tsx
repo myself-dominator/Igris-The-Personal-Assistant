@@ -1,10 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search } from 'lucide-react';
+import { Send, Square, Search, Pause, Play, Sparkles, Clock, Pencil, X, AudioLines } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAppStore, generateId } from '../../lib/store';
+import { useAppStore, generateId, type QueuedChatMessage } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
-import { fetchSavings } from '../../lib/api';
-import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
+import { createManagedAgent, fetchManagedAgents, fetchSavings, fetchSpeechHealth, sendAgentMessage } from '../../lib/api';
+import { connectorFollowup, driveInventoryRequest, normalizeConnectorQuery, planChatTask } from '../../lib/chat-actions';
+import { formatErrorMarkdown, formatErrorText } from '../../lib/error-guide';
+import { describeConnectedSources, describeDriveInventory, listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import {
   audioFromCompletionChunk,
@@ -13,6 +15,10 @@ import {
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
 import { useSpeech } from '../../hooks/useSpeech';
+import { useVoiceCommand } from '../../hooks/useVoiceCommand';
+import { finishIgrisReply, IGRIS_REPLY_STYLE } from '../../lib/igris-reply';
+import { scopeChatTopic } from '../../lib/chat-topic';
+import { useTtsStore } from '../../lib/tts';
 import type {
   ChatMessage,
   MessageTelemetry,
@@ -82,27 +88,60 @@ function useResearchCorpusSync(enabled: boolean): {
 
 export function InputArea() {
   const [input, setInput] = useState('');
+  const [actionMode, setActionMode] = useState<'windows' | 'files' | 'auto'>('auto');
+  const [autoSwitch, setAutoSwitch] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('openjarvis-auto-switch') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const isMountedRef = useRef(true);
+  const dispatchRef = useRef<((payload: {
+    content: string;
+    conversationId: string | null;
+    actionMode: 'windows' | 'files' | 'auto';
+    autoSwitch: boolean;
+    deepResearch: boolean;
+    speakReply?: boolean;
+  }) => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const activeId = useAppStore((s) => s.activeId);
   const selectedModel = useAppStore((s) => s.selectedModel);
+  const setSelectedModel = useAppStore((s) => s.setSelectedModel);
   const streamState = useAppStore((s) => s.streamState);
+  const queuedMessages = useAppStore((s) => s.queuedMessages);
   const messages = useAppStore((s) => s.messages);
   const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
+  const voiceState = useTtsStore((s) => s.state);
   const maxTokens = useAppStore((s) => s.settings.maxTokens);
+  const ultraShortReplies = useAppStore((s) => s.settings.ultraShortReplies);
   const temperature = useAppStore((s) => s.settings.temperature);
   const createConversation = useAppStore((s) => s.createConversation);
   const addMessage = useAppStore((s) => s.addMessage);
   const updateLastAssistant = useAppStore((s) => s.updateLastAssistant);
   const setStreamState = useAppStore((s) => s.setStreamState);
   const resetStream = useAppStore((s) => s.resetStream);
+  const enqueueMessage = useAppStore((s) => s.enqueueMessage);
+  const removeQueuedMessage = useAppStore((s) => s.removeQueuedMessage);
   const modelLoading = useAppStore((s) => s.modelLoading);
   const deepResearch = useAppStore((s) => s.deepResearch);
   const setDeepResearch = useAppStore((s) => s.setDeepResearch);
   const corpusSync = useResearchCorpusSync(deepResearch);
   const isCurrentChatStreaming = streamState.isStreaming && streamState.conversationId === activeId;
+  const visibleQueuedMessages = queuedMessages.filter(
+    (item) => item.conversationId === activeId || (item.conversationId === null && activeId === null),
+  );
 
   const {
     state: speechState,
@@ -110,6 +149,7 @@ export function InputArea() {
     available: speechAvailable,
     startRecording,
     stopRecording,
+    cancelTranscription,
   } = useSpeech();
 
   // Abort in-flight stream when the user switches models mid-generation.
@@ -135,9 +175,29 @@ export function InputArea() {
     : streamState.isStreaming ? 'streaming'
     : undefined;
 
+  const stopVoice = useCallback(() => {
+    const tts = useTtsStore.getState();
+    const app = useAppStore.getState();
+    const last = app.messages[app.messages.length - 1];
+    const targetId = last?.role === 'assistant' ? last.id : undefined;
+    if (targetId) tts.markAutoSpoken(targetId);
+    tts.stop(targetId);
+  }, []);
+
+  useEffect(() => {
+    const interrupt = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        cancelTranscription();
+        stopVoice();
+      }
+    };
+    window.addEventListener('keydown', interrupt);
+    return () => window.removeEventListener('keydown', interrupt);
+  }, [cancelTranscription, stopVoice]);
+
   useEffect(() => {
     if (speechError) {
-      toast.error(speechError, { duration: 8000 });
+      toast.error(formatErrorText(speechError, { area: 'speech' }), { duration: 10000 });
     }
   }, [speechError]);
 
@@ -152,6 +212,7 @@ export function InputArea() {
         // Error is captured in useSpeech
       }
     } else {
+      useTtsStore.getState().pause();
       await startRecording();
     }
   }, [speechState, startRecording, stopRecording]);
@@ -165,49 +226,83 @@ export function InputArea() {
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort();
+    stopVoice();
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    resetStream();
-  }, [resetStream]);
+    setStreamState({ phase: 'Stopping...' });
+  }, [setStreamState, stopVoice]);
 
-  const sendMessage = useCallback(async () => {
-    const content = input.trim();
-    if (!content || streamState.isStreaming) return;
-    if (!selectedModel) {
-      toast.error('Pick a model first (⌘K)');
+  const dispatchMessage = useCallback(async (payload: {
+    content: string;
+    conversationId: string | null;
+    actionMode: 'windows' | 'files' | 'auto';
+    autoSwitch: boolean;
+    deepResearch: boolean;
+    speakReply?: boolean;
+  }) => {
+    const content = payload.content.trim();
+    const initialApp = useAppStore.getState();
+    const currentSelectedModel = initialApp.selectedModel;
+    if (!content || initialApp.streamState.isStreaming) return;
+    if (!currentSelectedModel) {
+      toast.error(formatErrorText('Pick a model first (⌘K)', { area: 'chat' }), { duration: 8000 });
       return;
     }
+    const appModels = initialApp.models;
+    const conversationId = payload.conversationId ?? initialApp.activeId;
+    const history = initialApp.conversations.find((conversation) => conversation.id === conversationId)?.messages
+      ?? (conversationId !== null && conversationId === initialApp.activeId ? initialApp.messages : []);
+    const userMsg: ChatMessage = { id: generateId(), role: 'user', content, timestamp: Date.now() };
+    const topic = scopeChatTopic([...history, userMsg]);
+    const previousRequest = topic.messages.slice(0, -1).reverse().find((message) => message.role === 'user')?.content;
+    const routedContent = connectorFollowup(topic.latestRequest ?? content, previousRequest);
+    const routePlan = planChatTask(routedContent, {
+      actionMode: payload.actionMode,
+      autoSwitch: payload.autoSwitch,
+      deepResearch: payload.deepResearch,
+      models: appModels,
+      currentModel: currentSelectedModel,
+    });
+    const action = routePlan.action;
+    const runResearch = routePlan.runResearch;
+    const activeModel = routePlan.model || currentSelectedModel;
 
-    setInput('');
-
-    let convId = activeId;
-    if (!convId) {
-      convId = createConversation(selectedModel);
+    // Sync the selected model before setting isStreaming: true so the
+    // mid-stream model-switch guard does not abort this new request.
+    if (activeModel && activeModel !== currentSelectedModel) {
+      prevModelRef.current = activeModel;
+      setSelectedModel(activeModel);
     }
 
-    const userMsg: ChatMessage = {
-      id: generateId(),
-      role: 'user',
-      content,
-      timestamp: Date.now(),
-    };
+    stopVoice();
+
+    let convId = conversationId;
+    if (!convId) {
+      convId = createConversation(activeModel);
+    }
+
     addMessage(convId, userMsg);
 
-    // Build API messages before adding assistant placeholder
-    const currentMessages = useAppStore.getState().messages;
-    const apiMessages = currentMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+    const apiMessages = [
+      { role: 'system' as const, content: ultraShortReplies
+        ? 'Your name is Igris (your assistant name, NOT the user\'s name — never call or address the user "Igris", and never begin your response with "Igris," or "Igris:"). Answer in ONE ultra-short direct sentence (15 words max) or up to 3 tiny bullets with zero preamble or filler unless detail is explicitly requested. Use task_manage for user tasks/reminders.'
+        : 'Your name is Igris (your assistant name, NOT the user\'s name — never call or address the user "Igris", and never begin your response with "Igris," or "Igris:"). Give the shortest useful answer, usually one sentence. Start directly with the answer itself. Add detail only when asked or needed for accuracy. Use task_manage for user tasks/reminders.' },
+      { role: 'system' as const, content: 'Only say you performed an action when a tool verified it in this turn. For latest news, headlines, or current web facts, call the web_search tool directly (public web search has no privacy restrictions) and summarize the live headlines. Execute tasks using your tools directly; NEVER output manual step-by-step "how you can do this yourself" tutorials unless the user explicitly asks "how to". If a task cannot be performed or fails, report only what failed or is unavailable.' },
+      { role: 'system' as const, content: 'For requests to stop or resume automatic updates about a source or topic, call task_manage with mute_updates or unmute_updates and the topic. This leaves explicit reminders intact. For "remind me" requests, resolve what to remind the user about from the conversation and save it with task_manage and a reminder time. Ask only for a missing topic or reminder time.' },
+      { role: 'system' as const, content: `${IGRIS_REPLY_STYLE} The short-answer limit applies to the result before the closing question.` },
+      { role: 'system' as const, content: 'Answer the latest user request. A newly named subject replaces the previous subject. Use earlier turns only to resolve actual references. When searching, include the subject from the latest request and disregard results from an older subject. Ask for clarification if the new name is ambiguous.' },
+      ...topic.messages.map((m) => ({ role: m.role, content: m.id === userMsg.id ? routedContent : m.content })),
+    ];
 
     const assistantMsg: ChatMessage = {
       id: generateId(),
       role: 'assistant',
       content: '',
       timestamp: Date.now(),
-      isResearch: deepResearch || undefined,
+      isResearch: runResearch || undefined,
+      speakReply: payload.speakReply || undefined,
     };
     addMessage(convId, assistantMsg);
 
@@ -233,11 +328,21 @@ export function InputArea() {
       Array.from(researchSourcesByRef.values()).sort((a, b) => a.ref - b.ref);
     let lastFlush = 0;
     let ttftMs: number | undefined;
+    let wasAborted = false;
+    let hadStreamError = false;
 
     setStreamState({
       conversationId: convId,
       isStreaming: true,
-      phase: deepResearch ? 'Researching...' : 'Generating...',
+      phase: payload.autoSwitch
+        ? `Auto-routed: ${routePlan.reason}...`
+        : action === 'files'
+          ? 'Starting Files & Share Agent...'
+          : action === 'windows'
+            ? 'Starting Windows Operator...'
+            : runResearch
+              ? 'Researching...'
+              : 'Generating...',
       elapsedMs: 0,
       activeToolCalls: [],
       content: '',
@@ -246,16 +351,80 @@ export function InputArea() {
       timestamp: Date.now(),
       level: 'info',
       category: 'chat',
-      message: deepResearch
-        ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
-        : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${selectedModel}`,
+      message: payload.autoSwitch
+        ? `Auto Switch (${routePlan.reason}): "${content.slice(0, 70)}${content.length > 70 ? '...' : ''}"`
+        : payload.deepResearch
+          ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
+          : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${activeModel}`,
     });
 
+    const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
     try {
-      if (deepResearch) {
+      if (driveInventory) {
+        setStreamState({ phase: 'Listing Google Drive folders...' });
+        accumulatedContent = await describeDriveInventory(driveInventory.path, driveInventory.depth, controller.signal);
+      } else if (routePlan.targetAgent === 'connectors') {
+        setStreamState({ phase: 'Checking connected sources...' });
+        const summary = await describeConnectedSources();
+        controller.signal.throwIfAborted();
+        accumulatedContent = summary;
+      } else if (action) {
+        const agents = await fetchManagedAgents(controller.signal);
+        if (controller.signal.aborted) throw new DOMException('Action stopped', 'AbortError');
+        let agent =
+          action === 'files'
+            ? agents.find((candidate) => (
+                candidate.status !== 'archived' && (
+                  candidate.name === 'Files & Share Agent' ||
+                  (Array.isArray(candidate.config.tools) && candidate.config.tools.includes('file_explore'))
+                )
+              ))
+            : agents.find((candidate) => (
+                candidate.status !== 'archived' && candidate.config.desktop_actions === true
+              ));
+        if (!agent && action === 'files') {
+          agent = await createManagedAgent({
+            name: 'Files & Share Agent',
+            template_id: 'laptop_files_agent',
+            config: { model: activeModel },
+          });
+        }
+        if (!agent) throw new Error(action === 'files' ? 'Files & Share Agent is not set up.' : 'Windows Operator is not set up.');
+        await sendAgentMessage(agent.id, routedContent, 'immediate', {
+          onContentDelta: (_, fullContent) => {
+            if (!ttftMs) ttftMs = Date.now() - startTime;
+            accumulatedContent = fullContent;
+            setStreamState({ content: fullContent, phase: '' });
+            updateLastAssistant(convId, fullContent, [...toolCalls]);
+          },
+          onToolCallStart: (info) => {
+            toolCalls.push({ id: generateId(), tool: info.tool, arguments: info.arguments, status: 'running' });
+            const phase = info.tool === 'windows_desktop' ? 'Windows action will wait if you are using the laptop...' : `Running ${info.tool}...`;
+            setStreamState({ activeToolCalls: [...toolCalls], phase });
+            updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
+          },
+          onToolCallEnd: (info) => {
+            const call = toolCalls.find((item) => item.tool === info.tool && item.status === 'running');
+            if (!call) return;
+            call.status = info.success ? 'success' : 'error';
+            call.result = info.result;
+            call.latency = info.latency;
+            setStreamState({ activeToolCalls: [...toolCalls], phase: '' });
+            updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
+          },
+        }, controller.signal, activeModel);
+      } else if (runResearch) {
+        const query = normalizeConnectorQuery(routedContent);
+        const connected = (await listConnectors()).filter((source) => source.connected);
+        controller.signal.throwIfAborted();
+        const sourceContext = connected.map((source) => `${source.display_name} (${source.connector_id}): ${source.chunks ?? 'unknown'} indexed chunks`).join('\n');
+        const calendarQuery = /\bcalendar\b/i.test(query);
+        const researchQuery = calendarQuery
+          ? `${query}\nSearch synced Google Calendar (gcalendar) for the requested dates. Today is ${new Date().toLocaleDateString('en-CA')} in ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Report only matching calendar entries and indicate when the synced data is insufficient.`
+          : query;
         for await (const ev of streamResearch(
-          content,
-          selectedModel,
+          `${researchQuery}\nConnected source inventory from the local API:\n${sourceContext || 'No sources report connected.'}\nSearch the requested sources before answering. Search each source separately for a broad overview. A search miss is not evidence that a connected source is inaccessible or empty. Report concrete matches, cite them, and state search failures precisely. Counts above are indexed chunks, not necessarily distinct documents. Drive entries containing only [File: name] and a MIME type are filename metadata, not extracted document text. If asked about their contents, identify the matching file and its link, and explain that its text has not been extracted. Never infer document contents or identity numbers from filenames or unrelated results.\n${IGRIS_REPLY_STYLE}`,
+          activeModel,
           controller.signal,
         )) {
           if (ev.type === 'search_call') {
@@ -309,6 +478,10 @@ export function InputArea() {
               flushSources(),
             );
           } else if (ev.type === 'synthesis') {
+            if (calendarQuery && !flushSources().some((source) => source.source === 'gcalendar')) {
+              accumulatedContent = 'I couldn’t verify any matching events in the synced Google Calendar data.';
+              continue;
+            }
             if (!ttftMs) ttftMs = Date.now() - startTime;
             accumulatedContent += ev.text;
             setStreamState({ content: accumulatedContent, phase: '' });
@@ -335,22 +508,24 @@ export function InputArea() {
               duration_s: ev.duration_s,
             });
           } else if (ev.type === 'error') {
+            hadStreamError = true;
             // Backend setup/worker failure (Ollama down, planner model
             // missing, KnowledgeStore locked, etc.). Without surfacing the
-            // message, the user sees only the generic "No response was
-            // generated" fallback and has no way to self-diagnose.
+            // cause and fix, the user cannot self-diagnose.
             const msg = ev.message || 'Research failed (no detail provided)';
+            const mdErr = formatErrorMarkdown(msg, { area: 'research', model: activeModel });
+            const compactErr = formatErrorText(msg, { area: 'research', model: activeModel });
             accumulatedContent = accumulatedContent
-              ? `${accumulatedContent}\n\n**Research stopped:** ${msg}`
-              : `**Research failed:** ${msg}`;
+              ? `${accumulatedContent}\n\n${mdErr}`
+              : mdErr;
             setStreamState({ content: accumulatedContent, phase: '' });
             useAppStore.getState().addLogEntry({
               timestamp: Date.now(),
               level: 'error',
               category: 'chat',
-              message: `Deep Research error: ${msg}`,
+              message: `Deep Research error: ${compactErr}`,
             });
-            toast.error(msg, { duration: 8000 });
+            toast.error(compactErr, { duration: 10000 });
           } else if (ev.type === 'done') {
             if (ev.usage) {
               usage = {
@@ -377,8 +552,12 @@ export function InputArea() {
           }
         }
       } else {
+      const wantsDetail = /\b(?:detail|explain|elaborate|step[- ]by[- ]step|full\s+list|long|code|script|compare)\b/i.test(content);
+      const chatMaxTokens = ultraShortReplies && !wantsDetail && routePlan.taskKind !== 'coding'
+        ? Math.min(maxTokens, 192)
+        : maxTokens;
       for await (const sseEvent of streamChat(
-        { model: selectedModel, messages: apiMessages, stream: true, temperature, max_tokens: maxTokens },
+        { model: activeModel, messages: apiMessages, stream: true, temperature, max_tokens: chatMaxTokens },
         controller.signal,
       )) {
         const eventName = sseEvent.event;
@@ -389,7 +568,7 @@ export function InputArea() {
           setStreamState({ phase: 'Generating...' });
           useAppStore.getState().addLogEntry({
             timestamp: Date.now(), level: 'info', category: 'chat',
-            message: `Generating with ${selectedModel}...`,
+            message: `Generating with ${activeModel}...`,
           });
         } else if (eventName === 'tool_call_start') {
           try {
@@ -411,6 +590,13 @@ export function InputArea() {
               message: `Calling ${data.tool}(${serializeToolCallArguments(data.arguments)})`,
             });
           } catch {}
+        } else if (eventName === 'error') {
+          let errDetail = sseEvent.data;
+          try {
+            const parsed = JSON.parse(sseEvent.data) as { error?: { message?: string }; detail?: string; message?: string };
+            errDetail = parsed.error?.message || parsed.detail || parsed.message || sseEvent.data;
+          } catch {}
+          throw new Error(errDetail || 'Chat stream error');
         } else if (eventName === 'tool_call_end') {
           try {
             const data = JSON.parse(sseEvent.data);
@@ -421,6 +607,14 @@ export function InputArea() {
               tc.status = data.success ? 'success' : 'error';
               tc.latency = data.latency;
               tc.result = data.result;
+              if (!data.success) {
+                useAppStore.getState().addLogEntry({
+                  timestamp: Date.now(),
+                  level: 'error',
+                  category: 'tool',
+                  message: `Tool ${data.tool} error: ${formatErrorText(data.result || 'Tool execution failed', { area: 'tool' })}`,
+                });
+              }
             }
             setStreamState({
               phase: 'Generating...',
@@ -429,8 +623,15 @@ export function InputArea() {
             updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
           } catch {}
         } else {
+          let data: any = null;
           try {
-            const data = JSON.parse(sseEvent.data);
+            data = JSON.parse(sseEvent.data);
+          } catch {}
+          if (data?.error) {
+            const errMsg = typeof data.error === 'string' ? data.error : data.error?.message || JSON.stringify(data.error);
+            throw new Error(errMsg);
+          }
+          if (data) {
             const delta = data.choices?.[0]?.delta;
             if (data.usage) usage = data.usage;
             if (data.complexity) complexity = data.complexity;
@@ -452,42 +653,58 @@ export function InputArea() {
               }
             }
             if (data.choices?.[0]?.finish_reason === 'stop') break;
-          } catch {}
+          }
         }
       }
       }
     } catch (err: any) {
-      if (err.name === 'AbortError') {
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        wasAborted = true;
         // User cancelled or model switch — keep whatever was accumulated
-        if (!accumulatedContent) accumulatedContent = '(Generation stopped)';
+        if (!accumulatedContent) accumulatedContent = action ? '(Task stopped)' : '(Generation stopped)';
       } else {
-        const errMsg = err?.message || String(err);
-        accumulatedContent =
-          accumulatedContent || `Error: ${errMsg}`;
+        hadStreamError = true;
+        const errArea = action ? 'agent' : runResearch ? 'research' : 'chat';
+        const errCtx = {
+          area: errArea,
+          model: activeModel,
+          agentName: action === 'files' ? 'Files & Share Agent' : action ? 'Windows Operator' : undefined,
+        } as const;
+        const clarifiedMd = formatErrorMarkdown(err, errCtx);
+        const clarifiedText = formatErrorText(err, errCtx);
+        accumulatedContent = accumulatedContent
+          ? `${accumulatedContent}\n\n${clarifiedMd}`
+          : clarifiedMd;
         useAppStore.getState().addLogEntry({
           timestamp: Date.now(), level: 'error', category: 'chat',
-          message: `Stream error: ${errMsg}`,
+          message: `Stream error: ${clarifiedText}`,
         });
+        toast.error(clarifiedText, { duration: 10000 });
       }
       // If we tore out mid-research, make sure the live System panel
       // numbers don't get stuck on the last sample.
       useAppStore.getState().setLiveEnergy(null);
     } finally {
       if (!accumulatedContent) {
-        accumulatedContent = 'No response was generated. Please try again.';
+        accumulatedContent = formatErrorMarkdown('No response was generated. Please try again.', {
+          area: action ? 'agent' : runResearch ? 'research' : 'chat',
+          model: activeModel,
+        });
+      } else if (!controller.signal.aborted && !wasAborted && !hadStreamError) {
+        accumulatedContent = finishIgrisReply(accumulatedContent, content, routePlan, Boolean(driveInventory));
       }
       const totalMs = Date.now() - startTime;
       const appState = useAppStore.getState();
-      const selectedOwner = appState.models.find((m) => m.id === selectedModel)?.owned_by;
+      const selectedOwner = appState.models.find((m) => m.id === activeModel)?.owned_by;
       const engineLabel = resolveChatEngine({
         routedEngine,
         serverEngine: appState.serverInfo?.engine,
-        selectedModel,
+        selectedModel: activeModel,
         selectedOwner,
       });
       const telemetry: MessageTelemetry = {
         engine: engineLabel,
-        model_id: selectedModel,
+        model_id: activeModel,
         total_ms: totalMs,
         ttft_ms: ttftMs,
         tokens_per_sec: usage?.completion_tokens
@@ -525,29 +742,124 @@ export function InputArea() {
       // `done` event's usage payload — re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
-      if (!deepResearch) {
+      if (!runResearch && !action) {
         fetchSavings()
           .then((data) => useAppStore.getState().setSavings(data))
           .catch(() => {});
       }
+
+      if (isMountedRef.current && !wasAborted && !hadStreamError && !controller.signal.aborted) {
+        const nextQueued = useAppStore.getState().shiftQueuedMessage(convId);
+        if (nextQueued) {
+          window.setTimeout(() => {
+            if (isMountedRef.current && !useAppStore.getState().streamState.isStreaming) {
+              void dispatchRef.current?.({
+                content: nextQueued.content,
+                conversationId: nextQueued.conversationId,
+                actionMode: nextQueued.actionMode,
+                autoSwitch: nextQueued.autoSwitch,
+                deepResearch: nextQueued.deepResearch,
+                speakReply: nextQueued.speakReply,
+              });
+            }
+          }, 0);
+        }
+      }
     }
   }, [
-    input,
-    activeId,
-    selectedModel,
-    streamState.isStreaming,
+    setSelectedModel,
     createConversation,
     addMessage,
     updateLastAssistant,
     setStreamState,
     resetStream,
-    deepResearch,
     temperature,
     maxTokens,
+    stopVoice,
   ]);
 
+  dispatchRef.current = dispatchMessage;
+
+  const submitMessage = useCallback(async (raw: string, clearDraft = false, speakReply = false) => {
+    const content = raw.trim();
+    if (!content || modelLoading) return;
+    const appState = useAppStore.getState();
+    if (!appState.selectedModel) {
+      toast.error(formatErrorText('Pick a model first (⌘K)', { area: 'chat' }), { duration: 8000 });
+      return;
+    }
+
+    if (appState.streamState.isStreaming) {
+      enqueueMessage({
+        id: generateId(),
+        conversationId: appState.activeId,
+        content,
+        actionMode,
+        autoSwitch,
+        deepResearch,
+        speakReply,
+        queuedAt: Date.now(),
+      });
+      if (clearDraft) setInput('');
+      return;
+    }
+
+    if (clearDraft) setInput('');
+    await dispatchMessage({
+      content,
+      conversationId: appState.activeId,
+      actionMode,
+      autoSwitch,
+      deepResearch,
+      speakReply,
+    });
+  }, [modelLoading, actionMode, autoSwitch, deepResearch, enqueueMessage, dispatchMessage]);
+
+  const sendMessage = () => submitMessage(input, true);
+  const voiceCommand = useVoiceCommand({
+    unavailable: !speechEnabled ? 'Enable Speech-to-Text in Settings first.'
+      : modelLoading || streamState.isStreaming || speechState !== 'idle' ? 'Igris is busy.'
+      : null,
+    start: async () => {
+      if (!speechAvailable && !(await fetchSpeechHealth().catch(() => null))?.available) {
+        toast.info('Speech-to-text is unavailable.');
+        return false;
+      }
+      stopVoice();
+      return startRecording();
+    },
+    stop: stopRecording,
+    submit: (text) => submitMessage(text, false, true),
+    draft: (text) => setInput((previous) => previous ? `${previous} ${text}` : text),
+  });
+
+  const sendQueuedNow = useCallback(
+    async (item: QueuedChatMessage) => {
+      if (useAppStore.getState().streamState.isStreaming || modelLoading) return;
+      removeQueuedMessage(item.id);
+      await dispatchMessage({
+        content: item.content,
+        conversationId: item.conversationId,
+        actionMode: item.actionMode,
+        autoSwitch: item.autoSwitch,
+        deepResearch: item.deepResearch,
+        speakReply: item.speakReply,
+      });
+    },
+    [modelLoading, removeQueuedMessage, dispatchMessage],
+  );
+
+  const editQueuedItem = useCallback(
+    (item: QueuedChatMessage) => {
+      removeQueuedMessage(item.id);
+      setInput((prev) => (prev.trim() ? `${item.content}\n${prev}` : item.content));
+      textareaRef.current?.focus();
+    },
+    [removeQueuedMessage],
+  );
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       sendMessage();
     }
@@ -557,10 +869,48 @@ export function InputArea() {
     <div className="px-4 pb-4 pt-2" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
         <div className="flex items-center gap-2">
+          <select
+            aria-label="Action target"
+            value={actionMode}
+            onChange={(event) => setActionMode(event.target.value as typeof actionMode)}
+            disabled={modelLoading}
+            className="rounded-full border px-2 py-1 text-xs"
+            style={{ background: 'var(--color-bg)', color: 'var(--color-text)', borderColor: 'var(--color-border)' }}
+          >
+            <option value="auto">Auto</option>
+            <option value="windows">Windows Desktop</option>
+            <option value="files">Files &amp; Share</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !autoSwitch;
+              setAutoSwitch(next);
+              try {
+                localStorage.setItem('openjarvis-auto-switch', String(next));
+              } catch {}
+            }}
+            disabled={modelLoading}
+            aria-pressed={autoSwitch}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50"
+            style={{
+              background: autoSwitch ? 'var(--color-accent-subtle)' : 'transparent',
+              border: `1px solid ${autoSwitch ? 'var(--color-accent)' : 'var(--color-border)'}`,
+              color: autoSwitch ? 'var(--color-accent)' : 'var(--color-text-tertiary)',
+            }}
+            title={
+              autoSwitch
+                ? 'Auto Switch: on (selects best agent & model for each task/app)'
+                : 'Auto Switch: off (uses selected model manually)'
+            }
+          >
+            <Sparkles size={12} />
+            Auto Switch
+          </button>
           <button
             type="button"
             onClick={() => setDeepResearch(!deepResearch)}
-            disabled={streamState.isStreaming}
+            disabled={modelLoading}
             aria-pressed={deepResearch}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50"
             style={{
@@ -587,6 +937,75 @@ export function InputArea() {
           </div>
         )}
       </div>
+      {visibleQueuedMessages.length > 0 && (
+        <div
+          className="mb-2 flex flex-col gap-1.5"
+          aria-label="Queued messages"
+        >
+          {visibleQueuedMessages.map((item, idx) => (
+            <div
+              key={item.id}
+              className="flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs"
+              style={{
+                background: 'var(--color-bg-secondary)',
+                border: '1px solid var(--color-border)',
+                color: 'var(--color-text)',
+              }}
+            >
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-medium shrink-0"
+                style={{
+                  background: 'var(--color-accent-subtle)',
+                  color: 'var(--color-accent)',
+                }}
+              >
+                <Clock size={11} aria-hidden />
+                {visibleQueuedMessages.length > 1 ? `Queued #${idx + 1}` : 'Queued'}
+              </span>
+              <span className="flex-1 truncate" title={item.content}>
+                {item.content}
+              </span>
+              {!streamState.isStreaming && (
+                <button
+                  type="button"
+                  onClick={() => sendQueuedNow(item)}
+                  disabled={modelLoading || !selectedModel}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium cursor-pointer shrink-0 disabled:opacity-40"
+                  style={{
+                    background: 'var(--color-accent)',
+                    color: 'var(--color-on-accent)',
+                  }}
+                  title="Send now"
+                  aria-label="Send queued message now"
+                >
+                  <Send size={11} aria-hidden />
+                  Send
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => editQueuedItem(item)}
+                className="p-1 rounded-md cursor-pointer shrink-0 hover:opacity-80"
+                style={{ color: 'var(--color-text-secondary)' }}
+                title="Edit queued message"
+                aria-label="Edit queued message"
+              >
+                <Pencil size={12} aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={() => removeQueuedMessage(item.id)}
+                className="p-1 rounded-md cursor-pointer shrink-0 hover:opacity-80"
+                style={{ color: 'var(--color-text-tertiary)' }}
+                title="Remove queued message"
+                aria-label="Remove queued message"
+              >
+                <X size={12} aria-hidden />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div
         className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
         style={{
@@ -600,33 +1019,76 @@ export function InputArea() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Message OpenJarvis...' : 'Pick a model first (⌘K)...'}
+          placeholder={
+            !selectedModel
+              ? 'Pick a model first (⌘K)...'
+              : streamState.isStreaming
+                ? 'Type next message to queue (sends when output finishes)...'
+                : 'Message Igris...'
+          }
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
-          disabled={streamState.isStreaming || modelLoading}
+          disabled={modelLoading}
         />
-        {isCurrentChatStreaming ? (
+        {voiceState !== 'idle' && (
           <button
-            onClick={stopStreaming}
-            className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer"
-            style={{ background: 'var(--color-error)', color: 'var(--color-on-accent)' }}
-            title="Stop generating"
+            type="button"
+            onClick={() => {
+              const tts = useTtsStore.getState();
+              if (voiceState === 'paused') tts.resume();
+              else tts.pause();
+            }}
+            disabled={voiceState === 'paused' && speechState !== 'idle'}
+            className="p-2 rounded-xl shrink-0 cursor-pointer"
+            style={{ color: 'var(--color-text-secondary)' }}
+            aria-label={voiceState === 'paused' ? 'Resume voice' : 'Pause voice'}
+            title={voiceState === 'paused' ? 'Resume from this sentence' : 'Pause voice (Esc)'}
           >
-            <Square size={16} />
+            {voiceState === 'paused' ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
           </button>
-        ) : (
-          <div className="flex items-center gap-1">
+        )}
+        <div className="flex items-center gap-1">
+          {!isCurrentChatStreaming && (
             <MicButton
               state={speechState}
-              onClick={handleMicClick}
+              onClick={() => {
+                if (voiceCommand.isActive()) void voiceCommand.toggle();
+                else void handleMicClick();
+              }}
               disabled={micDisabled}
               reason={micReason}
             />
+          )}
+          {speechState === 'transcribing' && (
+            <button type="button" className="px-2 text-xs underline cursor-pointer" onClick={cancelTranscription}>
+              Cancel transcription
+            </button>
+          )}
+          {speechEnabled && !isCurrentChatStreaming && (
+            <button type="button" className="p-2 rounded-xl cursor-pointer disabled:opacity-40"
+              style={{ color: 'var(--color-text-secondary)' }}
+              disabled={speechState === 'transcribing' || (speechState === 'recording' && !voiceCommand.isActive())}
+              aria-label={voiceCommand.isActive() ? 'Finish voice command' : 'Start voice command'}
+              title={voiceCommand.isActive() ? 'Finish voice command' : 'Speak a command and send after a pause'}
+              onClick={() => void voiceCommand.toggle()}
+            >
+              <AudioLines size={16} aria-hidden />
+            </button>
+          )}
+          {(!isCurrentChatStreaming || input.trim().length > 0) && (
             <button
+              type="button"
               onClick={sendMessage}
-              disabled={streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
-              title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
+              disabled={!input.trim() || modelLoading || !selectedModel}
+              title={
+                !selectedModel
+                  ? 'Pick a model first (⌘K)'
+                  : streamState.isStreaming
+                    ? 'Queue message (sends when current output finishes)'
+                    : 'Send message'
+              }
+              aria-label={streamState.isStreaming ? 'Queue message' : 'Send message'}
               className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
               style={{
                 background: input.trim() ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
@@ -635,12 +1097,24 @@ export function InputArea() {
             >
               <Send size={16} />
             </button>
-          </div>
-        )}
+          )}
+          {isCurrentChatStreaming && (
+            <button
+              type="button"
+              onClick={stopStreaming}
+              className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer"
+              style={{ background: 'var(--color-error)', color: 'var(--color-on-accent)' }}
+              title="Stop current task or reply"
+              aria-label="Stop current task or reply"
+            >
+              <Square size={16} />
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex items-center justify-center mt-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
         <span>
-          <kbd className="font-mono">Enter</kbd> to send &middot;{' '}
+          <kbd className="font-mono">Enter</kbd> {streamState.isStreaming ? 'to queue' : 'to send'} &middot;{' '}
           <kbd className="font-mono">Shift+Enter</kbd> for new line
         </span>
       </div>

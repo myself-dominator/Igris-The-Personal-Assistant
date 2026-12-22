@@ -1,15 +1,29 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { create } from 'zustand';
 import { transcribeAudio, fetchSpeechHealth } from '../lib/api';
+import { startStreamAnalyser, stopVoiceAnalyser } from '../lib/voice-level';
 
 export type SpeechState = 'idle' | 'recording' | 'transcribing';
+const TRANSCRIPTION_TIMEOUT_MS = 30_000;
+
+export const useSpeechStatusStore = create<{ state: SpeechState }>(() => ({
+  state: 'idle',
+}));
 
 export function useSpeech() {
-  const [state, setState] = useState<SpeechState>('idle');
+  const [state, setLocalState] = useState<SpeechState>('idle');
+  const setState = useCallback((next: SpeechState) => {
+    setLocalState(next);
+    useSpeechStatusStore.setState({ state: next });
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [available, setAvailable] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const mounted = useRef(true);
+  const starting = useRef(false);
+  const transcription = useRef<AbortController | null>(null);
 
   // Check if speech backend is available on mount
   useEffect(() => {
@@ -18,16 +32,22 @@ export function useSpeech() {
       .catch(() => setAvailable(false));
   }, []);
 
-  const startRecording = useCallback(async (): Promise<void> => {
+  const startRecording = useCallback(async (): Promise<boolean> => {
+    if (!mounted.current || starting.current || transcription.current || mediaRecorderRef.current?.state === 'recording') return false;
     setError(null);
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setError('Microphone not supported in this browser');
-      return;
+      return false;
     }
 
+    starting.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
       streamRef.current = stream;
 
       const recorder = new MediaRecorder(stream);
@@ -39,14 +59,29 @@ export function useSpeech() {
 
       recorder.start();
       mediaRecorderRef.current = recorder;
+      startStreamAnalyser(stream);
       setState('recording');
+      return true;
     } catch (err) {
-      setError('Microphone access denied');
-      setState('idle');
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (mounted.current) {
+        const name = err instanceof DOMException ? err.name : '';
+        setError(name === 'NotAllowedError' ? 'Allow microphone access for this Igris tab and try again.'
+          : name === 'NotFoundError' ? 'Windows or the browser did not find a microphone.'
+          : name === 'NotReadableError' ? 'The microphone could not be opened. Check whether another app is using it.'
+          : err instanceof Error ? err.message : 'Could not start microphone recording.');
+        setState('idle');
+      }
+      return false;
+    } finally {
+      starting.current = false;
     }
   }, []);
 
-  const stopRecording = useCallback(async (): Promise<string> => {
+  const cancelTranscription = useCallback(() => transcription.current?.abort(), []);
+
+  const stopRecording = useCallback(async (discard = false): Promise<string> => {
     return new Promise((resolve, reject) => {
       const recorder = mediaRecorderRef.current;
       if (!recorder || recorder.state !== 'recording') {
@@ -55,8 +90,7 @@ export function useSpeech() {
       }
 
       recorder.onstop = async () => {
-        setState('transcribing');
-
+        stopVoiceAnalyser();
         // Stop all audio tracks
         streamRef.current?.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
@@ -64,15 +98,38 @@ export function useSpeech() {
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         chunksRef.current = [];
 
-        try {
-          const result = await transcribeAudio(blob);
+        if (discard || !blob.size) {
           setState('idle');
+          resolve('');
+          return;
+        }
+
+        const controller = new AbortController();
+        transcription.current = controller;
+        setState('transcribing');
+        const timeout = window.setTimeout(() => controller.abort(new DOMException(
+          'Transcription timed out. Try a shorter recording.', 'TimeoutError',
+        )), TRANSCRIPTION_TIMEOUT_MS);
+        const cancelled = new Promise<never>((_, rejectCancel) => {
+          controller.signal.addEventListener('abort', () => rejectCancel(controller.signal.reason), { once: true });
+        });
+        try {
+          const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+          const result = await Promise.race([
+            cancelled, transcribeAudio(blob, `recording.${extension}`, { signal: controller.signal }),
+          ]);
           resolve(result.text);
         } catch (err) {
-          setState('idle');
-          const msg = err instanceof Error ? err.message : 'Transcription failed';
-          setError(msg);
-          reject(err);
+          const cause = controller.signal.aborted ? controller.signal.reason : err;
+          if (cause instanceof DOMException && cause.name === 'AbortError') resolve('');
+          else {
+            if (mounted.current) setError(cause instanceof Error ? cause.message : 'Transcription failed');
+            reject(cause);
+          }
+        } finally {
+          window.clearTimeout(timeout);
+          transcription.current = null;
+          if (mounted.current) setState('idle');
         }
       };
 
@@ -80,12 +137,24 @@ export function useSpeech() {
     });
   }, []);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      cancelTranscription();
+      stopVoiceAnalyser();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      useSpeechStatusStore.setState({ state: 'idle' });
+    };
+  }, [cancelTranscription]);
+
   return {
     state,
     error,
     available,
     startRecording,
     stopRecording,
+    cancelTranscription,
     isRecording: state === 'recording',
     isTranscribing: state === 'transcribing',
   };

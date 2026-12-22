@@ -1,19 +1,24 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Zap,
   Activity,
   Thermometer,
-  DollarSign,
-  TrendingDown,
-  Cloud,
-  HardDrive,
-  Hash,
+  Gauge,
+  Clock,
+  Volume2,
+  Mic,
+  Square,
   X,
-  Trophy,
-  ExternalLink,
+  ChevronRight,
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
-import { getBase, authHeaders } from '../../lib/api';
+import { useTtsStore } from '../../lib/tts';
+import { useSpeechStatusStore } from '../../hooks/useSpeech';
+import { subscribeVoiceLevel } from '../../lib/voice-level';
+import { getBase, authHeaders, fetchManagedAgents, type ManagedAgent } from '../../lib/api';
+import type { StreamState } from '../../types';
+import { AnalogClock } from './AnalogClock';
 
 interface EnergyData {
   total_energy_j?: number;
@@ -26,54 +31,226 @@ interface EnergyData {
 interface TelemetryStats {
   total_requests?: number;
   total_tokens?: number;
+  total_latency?: number;
+  avg_throughput_tok_per_sec?: number;
 }
 
-const CLOUD_PRICING = [
-  { name: 'GPT-5.6 Sol', input: 5.00, output: 30.00, primary: true },
-  { name: 'Claude Fable 5', input: 10.00, output: 50.00, primary: false },
-  { name: 'Gemini 3.1 Pro', input: 2.00, output: 12.00, primary: false },
-];
+const SESSION_START_KEY = 'openjarvis-session-start-ms';
+
+function getSessionStartMs(): number {
+  const fallback = Date.now();
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return fallback;
+    const raw = window.sessionStorage.getItem(SESSION_START_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    window.sessionStorage.setItem(SESSION_START_KEY, String(fallback));
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function formatSessionUptime(elapsedMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+export interface LiveRunningAgent {
+  id: string;
+  managedAgentId?: string;
+  name: string;
+  activity: string;
+  elapsedMs?: number;
+}
+
+function findMatchingManagedAgentId(
+  managedAgents: ManagedAgent[],
+  streamAgentName: string,
+): string | undefined {
+  const lower = streamAgentName.toLowerCase();
+  const matched = managedAgents.find((a) => {
+    if (a.status === 'archived') return false;
+    if (lower.includes('windows') && (a.config?.desktop_actions === true || a.name.toLowerCase().includes('windows'))) return true;
+    if (lower.includes('browser') && (a.config?.browser_preview === true || a.name.toLowerCase().includes('browser'))) return true;
+    if (lower.includes('research') && (a.agent_type === 'deep_research' || a.name.toLowerCase().includes('research'))) return true;
+    return a.name.toLowerCase() === lower;
+  });
+  return matched?.id;
+}
+
+export function deriveLiveRunningAgents(
+  managedAgents: ManagedAgent[],
+  streamState?: Partial<StreamState> | null,
+): LiveRunningAgent[] {
+  const running: LiveRunningAgent[] = managedAgents
+    .filter((a) => a.status === 'running')
+    .map((a) => ({
+      id: a.id,
+      managedAgentId: a.id,
+      name: a.name,
+      activity: a.current_activity || a.agent_type || 'Running',
+    }));
+
+  if (streamState?.isStreaming) {
+    const phase = streamState.phase?.trim() || '';
+    const runningTool = streamState.activeToolCalls?.find((tc) => tc.status === 'running')?.tool;
+    const lowerPhase = phase.toLowerCase();
+
+    let streamAgentName = 'Chat Orchestrator';
+    if (lowerPhase.includes('windows')) streamAgentName = 'Windows Operator';
+    else if (lowerPhase.includes('browser')) streamAgentName = 'Browser Operator';
+    else if (lowerPhase.includes('research') || lowerPhase.includes('searching:')) streamAgentName = 'Deep Research';
+
+    const matchedId = findMatchingManagedAgentId(managedAgents, streamAgentName);
+    const alreadyListed = running.some(
+      (item) =>
+        item.managedAgentId === matchedId && matchedId !== undefined
+        || item.name.toLowerCase() === streamAgentName.toLowerCase(),
+    );
+    const liveActivity = runningTool ? `Running ${runningTool}` : phase || 'Generating response';
+
+    if (alreadyListed) {
+      for (const item of running) {
+        if (
+          (matchedId && item.managedAgentId === matchedId)
+          || item.name.toLowerCase() === streamAgentName.toLowerCase()
+        ) {
+          item.activity = liveActivity;
+          item.elapsedMs = streamState.elapsedMs;
+        }
+      }
+    } else {
+      running.unshift({
+        id: `live-stream:${streamAgentName}`,
+        managedAgentId: matchedId,
+        name: streamAgentName,
+        activity: liveActivity,
+        elapsedMs: streamState.elapsedMs,
+      });
+    }
+  }
+
+  return running;
+}
 
 export function SystemPanel() {
+  const navigate = useNavigate();
   const savings = useAppStore((s) => s.savings);
+  const setSavings = useAppStore((s) => s.setSavings);
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
-  const optInEnabled = useAppStore((s) => s.optInEnabled);
-  const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
+  const setSelectedAgentId = useAppStore((s) => s.setSelectedAgentId);
   const liveEnergy = useAppStore((s) => s.liveEnergy);
+  const streamState = useAppStore((s) => s.streamState);
+  const isStreaming = streamState.isStreaming;
+  const ttsState = useTtsStore((s) => s.state);
+  const stopTts = useTtsStore((s) => s.stop);
+  const speechState = useSpeechStatusStore((s) => s.state);
+
   const [energy, setEnergy] = useState<EnergyData | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetryStats | null>(null);
+  const [managedAgents, setManagedAgents] = useState<ManagedAgent[]>([]);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const sessionStartRef = useRef<number | null>(null);
+  if (sessionStartRef.current === null) {
+    sessionStartRef.current = getSessionStartMs();
+  }
+  const [uptimeMs, setUptimeMs] = useState(() =>
+    Math.max(0, Date.now() - (sessionStartRef.current ?? Date.now())),
+  );
+
+  useEffect(() => {
+    const tick = () => {
+      const start = sessionStartRef.current ?? Date.now();
+      setUptimeMs(Math.max(0, Date.now() - start));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
 
   const fetchData = useCallback(async () => {
     try {
       const base = getBase();
-      const [energyRes, telRes] = await Promise.allSettled([
+      const [energyRes, telRes, savingsRes, agentsRes] = await Promise.allSettled([
         fetch(`${base}/v1/telemetry/energy`, { headers: authHeaders() }).then((r) => (r.ok ? r.json() : null)),
         fetch(`${base}/v1/telemetry/stats`, { headers: authHeaders() }).then((r) => (r.ok ? r.json() : null)),
+        fetch(`${base}/v1/savings`, { headers: authHeaders() }).then((r) => (r.ok ? r.json() : null)),
+        fetchManagedAgents(),
       ]);
-      if (energyRes.status === 'fulfilled' && energyRes.value) {
-        setEnergy(energyRes.value as EnergyData);
+      const energyOk = energyRes.status === 'fulfilled' && energyRes.value != null;
+      const telOk = telRes.status === 'fulfilled' && telRes.value != null;
+      if (energyOk) setEnergy(energyRes.value as EnergyData);
+      if (telOk) setTelemetry(telRes.value as TelemetryStats);
+      if (savingsRes.status === 'fulfilled' && savingsRes.value != null && setSavings) {
+        const fetchedSavings = savingsRes.value as { total_tokens?: number };
+        const currentSavingsTokens = useAppStore.getState().savings?.total_tokens ?? 0;
+        if ((fetchedSavings.total_tokens ?? 0) >= currentSavingsTokens) {
+          setSavings(savingsRes.value);
+        }
       }
-      if (telRes.status === 'fulfilled' && telRes.value) {
-        setTelemetry(telRes.value as TelemetryStats);
+      if (agentsRes.status === 'fulfilled' && Array.isArray(agentsRes.value)) {
+        setManagedAgents(agentsRes.value);
       }
+      setApiOnline(energyOk || telOk);
     } catch {
-      // best-effort
+      setApiOnline(false);
     }
   }, []);
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 3000);
+    const interval = setInterval(fetchData, 2000);
     return () => clearInterval(interval);
   }, [fetchData]);
 
-  // Re-fetch energy/telemetry when savings updates (after a chat message)
+  // Re-fetch when streaming state or savings changes
   useEffect(() => {
-    if (savings) fetchData();
-  }, [savings, fetchData]);
+    fetchData();
+  }, [isStreaming, savings, fetchData]);
 
-  const promptK = (savings?.total_prompt_tokens ?? 0) / 1000;
-  const completionK = (savings?.total_completion_tokens ?? 0) / 1000;
+  const runningAgents = deriveLiveRunningAgents(managedAgents, streamState);
+
+  const openAgentPreview = useCallback(
+    (agent: LiveRunningAgent) => {
+      if (agent.managedAgentId) {
+        setSelectedAgentId(agent.managedAgentId);
+      }
+      navigate('/agents');
+    },
+    [navigate, setSelectedAgentId],
+  );
+
+  const savingsTokens =
+    savings?.total_tokens ??
+    (savings?.total_prompt_tokens != null || savings?.total_completion_tokens != null
+      ? (savings.total_prompt_tokens ?? 0) + (savings.total_completion_tokens ?? 0)
+      : 0);
+  const totalTokensUsed = Math.max(telemetry?.total_tokens ?? 0, savingsTokens);
+
+  const statusText = isStreaming
+    ? 'Streaming'
+    : apiOnline === true
+      ? 'Online'
+      : apiOnline === false
+        ? 'Offline'
+        : 'Checking';
+
+  const statusColor = isStreaming
+    ? 'var(--color-accent)'
+    : apiOnline === true
+      ? 'var(--color-success)'
+      : apiOnline === false
+        ? 'var(--color-error)'
+        : 'var(--color-text-tertiary)';
 
   return (
     <div
@@ -90,9 +267,26 @@ export function SystemPanel() {
         className="flex items-center justify-between px-4 py-3 shrink-0"
         style={{ borderBottom: '1px solid var(--color-border)' }}
       >
-        <span className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--color-text-secondary)' }}>
-          System
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--color-text-secondary)' }}>
+            System
+          </span>
+          <span
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium"
+            style={{
+              background: 'var(--color-bg-secondary)',
+              border: '1px solid var(--color-border)',
+              color: statusColor,
+            }}
+            title={`Backend status: ${statusText}`}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{ background: statusColor }}
+            />
+            {statusText}
+          </span>
+        </div>
         <button
           onClick={toggleSystemPanel}
           className="p-1 rounded-md transition-colors cursor-pointer"
@@ -103,15 +297,30 @@ export function SystemPanel() {
         </button>
       </div>
 
-      <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col flex-1 gap-4 p-4">
+        {/* Voice Activity Star & Aura (always visible above Session) */}
+        <VoiceActivityCard
+          speechState={speechState}
+          ttsState={ttsState}
+          workload={managedAgents.some((agent) => agent.status === 'running')
+            || (isStreaming && streamState.activeToolCalls?.some((tool) => tool.status === 'running'))
+            ? 'high'
+            : isStreaming || speechState === 'transcribing' || ttsState === 'loading' ? 'working' : 'idle'}
+          onStopTts={stopTts}
+        />
+
         {/* Session Stats */}
         <section>
           <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
             Session
           </h4>
           <div className="grid grid-cols-2 gap-2">
-            <MiniStat icon={Hash} label="Requests" value={String(savings?.total_calls ?? telemetry?.total_requests ?? 0)} />
-            <MiniStat icon={Hash} label="Output Tokens" value={formatNumber(savings?.total_completion_tokens ?? telemetry?.total_tokens ?? 0)} />
+            <MiniStat icon={Clock} label="Session Uptime" value={formatSessionUptime(uptimeMs)} />
+            <MiniStat
+              icon={Gauge}
+              label="Total Tokens Used"
+              value={formatNumber(totalTokensUsed)}
+            />
           </div>
         </section>
 
@@ -137,138 +346,91 @@ export function SystemPanel() {
               icon={Activity}
               label="Energy"
               value={(
-                ((liveEnergy?.energy_j ?? energy?.total_energy_j ?? 0) / 1000)
+                (Math.max(liveEnergy?.energy_j ?? 0, energy?.total_energy_j ?? 0) / 1000)
               ).toFixed(1)}
               unit="kJ"
             />
           </div>
         </section>
 
-
-        {/* Cost Comparison */}
-        <section>
-          <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
-            Cost Comparison
-          </h4>
-
-          {/* Local */}
-          <div
-            className="flex items-center gap-2 rounded-lg px-3 py-2 mb-2"
-            style={{ background: 'var(--color-accent-subtle)', border: '1px solid var(--color-accent)' }}
-          >
-            <HardDrive size={14} style={{ color: 'var(--color-accent)' }} />
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-medium truncate" style={{ color: 'var(--color-text)' }}>Local</div>
-            </div>
-            <div className="text-sm font-semibold" style={{ color: 'var(--color-success)' }}>
-              ${(savings?.local_cost ?? 0).toFixed(4)}
-            </div>
+        {/* Running Live Agents */}
+        <section aria-label="Running agents">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>
+              Running Live
+            </h4>
+            <span
+              className="text-[10px] font-medium tabular-nums"
+              style={{ color: runningAgents.length > 0 ? 'var(--color-success)' : 'var(--color-text-tertiary)' }}
+            >
+              {runningAgents.length} active
+            </span>
           </div>
-
-          {/* Cloud providers */}
-          <div className="flex flex-col gap-1.5">
-            {CLOUD_PRICING.map((provider) => {
-              const cost = (promptK * provider.input) / 1000 + (completionK * provider.output) / 1000;
-              const saved = cost - (savings?.local_cost ?? 0);
-              return (
-                <div
-                  key={provider.name}
-                  className="flex items-center gap-2 rounded-lg px-3 py-2"
+          {runningAgents.length === 0 ? (
+            <div
+              className="rounded-lg px-2.5 py-2 text-[11px]"
+              style={{
+                background: 'var(--color-bg-secondary)',
+                border: '1px solid var(--color-border)',
+                color: 'var(--color-text-tertiary)',
+              }}
+            >
+              No agents running live
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {runningAgents.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  onClick={() => openAgentPreview(agent)}
+                  className="w-full text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer"
                   style={{
-                    background: provider.primary ? 'var(--color-bg-secondary)' : 'var(--color-bg-secondary)',
-                    border: provider.primary ? '1px solid var(--color-border-accent, var(--color-accent))' : '1px solid transparent',
+                    background: 'var(--color-bg-secondary)',
+                    border: '1px solid color-mix(in srgb, var(--color-success) 35%, var(--color-border))',
                   }}
+                  title={`Open preview for ${agent.name}`}
+                  aria-label={`Open preview for ${agent.name}`}
                 >
-                  <Cloud size={14} style={{ color: 'var(--color-text-tertiary)' }} />
-                  <div className="flex-1 min-w-0">
-                    <div
-                      className="text-xs truncate"
-                      style={{
-                        color: provider.primary ? 'var(--color-text)' : 'var(--color-text-secondary)',
-                        fontWeight: provider.primary ? 500 : 400,
-                      }}
-                    >
-                      {provider.name}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+                        style={{ background: 'var(--color-success)' }}
+                      />
+                      <span className="text-xs font-medium truncate" style={{ color: 'var(--color-text)' }}>
+                        {agent.name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {agent.elapsedMs != null && agent.elapsedMs > 0 && (
+                        <span
+                          className="text-[10px] tabular-nums"
+                          style={{ color: 'var(--color-text-tertiary)' }}
+                        >
+                          {(agent.elapsedMs / 1000).toFixed(0)}s
+                        </span>
+                      )}
+                      <ChevronRight size={12} style={{ color: 'var(--color-text-tertiary)' }} />
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-mono" style={{ color: 'var(--color-text)' }}>
-                      ${cost.toFixed(4)}
-                    </div>
-                    {saved > 0.0001 && (
-                      <div className="text-[9px] flex items-center gap-0.5 justify-end" style={{ color: 'var(--color-success)' }}>
-                        <TrendingDown size={8} />
-                        ${saved.toFixed(4)}
-                      </div>
-                    )}
+                  <div
+                    className="text-[10px] truncate mt-0.5 pl-3.5"
+                    style={{ color: 'var(--color-text-secondary)' }}
+                    title={agent.activity}
+                  >
+                    {agent.activity}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-
-
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
-        {/* Leaderboard / Share */}
-        <section>
-          <h4
-            className="text-[11px] font-medium uppercase tracking-wide mb-2"
-            style={{ color: 'var(--color-text-tertiary)' }}
-          >
-            Leaderboard
-          </h4>
-
-          <button
-            onClick={() => setOptInModalOpen(true)}
-            className="w-full flex items-center gap-2 rounded-lg px-3 py-2.5 transition-colors cursor-pointer"
-            style={{
-              background: optInEnabled
-                ? 'var(--color-accent-subtle)'
-                : 'var(--color-bg-secondary)',
-              border: optInEnabled
-                ? '1px solid var(--color-accent)'
-                : '1px solid var(--color-border)',
-            }}
-          >
-            <Trophy
-              size={14}
-              style={{
-                color: optInEnabled ? 'var(--color-accent)' : 'var(--color-text-tertiary)',
-              }}
-            />
-            <span
-              className="text-xs flex-1 text-left"
-              style={{
-                color: optInEnabled ? 'var(--color-accent)' : 'var(--color-text-secondary)',
-              }}
-            >
-              {optInEnabled ? 'Sharing Savings' : 'Share Your Savings'}
-            </span>
-            <span
-              className="text-[9px] px-1.5 py-0.5 rounded-full"
-              style={{
-                background: optInEnabled ? 'var(--color-accent)' : 'var(--color-bg-tertiary, var(--color-bg-secondary))',
-                color: optInEnabled ? 'white' : 'var(--color-text-tertiary)',
-              }}
-            >
-              {optInEnabled ? 'ON' : 'OFF'}
-            </span>
-          </button>
-
-          <a
-            href="https://open-jarvis.github.io/OpenJarvis/leaderboard"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 mt-1.5 px-3 py-1.5 text-[11px] rounded-lg transition-colors"
-            style={{ color: 'var(--color-text-tertiary)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-accent)')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--color-text-tertiary)')}
-          >
-            <ExternalLink size={10} />
-            View Leaderboard
-          </a>
-        </section>
+        {/* Analog Clock */}
+        <div className="mt-auto flex justify-center pt-2">
+          <AnalogClock />
+        </div>
       </div>
     </div>
   );
@@ -279,15 +441,17 @@ function MiniStat({
   label,
   value,
   unit,
+  className = '',
 }: {
   icon: typeof Zap;
   label: string;
   value: string;
   unit?: string;
+  className?: string;
 }) {
   return (
     <div
-      className="rounded-lg px-2.5 py-2"
+      className={`rounded-lg px-2.5 py-2 ${className}`.trim()}
       style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}
     >
       <div className="flex items-center gap-1 mb-0.5">
@@ -312,4 +476,111 @@ function formatNumber(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
   if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
   return String(n);
+}
+
+function VoiceActivityCard({
+  speechState,
+  ttsState,
+  workload,
+  onStopTts,
+}: {
+  speechState: 'idle' | 'recording' | 'transcribing';
+  ttsState: 'idle' | 'loading' | 'speaking' | 'paused';
+  workload: 'idle' | 'working' | 'high';
+  onStopTts: () => void;
+}) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const isMic = speechState === 'recording' || speechState === 'transcribing';
+  const isRecording = speechState === 'recording';
+  const isPending = workload !== 'idle' && !isRecording && ttsState !== 'speaking';
+  const isIdle = !isMic && ttsState !== 'speaking' && ttsState !== 'loading' && workload === 'idle';
+  const label =
+    isRecording
+      ? 'Listening…'
+      : speechState === 'transcribing'
+        ? 'Transcribing…'
+        : ttsState === 'loading'
+          ? 'Preparing voice…'
+          : ttsState === 'speaking'
+            ? 'Speaking'
+            : ttsState === 'paused'
+              ? 'Paused'
+              : workload === 'high' ? 'Running a task' : workload === 'working' ? 'Working' : 'Voice ready';
+  const accentColor = isRecording
+    ? 'var(--color-error)'
+    : isIdle
+      ? 'var(--color-text-tertiary)'
+      : 'var(--color-accent)';
+  const Icon = isMic ? Mic : Volume2;
+
+  useEffect(() => {
+    return subscribeVoiceLevel((level) => {
+      if (stageRef.current) {
+        stageRef.current.style.setProperty('--voice-level', level.toFixed(3));
+      }
+    });
+  }, []);
+
+  return (
+    <section aria-label="Voice activity" className="flex flex-col items-center py-1">
+      <div className="w-full flex items-center justify-between mb-1">
+        <div className="flex items-center gap-1.5">
+          <Icon size={12} style={{ color: accentColor }} />
+          <span className="text-[11px] font-medium" style={{ color: 'var(--color-text)' }}>
+            {label}
+          </span>
+        </div>
+        {!isMic && ttsState !== 'idle' && (
+          <button
+            onClick={onStopTts}
+            className="p-1 rounded transition-colors cursor-pointer"
+            style={{ color: 'var(--color-text-tertiary)' }}
+            title="Stop speaking"
+            aria-label="Stop speaking"
+          >
+            <Square size={10} />
+          </button>
+        )}
+      </div>
+      <div
+        ref={stageRef}
+        className={`siri-aura-stage${isPending ? ' siri-aura-stage--pending' : isIdle ? ' siri-aura-stage--idle' : ''}`}
+        data-workload={workload}
+        aria-hidden="true"
+      >
+        <span className={`siri-aura-halo${isRecording ? ' siri-aura-halo--recording' : ''}`} />
+        <svg
+          viewBox="0 0 64 64"
+          className={`jarvis-star-logo${isRecording ? ' jarvis-star-logo--recording' : ''}`}
+          fill="none"
+        >
+          <defs>
+            <linearGradient
+              id={isRecording ? 'jarvisStarRecGrad' : 'jarvisStarGrad'}
+              x1="8"
+              y1="8"
+              x2="56"
+              y2="56"
+              gradientUnits="userSpaceOnUse"
+            >
+              <stop offset="0%" stopColor="var(--voice-star-start)" />
+              <stop offset="55%" stopColor="var(--voice-star-middle)" />
+              <stop offset="100%" stopColor="var(--voice-star-end)" />
+            </linearGradient>
+          </defs>
+          {/* Main 4-point Jarvis star logo */}
+          <path
+            d="M32 6C34.2 21.2 42.8 29.8 58 32C42.8 34.2 34.2 42.8 32 58C29.8 42.8 21.2 34.2 6 32C21.2 29.8 29.8 21.2 32 6Z"
+            fill={`url(#${isRecording ? 'jarvisStarRecGrad' : 'jarvisStarGrad'})`}
+          />
+          {/* Secondary companion sparkle */}
+          <path
+            className="jarvis-star-spark"
+            d="M50 8C50.7 12.2 52.8 14.3 57 15C52.8 15.7 50.7 17.8 50 22C49.3 17.8 47.2 15.7 43 15C47.2 14.3 49.3 12.2 50 8Z"
+            fill={`url(#${isRecording ? 'jarvisStarRecGrad' : 'jarvisStarGrad'})`}
+          />
+        </svg>
+      </div>
+    </section>
+  );
 }

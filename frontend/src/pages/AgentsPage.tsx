@@ -67,6 +67,9 @@ import type { ConnectRequest } from '../types/connectors';
 import { listConnectors, connectSource } from '../lib/connectors-api';
 import type { ToolCallInfo } from '../types';
 import { ToolCallCard } from '../components/Chat/ToolCallCard';
+import { MicButton } from '../components/Chat/MicButton';
+import { useSpeech } from '../hooks/useSpeech';
+import { useTtsStore } from '../lib/tts';
 import { getAgentSchedule, normalizeAgentSchedule } from '../lib/agent-schedule';
 
 // ---------------------------------------------------------------------------
@@ -288,6 +291,7 @@ const TEMPLATE_INSTRUCTIONS: Record<string, string> = {
   'meeting_prep': 'Before my next meeting, pull context from my emails, messages, and past meetings with the attendees. Summarize key topics and suggest talking points.',
   'personal_deep_research': 'Search across all my personal data — messages, emails, meetings, documents, and notes — to answer [my question]. Cite your sources.',
   'inbox_triager': 'Check my recent emails and messages. Categorize them by priority (urgent, important, FYI, spam). Summarize the top items I should act on.',
+  'laptop_files_agent': 'Browse folders on this laptop (Desktop, Documents, Downloads), read file contents, summarize them, or send selected files/summaries to [recipient email or channel].',
 };
 
 function Tooltip({ text }: { text: string }) {
@@ -1588,12 +1592,15 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
   const [activity, setActivity] = useState('');
   const [running, setRunning] = useState(agentStatus === 'running');
   const [liveItems, setLiveItems] = useState<LiveItem[]>([]);
+  const [browserFrame, setBrowserFrame] = useState<{ image: string; action: string } | null>(null);
   const [lastTrace, setLastTrace] = useState<AgentTraceDetail | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [question, setQuestion] = useState(''); // question driving the current/last run
   const [elapsedMs, setElapsedMs] = useState(0);
+  const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
+  const speech = useSpeech();
 
   const startRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -1669,7 +1676,14 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
           setElapsedMs(0);
           setRunning(true);
           setErrorMsg('');
+          setBrowserFrame(null);
           setLiveItems([{ kind: 'note', id: `start-${ev.timestamp}`, label: 'Run started' }]);
+          break;
+        }
+        case 'browser_preview': {
+          if (typeof data.image === 'string' && typeof data.action === 'string') {
+            setBrowserFrame({ image: data.image, action: data.action });
+          }
           break;
         }
         case 'tool_call_start': {
@@ -1730,6 +1744,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
 
   useAgentEvents(agentId, onEvent, [
     'agent_tick_start',
+    'browser_preview',
     'tool_call_start',
     'tool_call_end',
     'agent_tick_end',
@@ -1757,15 +1772,16 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
 
   // Keep pinned to the newest live item.
   useEffect(() => {
-    if (running) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [liveItems, running]);
+    if (running && !browserFrame) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [liveItems, running, browserFrame]);
 
   async function handleAsk() {
     const q = input.trim();
-    if (!q || running || sending) return;
+    if (!q || running || sending || speech.state !== 'idle') return;
     setInput('');
     setQuestion(q);
     setErrorMsg('');
+    setBrowserFrame(null);
     setSending(true);
     setLiveItems([{ kind: 'note', id: 'queued', label: 'Starting run…' }]);
     startRef.current = Date.now();
@@ -1785,11 +1801,44 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
   }
 
   const isBusy = running || sending;
+  const micReason = !speechEnabled ? 'not-enabled' : !speech.available ? 'no-backend' : isBusy ? 'streaming' : undefined;
+
+  async function handleAgentMic() {
+    if (speech.state === 'idle') {
+      useTtsStore.getState().stop();
+      await speech.startRecording();
+    } else if (speech.state === 'recording') {
+      try {
+        const text = (await speech.stopRecording()).trim();
+        if (text) setInput((previous) => [previous.trim(), text].filter(Boolean).join(' '));
+      } catch {
+        // The speech hook exposes transcription errors below the input.
+      }
+    }
+  }
   const findings = agent?.summary_memory?.trim() || '';
   const traceSteps = lastTrace?.steps ?? [];
 
   return (
     <div className="flex flex-col" style={{ minHeight: 360 }}>
+      {agent?.config.browser_preview === true && browserFrame && (
+        <figure className="mb-4 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--color-border)' }}>
+          <figcaption className="px-3 py-2 text-sm" style={{ color: 'var(--color-text)' }}>
+            Browser preview{browserFrame ? ` · ${browserFrame.action.replace('browser_', '')}` : ''}
+          </figcaption>
+          {browserFrame ? (
+            <img
+              className="block max-h-[420px] w-full object-contain"
+              src={`data:image/jpeg;base64,${browserFrame.image}`}
+              alt="Page inside the agent's isolated browser"
+            />
+          ) : (
+            <p className="px-3 pb-3 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+              The page appears here after the agent opens a website.
+            </p>
+          )}
+        </figure>
+      )}
       {/* ── Trace area header ──────────────────────────────── */}
       <div className="flex items-center justify-between mb-2">
         <div
@@ -1941,13 +1990,20 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
             opacity: isBusy ? 0.6 : 1,
           }}
         />
+        {speech.error && agent?.config.browser_preview === true && (
+          <p role="alert" className="mt-1 text-xs" style={{ color: 'var(--color-error)' }}>{speech.error}</p>
+        )}
         <div className="flex items-center justify-between mt-2">
           <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
             Sends your question as an ad-hoc run — results appear in the trace above.
           </span>
-          <button
+          <div className="flex items-center gap-1">
+            {agent?.config.browser_preview === true && (
+              <MicButton state={speech.state} onClick={handleAgentMic} reason={micReason} disabled={Boolean(micReason)} />
+            )}
+            <button
             onClick={handleAsk}
-            disabled={isBusy || !input.trim()}
+            disabled={isBusy || !input.trim() || speech.state !== 'idle'}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm cursor-pointer font-medium"
             style={{
               background: 'var(--color-accent)',
@@ -1957,7 +2013,8 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
           >
             {isBusy ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
             {isBusy ? 'Running' : 'Ask'}
-          </button>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -3455,6 +3512,7 @@ export function AgentsPage() {
 
   useEffect(() => {
     if (selectedAgentId) {
+      setDetailTab('interact');
       fetchAgentTasks(selectedAgentId).then(setTasks).catch(() => setTasks([]));
       fetchAgentChannels(selectedAgentId).then(setChannels).catch(() => setChannels([]));
     }
@@ -3739,15 +3797,10 @@ export function AgentsPage() {
               const paramMatch = modelName.match(/:(\d+(?:\.\d+)?)b/i);
               const paramsB = paramMatch ? parseFloat(paramMatch[1]) : 9;
               const flops = 2 * paramsB * 1e9 * (inTok + outTok);
-              const providers = [
-                { label: 'GPT-5.6 Sol', inPer1M: 5.0, outPer1M: 30.0 },
-                { label: 'Claude Fable 5', inPer1M: 10.0, outPer1M: 50.0 },
-                { label: 'Gemini 3.1 Pro', inPer1M: 2.0, outPer1M: 12.0 },
-              ];
               const energyWh = (inTok + outTok) / 1000 * 0.4;
               const energyKj = energyWh * 3.6;
               const fmtFlops = flops >= 1e15 ? `${(flops / 1e15).toFixed(1)} PFLOPs` : `${(flops / 1e12).toFixed(1)} TFLOPs`;
-              const hasSavings = inTok + outTok > 0;
+              const hasUtilization = inTok + outTok > 0;
               const sectionTitle = { fontSize: 11, fontWeight: 600, color: 'var(--color-text-tertiary)', textTransform: 'uppercase' as const, letterSpacing: '0.05em', marginBottom: 8 };
               return (
                 <div className="p-4 rounded-xl" style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
@@ -3770,7 +3823,7 @@ export function AgentsPage() {
                         </div>
                       </div>
                     </div>
-                    {hasSavings && (<>
+                    {hasUtilization && (<>
                       <div style={{ width: 1, background: 'var(--color-border)' }} />
                       {/* Local Utilization */}
                       <div className="px-5">
@@ -3784,22 +3837,6 @@ export function AgentsPage() {
                             <p className="text-xl font-bold leading-none" style={{ color: 'var(--color-success)' }}>{energyKj.toFixed(2)} kJ</p>
                             <p className="text-xs mt-1" style={{ color: 'var(--color-text-tertiary)' }}>Energy</p>
                           </div>
-                        </div>
-                      </div>
-                      <div style={{ width: 1, background: 'var(--color-border)' }} />
-                      {/* Dollars Saved */}
-                      <div className="pl-5">
-                        <p style={sectionTitle}>Dollars Saved vs.</p>
-                        <div className="flex gap-5">
-                          {providers.map((p) => {
-                            const cost = (inTok / 1e6) * p.inPer1M + (outTok / 1e6) * p.outPer1M;
-                            return (
-                              <div key={p.label}>
-                                <p className="text-xl font-bold leading-none" style={{ color: 'var(--color-success)' }}>${cost.toFixed(4)}</p>
-                                <p className="text-xs mt-1" style={{ color: 'var(--color-text-tertiary)' }}>{p.label}</p>
-                              </div>
-                            );
-                          })}
                         </div>
                       </div>
                     </>)}
@@ -3827,7 +3864,7 @@ export function AgentsPage() {
         )}
 
         {/* Tab: Interact */}
-        {detailTab === 'interact' && <InteractTab agentId={selectedAgent.id} agentStatus={selectedAgent.status} onRunStateChange={refresh} />}
+        {detailTab === 'interact' && <InteractTab key={selectedAgent.id} agentId={selectedAgent.id} agentStatus={selectedAgent.status} onRunStateChange={refresh} />}
 
         {/* Tab: Channels */}
         {detailTab === 'channels' && (

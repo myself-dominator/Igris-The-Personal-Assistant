@@ -238,3 +238,38 @@ def test_faster_whisper_without_hotwords_keeps_defaults():
         backend.transcribe(b"audio", language="en")
 
     assert model.transcribe.call_args.kwargs == {"language": "en"}
+
+
+def test_faster_whisper_filters_silence_even_without_hotwords():
+    model = _mock_model()
+    response = model.transcribe.return_value
+    vad_values = []
+
+    def transcribe(path, *, vad_filter=False):
+        vad_values.append(vad_filter)
+        return response
+
+    model.transcribe = transcribe
+    with patch("openjarvis.speech.faster_whisper.WhisperModel", return_value=model):
+        result = FasterWhisperBackend(device="cpu").transcribe(b"audio")
+
+    assert vad_values == [True]
+    assert result.text == ""
+
+
+def test_missing_cuda_runtime_during_decode_falls_back_to_cpu_once():
+    gpu, cpu = _mock_model(), _mock_model()
+
+    def broken_segments():
+        raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+        yield
+
+    gpu.transcribe.return_value = (broken_segments(), None)
+    with patch("openjarvis.speech.faster_whisper.WhisperModel", side_effect=[gpu, cpu]) as factory:
+        backend = FasterWhisperBackend(device="cuda")
+        backend.transcribe(b"audio")
+        backend.transcribe(b"audio")
+
+    assert factory.call_count == 2
+    assert factory.call_args.kwargs == {"device": "cpu", "compute_type": "int8"}
+    assert cpu.transcribe.call_count == 2

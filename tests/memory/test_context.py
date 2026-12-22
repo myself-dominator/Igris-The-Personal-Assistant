@@ -498,3 +498,29 @@ def test_build_context_message_filters_untrusted_documents():
     # Defensive filtering protects direct callers that skip inject_context.
     msg = build_context_message([_doc("hostile", TRUST_UNTRUSTED)])
     assert "hostile" not in msg.content
+
+
+def test_inject_context_deduplicates_synced_memory_facts():
+    synced = RetrievalResult(
+        content="Assistant name is Igris",
+        score=0.95,
+        source="memory:facts",
+        metadata={"trust": "auto"},
+    )
+    other = RetrievalResult(
+        content="Server port is 8000",
+        score=0.85,
+        source="notes.md",
+        metadata={"trust": "trusted"},
+    )
+    backend = _FakeMemory([synced, other])
+    messages = [Message(role=Role.USER, content="what is your name?")]
+    augmented = inject_context(
+        "name",
+        messages,
+        backend,
+        facts=[Fact(text="Assistant name is Igris")],
+    )
+    system_text = augmented[0].content
+    assert system_text.count("Assistant name is Igris") == 1
+    assert "Server port is 8000" in system_text

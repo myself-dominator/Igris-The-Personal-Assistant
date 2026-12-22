@@ -407,6 +407,131 @@
     100% { transform: rotate(360deg); opacity: 0.4; }
   }
 
+  @keyframes jarvis-star-pulse {
+    0%, 100% { transform: scale(0.92) rotate(-3deg); opacity: 0.88; }
+    50%      { transform: scale(1.1) rotate(3deg);   opacity: 1; }
+  }
+
+  @keyframes jarvis-star-twinkle {
+    0%, 100% { transform: scale(0.75); opacity: 0.45; }
+    50%      { transform: scale(1.15); opacity: 1; }
+  }
+
+  @keyframes siri-aura-pulse {
+    0%, 100% { transform: scale(0.9);  opacity: 0.65; }
+    50%      { transform: scale(1.22); opacity: 1; }
+  }
+
+  .siri-aura-stage {
+    --voice-level: 0;
+    --voice-warmth: 0%;
+    --voice-heat: 0%;
+    --voice-orange: color-mix(in srgb, #ff9b38, #ff3838 var(--voice-heat));
+    --voice-ember: color-mix(in srgb, #f07519, #dc202f var(--voice-heat));
+    --voice-star-start: color-mix(in srgb, #22d3ee, var(--voice-orange) var(--voice-warmth));
+    --voice-star-middle: color-mix(in srgb, #8b5cf6, var(--voice-ember) var(--voice-warmth));
+    --voice-star-end: color-mix(in srgb, #3ddc97, var(--voice-orange) var(--voice-warmth));
+    --voice-halo-primary: color-mix(in srgb, var(--color-accent), var(--voice-orange) var(--voice-warmth));
+    --voice-halo-secondary: color-mix(in srgb, var(--color-accent-purple), var(--voice-ember) var(--voice-warmth));
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 132px;
+    overflow: visible;
+  }
+
+  .siri-aura-stage[data-workload='working'],
+  .siri-aura-stage[data-workload='high'] {
+    --voice-warmth: 100%;
+  }
+
+  .siri-aura-stage[data-workload='high'] {
+    --voice-heat: 100%;
+  }
+
+  .siri-aura-halo {
+    position: absolute;
+    width: 196px;
+    height: 148px;
+    border-radius: 9999px;
+    background: radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--voice-halo-primary) 44%, transparent) 0%,
+      color-mix(in srgb, var(--voice-halo-secondary) 26%, transparent) 46%,
+      transparent 74%
+    );
+    filter: blur(22px);
+    transform: scale(calc(0.68 + var(--voice-level, 0) * 0.88));
+    opacity: calc(0.32 + var(--voice-level, 0) * 0.68);
+    will-change: transform, opacity;
+    pointer-events: none;
+  }
+
+  .siri-aura-stage--pending .siri-aura-halo,
+  .siri-aura-stage--idle .siri-aura-halo {
+    animation: siri-aura-pulse 2.2s ease-in-out infinite;
+  }
+
+  .siri-aura-stage--idle .siri-aura-halo {
+    animation-duration: 3.8s;
+    opacity: 0.45;
+  }
+
+  .siri-aura-halo--recording {
+    background: radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--voice-halo-primary) 46%, transparent) 0%,
+      color-mix(in srgb, var(--voice-halo-secondary) 28%, transparent) 46%,
+      transparent 74%
+    );
+  }
+
+  .jarvis-star-logo {
+    position: relative;
+    width: 96px;
+    height: 96px;
+    overflow: visible;
+    filter:
+      drop-shadow(0 0 12px color-mix(in srgb, var(--voice-halo-primary) 70%, transparent))
+      drop-shadow(0 0 24px color-mix(in srgb, var(--voice-halo-secondary) 55%, transparent));
+    transform: scale(calc(0.72 + var(--voice-level, 0) * 0.68));
+    opacity: calc(0.78 + var(--voice-level, 0) * 0.22);
+    will-change: transform, opacity;
+    pointer-events: none;
+  }
+
+  .siri-aura-stage--pending .jarvis-star-logo,
+  .siri-aura-stage--idle .jarvis-star-logo {
+    animation: jarvis-star-pulse 1.8s ease-in-out infinite;
+  }
+
+  .siri-aura-stage--idle .jarvis-star-logo {
+    animation-duration: 3.6s;
+  }
+
+  .jarvis-star-logo--recording {
+    filter:
+      drop-shadow(0 0 12px color-mix(in srgb, var(--voice-halo-primary) 75%, transparent))
+      drop-shadow(0 0 24px color-mix(in srgb, var(--voice-halo-secondary) 55%, transparent));
+  }
+
+  .jarvis-star-spark {
+    transform-origin: center;
+    transform-box: fill-box;
+    transform: scale(calc(0.7 + var(--voice-level, 0) * 0.6));
+  }
+
+  .siri-aura-stage--pending .jarvis-star-spark,
+  .siri-aura-stage--idle .jarvis-star-spark {
+    animation: jarvis-star-twinkle 1.4s ease-in-out infinite;
+  }
+
+  .siri-aura-stage--idle .jarvis-star-spark {
+    animation-duration: 2.8s;
+  }
+
   .hud-label {
     font-weight: 500;
     font-size: 0.75rem;

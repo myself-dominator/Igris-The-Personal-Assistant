@@ -36,6 +36,42 @@ logger = logging.getLogger(__name__)
 _QWEN_CONTROL_TOKENS = frozenset({"/think", "/no_think"})
 
 
+def _coerce_ollama_tool_args(args: Any) -> Dict[str, Any]:
+    """Ensure ``tool_calls[].function.arguments`` is always a dict for Ollama.
+
+    Ollama rejects ``/api/chat`` with HTTP 400 (e.g. "Value looks like object,
+    but can't find closing '}' symbol") if any historical tool_call carries a
+    raw or concatenated JSON string instead of a dict.
+    """
+    if isinstance(args, dict):
+        return args
+    if isinstance(args, str):
+        stripped = args.strip()
+        if not stripped:
+            return {}
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, dict):
+                return parsed
+        except (json.JSONDecodeError, TypeError):
+            try:
+                first_obj, _ = json.JSONDecoder().raw_decode(stripped)
+                if isinstance(first_obj, dict):
+                    return first_obj
+            except (json.JSONDecodeError, TypeError):
+                pass
+    return {}
+
+
+def _normalize_ollama_tool_args(msg_dicts: List[Dict[str, Any]]) -> None:
+    """Coerce all serialized ``tool_calls[].function.arguments`` entries to dicts."""
+    for md in msg_dicts:
+        for tc in md.get("tool_calls", []):
+            fn = tc.get("function")
+            if isinstance(fn, dict) and "arguments" in fn:
+                fn["arguments"] = _coerce_ollama_tool_args(fn.get("arguments"))
+
+
 def _is_control_token_only_args(raw_args: Any) -> bool:
     """Return True if tool-call arguments contain nothing but a Qwen3 token.
 
@@ -74,14 +110,13 @@ def _is_control_token_only_args(raw_args: Any) -> bool:
 def _default_num_ctx() -> int:
     """Default context window (tokens). Override with ``JARVIS_NUM_CTX``.
 
-    Raised above Ollama's 4k default so an image (which costs many tokens)
-    plus a real conversation fit. 16k is comfortable for small models on a
-    typical consumer GPU.
+    8192 keeps 9B multimodal models (such as qwen3.5:9b with vision projector)
+    100% resident on 8 GB GPUs while leaving ample room for images and chat.
     """
     try:
-        return int(os.environ.get("JARVIS_NUM_CTX", "16384"))
+        return int(os.environ.get("JARVIS_NUM_CTX", "8192"))
     except ValueError:
-        return 16384
+        return 8192
 
 
 def _ollama_request_options(
@@ -148,16 +183,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         **kwargs: Any,
     ) -> Dict[str, Any]:
         msg_dicts = messages_to_dicts(messages)
-        # Ollama expects tool_call arguments as dicts, not JSON strings
-        for md in msg_dicts:
-            for tc in md.get("tool_calls", []):
-                fn = tc.get("function", {})
-                args = fn.get("arguments")
-                if isinstance(args, str):
-                    try:
-                        fn["arguments"] = json.loads(args)
-                    except (json.JSONDecodeError, TypeError):
-                        pass
+        _normalize_ollama_tool_args(msg_dicts)
         payload: Dict[str, Any] = {
             "model": model,
             "messages": msg_dicts,
@@ -369,15 +395,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         ``generate()``'s behaviour for models that don't support tools).
         """
         msg_dicts = messages_to_dicts(messages)
-        for md in msg_dicts:
-            for tc in md.get("tool_calls", []):
-                fn = tc.get("function", {})
-                args = fn.get("arguments")
-                if isinstance(args, str):
-                    try:
-                        fn["arguments"] = json.loads(args)
-                    except (json.JSONDecodeError, TypeError):
-                        pass
+        _normalize_ollama_tool_args(msg_dicts)
 
         payload: Dict[str, Any] = {
             "model": model,
@@ -439,6 +457,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                     self._raise_stream_http_error(resp.status_code, resp.text)
 
                 finish_reason: str | None = None
+                next_tool_index = 0
                 async for line in resp.aiter_lines():
                     if not line.strip():
                         continue
@@ -475,7 +494,8 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                                 if isinstance(raw_args, dict)
                                 else str(raw_args)
                             )
-                            i = len(fragments)
+                            i = next_tool_index
+                            next_tool_index += 1
                             fragments.append(
                                 {
                                     "index": i,

@@ -26,7 +26,12 @@ from openjarvis.server.dashboard import dashboard_router
 from openjarvis.server.digest_routes import create_digest_router
 from openjarvis.server.research_router import router as research_router
 from openjarvis.server.routes import router
+from openjarvis.server.tasks_routes import create_tasks_router
 from openjarvis.server.upload_router import router as upload_router
+from openjarvis.server.workbench_sync import (
+    attach_workbench_bus_sync,
+    workbench_router,
+)
 
 logger = logging.getLogger(__name__)
 _MANAGED_SHUTDOWN_GRACE_SECONDS = 0.25
@@ -172,6 +177,7 @@ def create_app(
     speech_backend=None,
     agent_manager=None,
     agent_scheduler=None,
+    personal_service=None,
     mcp_tools=None,
     mcp_clients=None,
     capability_policy=None,
@@ -299,6 +305,7 @@ def create_app(
     app.state.speech_backend = speech_backend
     app.state.agent_manager = agent_manager
     app.state.agent_scheduler = agent_scheduler
+    app.state.personal_service = personal_service
     # Security primitives for the managed-agent HTTP/SSE routes
     # (agent_manager_routes.py). Previously never passed here at all, so
     # every managed agent reached over the network ran with no RBAC gate,
@@ -474,18 +481,34 @@ def create_app(
                 except Exception:
                     pass
 
+    if personal_service is not None:
+
+        @app.on_event("shutdown")
+        async def _shutdown_personal_service() -> None:
+            svc = getattr(app.state, "personal_service", None)
+            if svc is not None:
+                try:
+                    svc.stop()
+                except Exception:
+                    pass
+
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
     app.include_router(create_connectors_router())
     app.include_router(create_digest_router())
+    app.include_router(create_tasks_router())
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)
+    app.include_router(workbench_router)
     include_all_routes(app)
 
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
+
+    # Keep Automation-Workbench.html synced on server activity
+    attach_workbench_bus_sync(app)
 
     # Add security headers middleware
     try:

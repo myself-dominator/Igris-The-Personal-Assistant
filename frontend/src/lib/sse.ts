@@ -1,5 +1,6 @@
 import type { ResearchEvent, SSEEvent } from '../types';
 import { getBase, authHeaders } from './api';
+import { extractHttpError } from './error-guide';
 import { timeZoneHeaders } from './timezone';
 
 export interface ChatRequest {
@@ -23,7 +24,7 @@ export async function* streamChat(
   });
 
   if (!response.ok) {
-    throw new Error(`Chat request failed: ${response.status}`);
+    throw await extractHttpError(response, 'Chat request failed');
   }
 
   const reader = response.body!.getReader();
@@ -75,7 +76,7 @@ export async function* streamResearch(
   });
 
   if (!response.ok) {
-    throw new Error(`Research request failed: ${response.status}`);
+    throw await extractHttpError(response, 'Research request failed');
   }
 
   const reader = response.body!.getReader();

@@ -419,8 +419,7 @@ function SelfHostedView() {
           </p>
           <CodeBlock code={"git clone https://github.com/open-jarvis/OpenJarvis.git\ncd OpenJarvis\nuv sync --extra desktop\njarvis serve --port 8000"} />
           <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-            The chat, dashboard, energy profiling, and cost comparison all run
-            locally on your machine.
+            The chat, dashboard, and energy profiling all run locally on your machine.
           </p>
         </Section>
 

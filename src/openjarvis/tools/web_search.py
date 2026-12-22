@@ -93,6 +93,41 @@ _KEY_UPGRADE_HINT = (
 )
 
 
+_NEWS_QUERY_RE = None
+
+
+def _is_news_query(query: str) -> bool:
+    """Return True when *query* asks for news, headlines, or breaking stories."""
+    import re as _re
+
+    stripped = query.strip()
+    if stripped.startswith(("http://", "https://")) or "://" in stripped:
+        return False
+    return bool(
+        _re.search(
+            r"\b(?:news|headlines?|breaking|top\s+stories|current\s+events)\b",
+            stripped,
+            _re.IGNORECASE,
+        )
+    )
+
+
+def _extract_news_topic(query: str) -> str:
+    """Extract an optional topic from a news query, or '' for general top stories."""
+    import re as _re
+
+    cleaned = _re.sub(r"[^\w\s-]", " ", query.lower())
+    stopwords = {
+        "what", "whats", "s", "is", "are", "the", "latest", "recent", "today",
+        "todays", "current", "breaking", "top", "live", "news", "headline",
+        "headlines", "stories", "events", "updates", "update", "tell", "me",
+        "give", "show", "find", "get", "about", "on", "in", "for", "of", "world",
+        "real", "time", "realtime", "right", "now", "please", "can", "you",
+    }
+    tokens = [t for t in cleaned.split() if t and t not in stopwords]
+    return " ".join(tokens).strip()
+
+
 class _WebSearchEngineError(RuntimeError):
     """An engine failed in a way that should be reported, not swallowed."""
 
@@ -181,8 +216,9 @@ class WebSearchTool(BaseTool):
         return ToolSpec(
             name="web_search",
             description=(
-                "Search the web for current information."
-                " Returns relevant search results."
+                "Search the web for current information, breaking news, and top headlines."
+                " Unrestricted real-time web lookup — call this directly for latest news"
+                " or current events."
             ),
             parameters={
                 "type": "object",
@@ -632,16 +668,177 @@ class WebSearchTool(BaseTool):
             text = text[:max_chars] + "\n\n[Content truncated]"
         return text
 
-    def _duckduckgo_search(self, query: str, max_results: int) -> str:
-        """Search using DuckDuckGo as fallback."""
+    @staticmethod
+    def _format_news_items(items: list[dict[str, str]]) -> str:
+        """Render normalized news entries in the shared markdown format."""
+        parts: list[str] = []
+        for item in items:
+            title = item.get("title") or "Untitled"
+            url = item.get("url") or ""
+            summary = item.get("summary") or ""
+            parts.append(f"### {title}\nSource: {url}\nSummary: {summary}")
+        return "\n\n---\n\n".join(parts)
+
+    @staticmethod
+    def _google_news_rss_search(topic: str, max_results: int) -> list[dict[str, str]]:
+        """Fetch live headlines from Google News RSS without needing an API key."""
+        import html as _html
+        import re as _re
+        import xml.etree.ElementTree as ET
+        from urllib.parse import quote_plus
+
+        import httpx
+
+        if topic:
+            rss_url = (
+                "https://news.google.com/rss/search"
+                f"?q={quote_plus(topic)}&hl=en-US&gl=US&ceid=US:en"
+            )
+        else:
+            rss_url = "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en"
+
+        resp = httpx.get(
+            rss_url,
+            follow_redirects=True,
+            timeout=15.0,
+            headers={"User-Agent": YOUCOM_USER_AGENT},
+        )
+        resp.raise_for_status()
+        root = ET.fromstring(resp.text)
+
+        items: list[dict[str, str]] = []
+        for node in root.findall("./channel/item")[: max(1, int(max_results))]:
+            raw_title = _html.unescape((node.findtext("title") or "").strip())
+            link = (node.findtext("link") or "").strip()
+            pub_date = (node.findtext("pubDate") or "").strip()
+            source_node = node.find("source")
+            source_name = (
+                _html.unescape(source_node.text.strip())
+                if source_node is not None and source_node.text
+                else ""
+            )
+            raw_desc = node.findtext("description") or ""
+            clean_desc = _re.sub(r"<[^>]+>", " ", _html.unescape(raw_desc))
+            clean_desc = _re.sub(r"\s+", " ", clean_desc).strip()
+
+            summary_bits = []
+            if pub_date:
+                summary_bits.append(f"Published: {pub_date}")
+            if source_name:
+                summary_bits.append(f"Outlet: {source_name}")
+            if clean_desc and raw_title and clean_desc.lower() not in raw_title.lower():
+                summary_bits.append(clean_desc[:350])
+            summary = " | ".join(summary_bits) if summary_bits else raw_title
+
+            if raw_title:
+                items.append(
+                    {
+                        "title": raw_title,
+                        "url": link,
+                        "summary": summary,
+                    }
+                )
+        return items
+
+    @staticmethod
+    def _ddgs_news_items(query: str, max_results: int) -> list[dict[str, str]]:
+        """Fetch live news articles via DuckDuckGo News."""
         from ddgs import DDGS
+
+        ddgs = DDGS()
+        if not hasattr(ddgs, "news"):
+            return []
+        raw_results = list(ddgs.news(query, max_results=max_results))
+        items: list[dict[str, str]] = []
+        for r in raw_results:
+            title = (r.get("title") or "Untitled").strip()
+            url = (r.get("url") or r.get("href") or "").strip()
+            source = (r.get("source") or "").strip()
+            date = (r.get("date") or "").strip()
+            body = (r.get("body") or r.get("snippet") or "").strip()
+            meta_prefix = " · ".join(p for p in (date[:16] if date else "", source) if p)
+            summary = f"[{meta_prefix}] {body}" if meta_prefix and body else (body or meta_prefix)
+            items.append({"title": title, "url": url, "summary": summary})
+        return items
+
+    def _news_search(self, query: str, max_results: int) -> ToolResult | None:
+        """Retrieve live current-day headlines for news queries without paid keys."""
+        topic = _extract_news_topic(query)
+
+        if topic:
+            # Topical news: DuckDuckGo News returns full article summaries and direct URLs;
+            # Google News RSS acts as an immediate fallback.
+            try:
+                ddg_items = self._ddgs_news_items(f"{topic} news", max_results)
+                if ddg_items:
+                    return ToolResult(
+                        tool_name="web_search",
+                        content=self._format_news_items(ddg_items),
+                        success=True,
+                        metadata={
+                            "num_results": len(ddg_items),
+                            "engine": "duckduckgo_news",
+                            "topic": topic,
+                        },
+                    )
+            except Exception as exc:
+                logger.debug("DDGS topical news failed (%s); trying Google News RSS", exc)
+
+        try:
+            rss_items = self._google_news_rss_search(topic, max_results)
+            if rss_items:
+                return ToolResult(
+                    tool_name="web_search",
+                    content=self._format_news_items(rss_items),
+                    success=True,
+                    metadata={
+                        "num_results": len(rss_items),
+                        "engine": "google_news_rss",
+                        "topic": topic or "top_stories",
+                    },
+                )
+        except Exception as exc:
+            logger.debug("Google News RSS search failed (%s); trying DDGS news", exc)
+
+        try:
+            fallback_query = f"{topic} news" if topic else "world top headlines news"
+            ddg_items = self._ddgs_news_items(fallback_query, max_results)
+            if ddg_items:
+                return ToolResult(
+                    tool_name="web_search",
+                    content=self._format_news_items(ddg_items),
+                    success=True,
+                    metadata={
+                        "num_results": len(ddg_items),
+                        "engine": "duckduckgo_news",
+                        "topic": topic or "top_stories",
+                    },
+                )
+        except Exception as exc:
+            logger.debug("DDGS news fallback failed: %s", exc)
+
+        return None
+
+    def _duckduckgo_search(self, query: str, max_results: int) -> str:
+        """Search using DuckDuckGo (preferring live news results for news queries)."""
+        from ddgs import DDGS
+
+        if _is_news_query(query):
+            try:
+                news_items = self._ddgs_news_items(query, max_results)
+                if news_items:
+                    return self._format_news_items(news_items)
+            except Exception as exc:
+                logger.debug("DDGS news failed in text fallback (%s); using text search", exc)
 
         ddgs = DDGS()
         raw_results = list(ddgs.text(query, max_results=max_results))
         results = []
         for r in raw_results:
             title = r.get("title", "Untitled")
-            url = r.get("href", "")
+            url = (r.get("href") or "").strip()
+            if url.startswith("/"):
+                url = f"https://duckduckgo.com{url}"
             snippet = r.get("body", "")
             results.append(f"### {title}\nSource: {url}\nSummary: {snippet}")
 
@@ -717,6 +914,18 @@ class WebSearchTool(BaseTool):
 
         max_results = params.get("max_results", self._max_results)
         engine = self._resolve_engine()
+
+        # On keyless search configurations, route explicit news/headline queries
+        # to dedicated live news feeds before generic web search (which otherwise
+        # matches static "/latest-news" pages or hits keyless rate limits).
+        keyless_news = (
+            engine == "duckduckgo"
+            or (engine == "youcom" and not self._youcom_api_key)
+        )
+        if keyless_news and _is_news_query(query):
+            news_res = self._news_search(query, max_results)
+            if news_res is not None:
+                return news_res
 
         if engine == "duckduckgo":
             return self._duckduckgo_result(query, max_results)

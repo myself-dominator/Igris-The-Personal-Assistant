@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toSpeakableText } from './message-text';
+import { stripLeadingAssistantPrefix, toSpeakableText } from './message-text';
 
 describe('toSpeakableText', () => {
   it('removes emphasis markers so they are not read aloud', () => {
@@ -27,5 +27,15 @@ describe('toSpeakableText', () => {
 
   it('keeps snake_case words intact', () => {
     expect(toSpeakableText('use file_read now')).toBe('use file_read now');
+  });
+
+  it('strips accidental leading Igris vocative or speaker prefixes without altering identity answers', () => {
+    expect(stripLeadingAssistantPrefix('Igris, the file is saved.')).toBe('The file is saved.');
+    expect(stripLeadingAssistantPrefix('**Igris:** Here is your summary.')).toBe('Here is your summary.');
+    expect(stripLeadingAssistantPrefix('Igris: check line 10.')).toBe('Check line 10.');
+    expect(stripLeadingAssistantPrefix('I am Igris, your local assistant.')).toBe(
+      'I am Igris, your local assistant.',
+    );
+    expect(toSpeakableText('Igris, the server is online.')).toBe('The server is online.');
   });
 });

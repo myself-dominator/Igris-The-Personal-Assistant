@@ -152,10 +152,26 @@ class ApprovalStore:
             db_path = str(get_config_dir() / "approvals.db")
         self._db_path = db_path
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._create_tables()
-        self._conn.commit()
+        self._conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
+        self._conn.execute("PRAGMA busy_timeout=15000")
+        for _attempt in range(10):
+            try:
+                mode = self._conn.execute("PRAGMA journal_mode").fetchone()
+                if not mode or str(mode[0]).lower() != "wal":
+                    self._conn.execute("PRAGMA journal_mode=WAL")
+                has_tables = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_actions'"
+                ).fetchone()
+                if not has_tables:
+                    self._create_tables()
+                    self._conn.commit()
+                break
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() or _attempt == 9:
+                    raise
+                import time as _sqlite_time
+
+                _sqlite_time.sleep(0.05)
 
     def _create_tables(self) -> None:
         self._conn.executescript("""

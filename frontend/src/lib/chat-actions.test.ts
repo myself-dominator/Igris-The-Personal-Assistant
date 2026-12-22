@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import { chatActionTarget, connectorFollowup, driveInventoryRequest, planChatTask, selectModelForTask } from './chat-actions';
+import type { ModelInfo } from '../types';
+
+const MODELS: ModelInfo[] = [
+  { id: 'nomic-embed-text:latest', object: 'model', created: 0, owned_by: 'openjarvis' },
+  { id: 'qwen3.5:4b', object: 'model', created: 0, owned_by: 'openjarvis' },
+  { id: 'hermes3:8b', object: 'model', created: 0, owned_by: 'openjarvis' },
+  { id: 'qwen2.5-coder:7b', object: 'model', created: 0, owned_by: 'openjarvis' },
+];
+
+describe('chatActionTarget', () => {
+  it('routes local inventory questions and resolves explicitly named Drive paths', () => {
+    expect(chatActionTarget('What files are in my Downloads folder and its subfolders?')).toBe('files');
+    expect(driveInventoryRequest("Can you see what's in drive?")).toEqual({ path: '', depth: 1 });
+    expect(driveInventoryRequest('List files in Google Drive/Projects/Reports including subfolders'))
+      .toEqual({ path: 'Projects/Reports', depth: 3 });
+    expect(driveInventoryRequest('Find the report in Google Drive and read it')).toBeNull();
+  });
+  it('routes explicit browser URLs to browser operator', () => {
+    expect(chatActionTarget('Open https://example.com')).toBe('browser');
+    expect(chatActionTarget('Go to example.com/pricing')).toBe('browser');
+    expect(chatActionTarget('Use the browser to inspect localhost:8000')).toBe('browser');
+    expect(chatActionTarget('Open YouTube and play lofi music')).toBe('browser');
+  });
+
+  it('routes Windows app and desktop phrasing to Windows operator', () => {
+    expect(chatActionTarget('open Instagram on the taskbar and go to messages')).toBe('windows');
+    expect(chatActionTarget('open Instagram in the browser')).toBe('browser');
+    expect(chatActionTarget('Open Notepad and type hello')).toBe('windows');
+    expect(chatActionTarget('Launch VS Code')).toBe('windows');
+    expect(chatActionTarget('Take a screenshot of the screen')).toBe('windows');
+    expect(chatActionTarget('Hey Igris, please open Calculator')).toBe('windows');
+    expect(chatActionTarget('On my Windows PC, check open windows')).toBe('windows');
+  });
+
+  it('leaves normal questions and research in chat mode', () => {
+    expect(chatActionTarget('How do I open Notepad?')).toBeNull();
+    expect(chatActionTarget('Research Windows automation')).toBeNull();
+  });
+});
+
+describe('planChatTask', () => {
+  it('keeps update preferences and explicit reminders in the tool-enabled chat', () => {
+    const route = (request: string) => planChatTask(request, {
+      actionMode: 'auto', autoSwitch: false, deepResearch: true,
+      models: MODELS, currentModel: MODELS[1].id,
+    });
+    expect(route("Don't update me about Gmail").application).toBe('Tasks & Reminders');
+    expect(route('Unmute calendar updates').runResearch).toBe(false);
+    expect(route('Remind me about this tomorrow at 9 AM').targetAgent).toBe('chat');
+  });
+  it('checks connector status and searches synced data independently of model switching', () => {
+    const route = (request: string) => planChatTask(request, {
+      actionMode: 'auto', autoSwitch: false, deepResearch: false,
+      models: MODELS, currentModel: MODELS[1].id,
+    }).targetAgent;
+    expect(route('Can you access my Gmail?')).toBe('connectors');
+    expect(route('Which connectors are attached?')).toBe('connectors');
+    expect(route('Check Gmail for invoices')).toBe('research');
+    expect(route('What are my latest emails?')).toBe('research');
+    expect(route('What is on my calendar today?')).toBe('research');
+    expect(route('whats on my calander tommorrow')).toBe('research');
+    expect(route('Find my resume in Google Drive')).toBe('research');
+    expect(route('Open Gmail')).toBe('windows');
+    expect(route('How do I connect my Gmail?')).toBe('chat');
+    expect(route("what's in my connectors")).toBe('research');
+    expect(route('in drive there is aadhar card of Alex open it and tell number inside it')).toBe('research');
+    expect(route('can you see whats in drive')).toBe('research');
+    expect(route(connectorFollowup("what's there", 'Can you access my Gmail?'))).toBe('research');
+    expect(connectorFollowup('Open YouTube', 'Read Gmail')).toBe('Open YouTube');
+    expect(connectorFollowup("what's there", 'Explain Python')).toBe("what's there");
+  });
+
+  it('selects Windows Operator and tool-capable model for desktop applications', () => {
+    const plan = planChatTask('Open Notepad and write meeting notes', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(plan.targetAgent).toBe('windows');
+    expect(plan.action).toBe('windows');
+    expect(plan.application).toBe('Notepad');
+    expect(plan.model).toBe('qwen3.5:4b');
+  });
+
+  it('uses Windows Operator for web app actions', () => {
+    const plan = planChatTask('Open github.com and check notifications', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(plan.targetAgent).toBe('windows');
+    expect(plan.action).toBe('windows');
+    expect(plan.application).toBe('GitHub');
+    expect(plan.model).toBe('qwen3.5:4b');
+  });
+
+  it('switches to coder model for coding tasks and thinking model for reasoning', () => {
+    const codePlan = planChatTask('Debug this Python function ```def f(): pass```', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'qwen3.5:4b',
+    });
+    expect(codePlan.taskKind).toBe('coding');
+    expect(codePlan.targetAgent).toBe('chat');
+    expect(codePlan.model).toBe('qwen2.5-coder:7b');
+
+    const reasonPlan = planChatTask('Compare microservices vs monolith architecture trade-offs', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(reasonPlan.taskKind).toBe('reasoning');
+    expect(reasonPlan.model).toBe('qwen3.5:4b');
+  });
+
+  it('routes research queries when autoSwitch is on and excludes embedding models', () => {
+    const plan = planChatTask('Deep research on local RAG architectures', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(plan.targetAgent).toBe('research');
+    expect(plan.runResearch).toBe(true);
+    expect(plan.model).toBe('qwen3.5:4b');
+
+    expect(selectModelForTask('quick_chat', MODELS, 'hermes3:8b')).toBe('qwen3.5:4b');
+  });
+
+  it('preserves currentModel when autoSwitch is off', () => {
+    const plan = planChatTask('Open Notepad', {
+      actionMode: 'auto',
+      autoSwitch: false,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'qwen3.5:4b',
+    });
+    expect(plan.action).toBe('windows');
+    expect(plan.model).toBe('qwen3.5:4b');
+  });
+
+  it('routes complex file and multi-step desktop instructions to Windows Operator', () => {
+    expect(chatActionTarget('Create a file named igris_notes.txt and write today summary')).toBe('windows');
+    const plan = planChatTask('make a file notes.txt with latest news headlines', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(plan.targetAgent).toBe('windows');
+    expect(plan.application).toBe('Files & Desktop');
+  });
+
+  it('routes laptop folder browsing and file sharing requests to Files & Share Agent', () => {
+    expect(chatActionTarget('See files and folders on my Desktop')).toBe('files');
+    expect(chatActionTarget('Send report.pdf to colleague@example.com')).toBe('files');
+    expect(chatActionTarget('how many folders are in C:\\Users\\example\\Documents\\Repos\\OpenJarvis')).toBe('files');
+    expect(chatActionTarget('make it full screen')).toBe('windows');
+    expect(chatActionTarget('pause the video')).toBe('windows');
+    expect(chatActionTarget('search for bbs story time on yt')).toBe('browser');
+    expect(chatActionTarget('click on the search button')).toBe('windows');
+    expect(chatActionTarget('what is on my screen')).toBe('windows');
+    expect(chatActionTarget('double click on downloads icon')).toBe('windows');
+
+    const plan = planChatTask('Read notes.txt in Documents and send it to friend@example.com', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(plan.targetAgent).toBe('files');
+    expect(plan.action).toBe('files');
+    expect(plan.application).toBe('Laptop Files');
+    expect(plan.model).toBe('qwen3.5:4b');
+  });
+
+  it('keeps simple math calculations and normal conversation in Chat unless Calculator UI is explicitly requested', () => {
+    expect(chatActionTarget('calculate 9 * 6')).toBeNull();
+    expect(chatActionTarget('9 * 6')).toBeNull();
+    expect(chatActionTarget('calculate 25 * 14 without opening calculator')).toBeNull();
+    expect(chatActionTarget('what is 128 / 4?')).toBeNull();
+    expect(chatActionTarget('open calculator and click 9')).toBe('windows');
+  });
+
+  it('routes persistent tasks and reminders to Chat', () => {
+    expect(chatActionTarget('Remind me to call Raj at 6 PM')).toBeNull();
+    expect(chatActionTarget('What are my pending tasks?')).toBeNull();
+    expect(chatActionTarget('Mark call Raj done')).toBeNull();
+    const plan = planChatTask('Remind me to pay electricity bill tomorrow 9 AM', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'qwen3.5:4b',
+    });
+    expect(plan.targetAgent).toBe('chat');
+    expect(plan.action).toBeNull();
+    expect(plan.application).toBe('Tasks & Reminders');
+  });
+
+  it('routes installed desktop app goals like open ChatGPT to Windows Operator without taskbar hints', () => {
+    expect(chatActionTarget('open ChatGPT')).toBe('windows');
+    expect(chatActionTarget('open ChatGPT and write a 2 line poem')).toBe('windows');
+    expect(chatActionTarget('open Obsidian')).toBe('windows');
+    expect(chatActionTarget('open chatgpt.com in browser')).toBe('browser');
+
+    const plan = planChatTask('open ChatGPT', {
+      actionMode: 'auto',
+      autoSwitch: true,
+      deepResearch: false,
+      models: MODELS,
+      currentModel: 'hermes3:8b',
+    });
+    expect(plan.targetAgent).toBe('windows');
+    expect(plan.action).toBe('windows');
+    expect(plan.application).toBe('ChatGPT');
+  });
+});

@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role, ToolCall
@@ -156,12 +157,57 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
     return [combined_system, *non_system_messages]
 
 
+async def _available_chat_models(request: Request) -> list[str]:
+    """Return non-embedding chat models advertised by the engine/app state."""
+    engine = getattr(request.app.state, "engine", None)
+    default_model = getattr(request.app.state, "model", "") or ""
+    raw_ids: list[str] = []
+    if engine is not None and hasattr(engine, "list_models"):
+        try:
+            raw_ids = await asyncio.to_thread(engine.list_models)
+        except Exception:
+            raw_ids = []
+    models = [m for m in raw_ids if m and not is_embed_only_model(m)]
+    if default_model and default_model not in models and not is_embed_only_model(default_model):
+        models.insert(0, default_model)
+    return models
+
+
 @router.post("/v1/chat/completions")
 async def chat_completions(request_body: ChatCompletionRequest, request: Request):
     """Handle chat completion requests (streaming and non-streaming)."""
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
+    auto_route_header = (request.headers.get("x-openjarvis-auto-route") or "").strip().lower()
+    if model.strip().lower() in ("", "auto") or auto_route_header in ("1", "true", "yes"):
+        query_for_route = ""
+        for m in reversed(request_body.messages):
+            if m.role == "user" and m.content:
+                query_for_route = m.content
+                break
+        fallback_model = getattr(request.app.state, "model", "") or (
+            "" if model.strip().lower() == "auto" else model
+        )
+        if query_for_route:
+            try:
+                from openjarvis.learning.routing.task_router import plan_task_route
+
+                available = await _available_chat_models(request)
+                route_plan = plan_task_route(
+                    query_for_route,
+                    available_models=available,
+                    default_model=fallback_model,
+                )
+                if route_plan.target_model:
+                    model = route_plan.target_model
+            except Exception:
+                logging.getLogger("openjarvis.server").debug(
+                    "Task auto-routing failed",
+                    exc_info=True,
+                )
+        elif fallback_model:
+            model = fallback_model
     use_server_agent = (
         agent is not None
         and not request_body.tools
@@ -1232,7 +1278,7 @@ async def list_models(request: Request) -> ModelListResponse:
         m
         for m in all_ids
         if not is_cloud_model(m)
-        or _engine_key_for_model(engine, m) in ("litellm", "nim")
+        or _engine_key_for_model(engine, m) == "litellm"
         or _local_engine_advertises(engine, m, known_models=known_models)
     ]
     if not model_ids:
@@ -1415,12 +1461,8 @@ async def reload_cloud_engine(request: Request):
 
 
 @router.get("/v1/savings")
-async def savings(request: Request):
-    """Return savings summary compared to cloud providers.
-
-    Only includes telemetry from the current server session so that
-    counters start at zero each time a new model + agent is launched.
-    """
+async def savings(request: Request, since: float | None = None):
+    """Return persisted cumulative savings summary across restarts."""
     from openjarvis.core.config import DEFAULT_CONFIG_DIR
     from openjarvis.server.savings import compute_savings, savings_to_dict
     from openjarvis.telemetry.aggregator import TelemetryAggregator
@@ -1438,7 +1480,7 @@ async def savings(request: Request):
         # the leaderboard's per-token efficiency numerator/denominator
         # — see the comment on _time_filter for the bimodal-Wh/token
         # background.
-        summary = agg.summary(since=session_start, current_methodology_only=True)
+        summary = agg.summary(since=since, current_methodology_only=True)
         # Exclude cloud model tokens from savings — only local
         # inference counts toward cost savings.
         _cloud_prefixes = (
@@ -1564,6 +1606,34 @@ async def channel_status(request: Request):
     if bridge is None:
         return {"status": "not_configured"}
     return {"status": bridge.status().value}
+
+
+# ---------------------------------------------------------------------------
+# Task & application routing endpoint
+# ---------------------------------------------------------------------------
+
+
+class RoutingPlanRequest(BaseModel):
+    query: str
+    models: list[str] | None = None
+    default_model: str = ""
+
+
+@router.post("/v1/routing/plan")
+async def plan_routing(req: RoutingPlanRequest, request: Request):
+    """Analyze a prompt and return the recommended agent, application, and model."""
+    from dataclasses import asdict
+
+    from openjarvis.learning.routing.task_router import plan_task_route
+
+    available = req.models if req.models is not None else await _available_chat_models(request)
+    default_model = req.default_model or getattr(request.app.state, "model", "") or ""
+    plan = plan_task_route(
+        req.query,
+        available_models=available,
+        default_model=default_model,
+    )
+    return asdict(plan)
 
 
 # ---------------------------------------------------------------------------

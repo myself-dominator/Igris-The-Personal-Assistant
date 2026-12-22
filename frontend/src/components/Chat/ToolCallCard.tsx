@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import type { ToolCallInfo } from '../../types';
+import { explainError } from '../../lib/error-guide';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 
 interface Props {
@@ -40,6 +41,10 @@ export function ToolCallCard({ toolCall }: Props) {
   // the TypeScript contract, so normalize again at the final render boundary.
   const argumentsText = serializeToolCallArguments(toolCall.arguments);
   const preview = previewArgs(argumentsText);
+  const errorDiagnosis =
+    toolCall.status === 'error'
+      ? explainError(toolCall.result || `Tool ${toolCall.tool} failed`, { area: 'tool' })
+      : null;
 
   return (
     <div
@@ -126,6 +131,26 @@ export function ToolCallCard({ toolCall }: Props) {
               >
                 {formatJson(argumentsText)}
               </pre>
+            </div>
+          )}
+          {errorDiagnosis && (
+            <div
+              className="mt-1.5 rounded px-2 py-1.5 text-[11px] leading-snug"
+              style={{
+                background: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--color-error) 30%, transparent)',
+                color: 'var(--color-text)',
+              }}
+            >
+              <div className="font-semibold" style={{ color: 'var(--color-error)' }}>
+                {errorDiagnosis.title}
+              </div>
+              <div style={{ color: 'var(--color-text-secondary)', marginTop: 2 }}>
+                <strong>Cause:</strong> {errorDiagnosis.cause}
+              </div>
+              <div style={{ color: 'var(--color-text-secondary)', marginTop: 2 }}>
+                <strong>Fix:</strong> {errorDiagnosis.fix}
+              </div>
             </div>
           )}
           {toolCall.result && (

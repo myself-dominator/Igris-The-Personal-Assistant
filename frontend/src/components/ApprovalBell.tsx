@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCircle, ChevronDown, ChevronUp, Clock, XCircle } from 'lucide-react';
 import { approveAction, denyAction, fetchPendingApprovals } from '../lib/api';
 import type { PendingApproval } from '../lib/api';
+import { useAppStore } from '../lib/store';
 
 const TIER_STYLES: Record<string, { label: string; color: string; bg: string }> = {
   trivial: { label: 'Trivial', color: 'var(--color-text-secondary)', bg: 'color-mix(in srgb, var(--color-text-secondary) 10%, transparent)' },
@@ -26,20 +27,27 @@ export function ApprovalBell() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [processing, setProcessing] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
+  const prevCountRef = useRef(0);
+  const isStreaming = useAppStore((s) => s.streamState.isStreaming);
 
   const load = useCallback(async () => {
     try {
-      setApprovals(await fetchPendingApprovals());
+      const next = await fetchPendingApprovals();
+      if (isStreaming && next.length > prevCountRef.current) {
+        setOpen(true);
+      }
+      prevCountRef.current = next.length;
+      setApprovals(next);
     } catch {
       // backend may not be running yet
     }
-  }, []);
+  }, [isStreaming]);
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 10000);
+    const id = setInterval(load, isStreaming ? 1500 : 10000);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, isStreaming]);
 
   useEffect(() => {
     if (!open) return;

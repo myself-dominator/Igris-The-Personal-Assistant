@@ -18,6 +18,28 @@ export async function listConnectors(): Promise<ConnectorInfo[]> {
   return data.connectors || [];
 }
 
+export async function describeDriveInventory(path: string, depth: number, signal: AbortSignal): Promise<string> {
+  const params = new URLSearchParams({ path, depth: String(depth) });
+  const response = await apiFetch(`/v1/connectors/gdrive/folders/tree?${params}`, { signal });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === 'string' ? error.detail : 'Could not list Google Drive folders.');
+  }
+  const tree: {
+    complete: boolean;
+    folders: { path: string; entries: { name: string; folder: boolean }[] }[];
+  } = await response.json();
+  const cleanLine = (value: string) => value.replace(/[\r\n]/g, ' ');
+  const groups = tree.folders.map(({ path: folderPath, entries }) => {
+    const folders = entries.filter((entry) => entry.folder).length;
+    const heading = `    ${cleanLine(folderPath)} (${folders} folders, ${entries.length - folders} files)`;
+    return [heading, ...(entries.length
+      ? entries.map((entry) => `      ${entry.folder ? '[DIR]' : '[FILE]'} ${cleanLine(entry.name)}`)
+      : ['      (empty folder)'])].join('\n');
+  });
+  return `Google Drive folder listing (depth ${depth}).${tree.complete ? '' : ' The listing is partial.'}\n\n${groups.join('\n\n')}`;
+}
+
 export async function getConnector(id: string): Promise<ConnectorInfo> {
   const res = await apiFetch(`/v1/connectors/${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error(`Failed to get connector ${id}: ${res.status}`);
@@ -148,6 +170,26 @@ export async function getSyncStatus(id: string): Promise<SyncStatus> {
   const res = await apiFetch(`/v1/connectors/${encodeURIComponent(id)}/sync`);
   if (!res.ok) throw new Error(`Failed to get sync status for ${id}: ${res.status}`);
   return res.json();
+}
+
+export async function describeConnectedSources(): Promise<string> {
+  const connected = (await listConnectors()).filter((source) => source.connected);
+  if (!connected.length) return 'No sources are connected. Open Data Sources to connect one.';
+
+  const lines = await Promise.all(connected.map(async (source) => {
+    const status = await getSyncStatus(source.connector_id).catch(() => null);
+    const name = source.connector_id === 'gmail' ? 'Gmail API' : source.display_name;
+    if (!status) return `${name} — sync status unavailable`;
+    if (status.error || status.state === 'error') {
+      return /403|permission denied/i.test(status.error ?? '')
+        ? `${name} — permission denied`
+        : `${name} — sync failed`;
+    }
+    if (status.state === 'syncing') return `${name} — syncing`;
+    if (source.chunks || status.items_synced) return `${name} — searchable`;
+    return `${name} — connected, no indexed data yet`;
+  }));
+  return lines.map((line) => `- ${line}`).join('\n');
 }
 
 export async function triggerSync(id: string): Promise<{ connector_id: string; chunks_indexed: number; status: string }> {

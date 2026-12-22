@@ -149,6 +149,112 @@ class SQLiteMemory(MemoryBackend):
         """Delete a document by id — always via Rust backend."""
         return self._rust_impl.delete(doc_id)
 
+    def list_documents(self, *, limit: int = 200) -> List[Dict[str, Any]]:
+        """List stored documents ordered from newest to oldest."""
+        conn = sqlite3.connect(self._db_path)
+        try:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='documents'"
+            ).fetchone()
+            if not has_table:
+                return []
+            rows = conn.execute(
+                "SELECT id, content, source, metadata, created_at "
+                "FROM documents ORDER BY created_at DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        items: List[Dict[str, Any]] = []
+        for row_id, content, source, raw_meta, created_at in rows:
+            meta: Dict[str, Any] = {}
+            if raw_meta:
+                try:
+                    parsed = json.loads(raw_meta)
+                    if isinstance(parsed, dict):
+                        meta = parsed
+                except (ValueError, TypeError):
+                    pass
+            raw_ts = float(created_at or 0.0)
+            meta_ts = meta.get("created_at")
+            display_ts = (
+                float(meta_ts)
+                if isinstance(meta_ts, (int, float)) and meta_ts > 1_000_000_000
+                else (raw_ts if raw_ts > 1_000_000_000 else 0.0)
+            )
+            items.append(
+                {
+                    "id": str(row_id),
+                    "content": str(content),
+                    "source": str(source or meta.get("source") or ""),
+                    "metadata": meta,
+                    "created_at": display_ts,
+                }
+            )
+        return items
+
+    def get_document(self, doc_id: str) -> Optional[Dict[str, Any]]:
+        """Return a single stored document by id, or ``None`` if missing."""
+        conn = sqlite3.connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT id, content, source, metadata, created_at "
+                "FROM documents WHERE id = ?",
+                (doc_id,),
+            ).fetchone()
+        except sqlite3.Error:
+            row = None
+        finally:
+            conn.close()
+        if row is None:
+            return None
+        row_id, content, source, raw_meta, created_at = row
+        meta: Dict[str, Any] = {}
+        if raw_meta:
+            try:
+                parsed = json.loads(raw_meta)
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except (ValueError, TypeError):
+                pass
+        raw_ts = float(created_at or 0.0)
+        meta_ts = meta.get("created_at")
+        display_ts = (
+            float(meta_ts)
+            if isinstance(meta_ts, (int, float)) and meta_ts > 1_000_000_000
+            else (raw_ts if raw_ts > 1_000_000_000 else 0.0)
+        )
+        return {
+            "id": str(row_id),
+            "content": str(content),
+            "source": str(source or meta.get("source") or ""),
+            "metadata": meta,
+            "created_at": display_ts,
+        }
+
+    def update_document(self, doc_id: str, new_content: str) -> Optional[Dict[str, Any]]:
+        """Replace the content of *doc_id* while keeping FTS5 indexes updated."""
+        existing = self.get_document(doc_id)
+        if existing is None:
+            return None
+        clean = (new_content or "").strip()
+        if not clean:
+            return None
+        self.delete(doc_id)
+        new_id = self.store(
+            clean,
+            source=existing.get("source", ""),
+            metadata=existing.get("metadata") or None,
+        )
+        return self.get_document(new_id) or {
+            "id": new_id,
+            "content": clean,
+            "source": existing.get("source", ""),
+            "metadata": existing.get("metadata", {}),
+            "created_at": existing.get("created_at", 0.0),
+        }
+
     def clear(self) -> None:
         """Remove all stored documents — always via Rust backend."""
         self._rust_impl.clear()

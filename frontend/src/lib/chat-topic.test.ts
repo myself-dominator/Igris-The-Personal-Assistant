@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import type { ChatMessage } from '../types';
+import { connectorFollowup } from './chat-actions';
+import { scopeChatTopic } from './chat-topic';
+
+function history(...contents: string[]): ChatMessage[] {
+  return contents.map((content, index) => ({
+    id: String(index), role: index % 2 === 0 ? 'user' : 'assistant', content, timestamp: index,
+  }));
+}
+
+describe('chat topic boundaries', () => {
+  it('switches from Dune to Doomsday and carries only the news intent', () => {
+    const result = scopeChatTopic(history('Tell me the latest news about Dune', 'Dune news.', 'What about Doomsday?'));
+    expect(result.messages.map((message) => message.content)).toEqual(['What about Doomsday?']);
+    expect(result.latestRequest).toBe('What is the latest news about Doomsday?');
+  });
+
+  it('does not reuse the previous intent when the new subject has a specific question', () => {
+    const result = scopeChatTopic(history('Latest news about Dune', 'Dune news.', 'What about Doomsday release date?'));
+    expect(result.messages).toHaveLength(1);
+    expect(result.latestRequest).toBe('What about Doomsday release date?');
+  });
+
+  it('separates titles that share a franchise name and keeps follow-ups about the new subject', () => {
+    const result = scopeChatTopic(history(
+      'Tell me about Avengers Infinity War', 'An older Avengers movie.',
+      'Tell me about Avengers Doomsday', 'A newer Avengers movie.', 'When is its release date?',
+    ));
+    expect(result.messages.map((message) => message.content)).toEqual([
+      'Tell me about Avengers Doomsday', 'A newer Avengers movie.', 'When is its release date?',
+    ]);
+  });
+
+  it('preserves referential follow-ups and does not attach private-source context to a named topic', () => {
+    const result = scopeChatTopic(history('Tell me about Dune', 'Dune overview.', 'What about its cast?'));
+    expect(result.messages).toHaveLength(3);
+    expect(connectorFollowup('Tell me more about Doomsday', 'Find the files in my Google Drive'))
+      .toBe('Tell me more about Doomsday');
+    expect(connectorFollowup("What's there?", 'Find the files in my Google Drive')).toContain('Google Drive');
+  });
+});

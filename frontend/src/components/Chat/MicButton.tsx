@@ -34,6 +34,7 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
     >
       <button
         onClick={onClick}
+        aria-label={tooltipText}
         disabled={isInactive}
         className="p-2 rounded-xl transition-all shrink-0"
         style={{

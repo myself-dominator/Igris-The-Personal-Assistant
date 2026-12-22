@@ -7,24 +7,26 @@ import {
   bindAgentChannel,
   unbindAgentChannel,
   createManagedAgent,
-  sendblueRegisterWebhook,
-  sendblueHealth,
   getMemoryStats,
+  listMemoryItems,
+  updateMemoryItem,
+  deleteMemoryItem,
   searchMemory,
   storeMemory,
   indexMemoryPath,
 } from '../lib/api';
-import type { ChannelBinding, ManagedAgent, MemoryStats, MemorySearchResult } from '../lib/api';
+import type { ChannelBinding, ManagedAgent, MemoryStats, MemorySearchResult, MemoryItem } from '../lib/api';
 import { getBase, isTauri, authHeaders } from '../lib/api';
 import {
   Database, MessageSquare, Loader2, Brain, Search, FolderOpen, FileText,
-  Mail, Hash, MessageCircle, CalendarDays, Contact, StickyNote, BookText,
-  Package, Upload, Link2, PhoneCall,
+  Mail, Hash, CalendarDays, Contact, BookText,
+  Package, Upload, Link2, PhoneCall, Trash2, RefreshCw, Pencil, Check, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
 import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '../types/connectors';
 import { listConnectors, connectSource, disconnectSourceUntilComplete, getConnector, getSyncStatus, triggerSync, startServerOAuth } from '../lib/connectors-api';
+import { formatErrorText } from '../lib/error-guide';
 
 // ---------------------------------------------------------------------------
 // Inline connect form (reused from AgentsPage pattern)
@@ -138,7 +140,7 @@ function InlineConnectForm({
 // hardcoded SOURCE_CATALOG entry (no `steps`). Without this, expanding such
 // a connector's "+ Add" card rendered nothing at all: no button, no input,
 // no explanation, just an empty box (e.g. Spotify, Strava, Oura, GitHub
-// Notifications, Google Tasks, Weather, and the Apple/News local sources).
+// Notifications, Google Tasks, Weather, and News local sources).
 // Branches on auth_type using the same primitives the hardcoded catalog
 // entries already use (InlineConnectForm, oauth start+poll).
 // ---------------------------------------------------------------------------
@@ -508,17 +510,14 @@ const iconMap: Record<string, LucideIcon> = {
   gmail_api: Mail,
   outlook: Mail,
   slack: Hash,
-  imessage: MessageCircle,
   whatsapp: PhoneCall,
   gdrive: FolderOpen,
   dropbox: Package,
   notion: BookText,
   obsidian: FileText,
-  apple_notes: StickyNote,
   granola: FileText,
   gcalendar: CalendarDays,
   gcontacts: Contact,
-  apple_contacts: Contact,
   upload: Upload,
 };
 
@@ -534,6 +533,25 @@ const IconFor = ({ id, size = 18 }: { id: string; size?: number }) => {
 function metaFor(connectorId: string) {
   const id = connectorId === 'gmail' ? 'gmail_imap' : connectorId;
   return SOURCE_CATALOG.find((s) => s.connector_id === id);
+}
+
+export function preferredGmailConnector(
+  oauthChunks: number,
+  imapChunks: number,
+  oauth?: SyncStatus,
+  imap?: SyncStatus,
+): 'gmail' | 'gmail_imap' {
+  // Both transports can report the same indexed Gmail corpus. Compare their
+  // own sync health before using the shared chunk count as a fallback.
+  if (oauth && imap) {
+    const oauthFailed = oauth.state === 'error' || Boolean(oauth.error);
+    const imapFailed = imap.state === 'error' || Boolean(imap.error);
+    if (oauthFailed !== imapFailed) return oauthFailed ? 'gmail_imap' : 'gmail';
+    if (Boolean(oauth.last_sync) !== Boolean(imap.last_sync)) {
+      return imap.last_sync ? 'gmail_imap' : 'gmail';
+    }
+  }
+  return oauthChunks >= imapChunks ? 'gmail' : 'gmail_imap';
 }
 
 // Advanced OAuth disclosure for the unified Gmail card. Hidden by default;
@@ -672,7 +690,7 @@ export function SyncStatusDisplay({
       await triggerSync(connectorId);
       onSyncTriggered();
     } catch (err: any) {
-      setSyncError(err.message || 'Sync failed');
+      setSyncError(formatErrorText(err, { area: 'connector' }));
     } finally {
       setSyncing(false);
     }
@@ -835,10 +853,21 @@ export function SyncStatusDisplay({
   );
 }
 
+const HIDDEN_APPLE_CONNECTORS = new Set([
+  'apple_calendar',
+  'apple_contacts',
+  'apple_health',
+  'apple_music',
+  'apple_notes',
+  'imessage',
+]);
+
 function DataSourcesSection() {
   const cachedConnectors = useAppStore((s) => s.cachedConnectors);
   const setCachedConnectors = useAppStore((s) => s.setCachedConnectors);
-  const connectors = cachedConnectors ?? [];
+  const connectors = (cachedConnectors ?? []).filter(
+    (c) => !HIDDEN_APPLE_CONNECTORS.has(c.connector_id),
+  );
   const isFirstLoad = cachedConnectors === null;
   const [syncStatuses, setSyncStatuses] = useState<Record<string, SyncStatus>>({});
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -851,13 +880,15 @@ function DataSourcesSection() {
     try {
       const list = await listConnectors();
       setCachedConnectors(
-        list.map((c) => ({
-          connector_id: c.connector_id,
-          display_name: c.display_name,
-          connected: c.connected,
-          chunks: (c as any).chunks || 0,
-          auth_type: c.auth_type,
-        })),
+        list
+          .filter((c) => !HIDDEN_APPLE_CONNECTORS.has(c.connector_id))
+          .map((c) => ({
+            connector_id: c.connector_id,
+            display_name: c.display_name,
+            connected: c.connected,
+            chunks: (c as any).chunks || 0,
+            auth_type: c.auth_type,
+          })),
       );
     } catch {
       // The periodic refresh will try again.
@@ -937,7 +968,7 @@ function DataSourcesSection() {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setDisconnectError({
           id,
-          message: err instanceof Error ? err.message : 'Disconnect failed',
+          message: formatErrorText(err, { area: 'connector' }),
         });
       }
     } finally {
@@ -1004,7 +1035,7 @@ function DataSourcesSection() {
       if (id === 'gmail_imap' && (errorMsg.includes('auth') || errorMsg.includes('credentials') || errorMsg.includes('LOGIN'))) {
         errorMsg = 'Invalid credentials — make sure you\'re using an App Password (16 characters), not your regular Gmail password.';
       }
-      setConnectError(errorMsg);
+      setConnectError(formatErrorText(errorMsg, { area: 'connector' }));
       setConnectStage('');
     } finally {
       setLoading(false);
@@ -1017,8 +1048,7 @@ function DataSourcesSection() {
   // connectors into a single user-facing Gmail card. IMAP is the default
   // flow (no Google Cloud setup needed); OAuth lives behind an "Advanced"
   // disclosure when the card is expanded. If both happen to be connected,
-  // keep whichever has more indexed chunks so the active source still
-  // surfaces its sync state.
+  // keep the healthier transport so Sync Now targets the working connection.
   const unifiedConnectors = (() => {
     const gmail = connectors.find((c) => c.connector_id === 'gmail');
     const gmailImap = connectors.find((c) => c.connector_id === 'gmail_imap');
@@ -1030,8 +1060,12 @@ function DataSourcesSection() {
       return connectors.filter((c) => c.connector_id !== 'gmail');
     }
     if (gmail.connected && gmailImap.connected) {
-      const dropId = gmail.chunks >= gmailImap.chunks ? 'gmail_imap' : 'gmail';
-      return connectors.filter((c) => c.connector_id !== dropId);
+      const preferred = preferredGmailConnector(
+        gmail.chunks, gmailImap.chunks, syncStatuses.gmail, syncStatuses.gmail_imap,
+      );
+      return connectors.filter((c) => (
+        (c.connector_id !== 'gmail' && c.connector_id !== 'gmail_imap') || c.connector_id === preferred
+      ));
     }
     // Neither connected — show only the IMAP card as the default flow.
     return connectors.filter((c) => c.connector_id !== 'gmail');
@@ -1371,335 +1405,7 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
   },
 ];
 
-// SendBlue wizard — simplified for standalone page
-function SendBlueSection({
-  agentId,
-  binding,
-  onDone,
-  onRemove,
-}: {
-  agentId: string;
-  binding?: ChannelBinding;
-  onDone: () => void;
-  onRemove: (id: string) => void;
-}) {
-  const [step, setStep] = useState(0);
-  const [apiKey, setApiKey] = useState('');
-  const [apiSecret, setApiSecret] = useState('');
-  const [phone, setPhone] = useState('');
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [webhookStatus, setWebhookStatus] = useState<'idle' | 'registering' | 'done' | 'error'>('idle');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [health, setHealth] = useState<any>(null);
-
-  useEffect(() => {
-    if (binding) {
-      sendblueHealth().then(setHealth).catch(() => {});
-    }
-  }, [agentId, binding]);
-
-  const registerWebhook = async () => {
-    if (!webhookUrl.trim()) return;
-    setWebhookStatus('registering');
-    try {
-      const url = webhookUrl.trim().replace(/\/+$/, '') + '/v1/channels/sendblue/webhook';
-      await sendblueRegisterWebhook(apiKey.trim(), apiSecret.trim(), url);
-      setWebhookStatus('done');
-    } catch {
-      setWebhookStatus('error');
-    }
-  };
-
-  if (binding) {
-    const cfg = (binding.config || {}) as Record<string, unknown>;
-    return (
-      <div style={{
-        background: 'var(--color-bg-secondary)',
-        border: '1px solid color-mix(in srgb, var(--color-success) 22%, transparent)',
-        borderRadius: 8, marginBottom: 10,
-        overflow: 'hidden',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', padding: '12px 14px' }}>
-          <span style={{ fontSize: 18, marginRight: 10 }}>{'\uD83D\uDCF1'}</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>iMessage + SMS</div>
-            <div style={{ fontSize: 11, color: 'var(--color-success)' }}>
-              Active &mdash; text {(cfg.phone_number as string) || 'your number'} to chat
-            </div>
-          </div>
-          <button
-            onClick={() => onRemove(binding.id)}
-            style={{
-              fontSize: 10, padding: '2px 8px',
-              background: 'transparent',
-              color: 'var(--color-text-secondary)',
-              border: '1px solid var(--color-border)',
-              borderRadius: 4, cursor: 'pointer',
-            }}
-          >Remove</button>
-        </div>
-        {health && (
-          <div style={{
-            borderTop: '1px solid var(--color-border)',
-            padding: '8px 14px', fontSize: 11,
-            color: 'var(--color-text-secondary)',
-          }}>
-            Webhook: {health.webhook_registered ? 'registered' : 'not registered'}
-            {health.phone_number && ` \u2022 ${health.phone_number}`}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '6px 10px',
-    background: 'var(--color-bg)', border: '1px solid var(--color-border)',
-    borderRadius: 4, color: 'var(--color-text)', fontSize: 12,
-    boxSizing: 'border-box',
-  };
-
-  // Not active — setup wizard
-  const steps = [
-    {
-      title: 'Get SendBlue API keys',
-      content: (
-        <div>
-          <div style={{ fontSize: 12, marginBottom: 8 }}>
-            SendBlue lets your agent send and receive iMessages and SMS. You need an account and API credentials.
-          </div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-            <a
-              href="https://sendblue.co"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--color-accent)', fontSize: 12, textDecoration: 'underline' }}
-            >
-              1. Sign up at sendblue.co &rarr;
-            </a>
-          </div>
-          <div style={{ marginBottom: 8 }}>
-            <a
-              href="https://dashboard.sendblue.co/api-credentials"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--color-accent)', fontSize: 12, textDecoration: 'underline' }}
-            >
-              2. Go to your API Credentials page &rarr;
-            </a>
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 6 }}>
-            Copy the "API Key" and "API Secret" from the credentials page and paste them below.
-          </div>
-          <input value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-            placeholder="API Key" style={{ ...inputStyle, marginTop: 4 }} />
-          <input value={apiSecret} onChange={(e) => setApiSecret(e.target.value)}
-            placeholder="API Secret" type="password" style={{ ...inputStyle, marginTop: 4 }} />
-        </div>
-      ),
-      canAdvance: apiKey.trim() && apiSecret.trim(),
-    },
-    {
-      title: 'Enter your phone number',
-      content: (
-        <div>
-          <div style={{ fontSize: 12, marginBottom: 8 }}>
-            Which phone number should SendBlue use? This is the number people will text to reach your agent.
-          </div>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)}
-            placeholder="+1XXXXXXXXXX" style={inputStyle} />
-        </div>
-      ),
-      canAdvance: phone.trim().length >= 10,
-    },
-    {
-      title: 'Set up webhook (ngrok tunnel)',
-      content: (
-        <div>
-          <div style={{ fontSize: 12, marginBottom: 8 }}>
-            SendBlue needs a public URL to send incoming messages to your local server. Use ngrok to create a tunnel.
-          </div>
-          <div style={{
-            fontSize: 11, lineHeight: 1.6,
-            color: 'var(--color-text-secondary)',
-            padding: '8px 10px', marginBottom: 10,
-            background: 'var(--color-bg-secondary)',
-            borderRadius: 6,
-            borderLeft: '3px solid var(--color-accent, var(--color-accent-purple))',
-          }}>
-            <div><strong>1.</strong> Open a terminal and run: <code style={{ color: 'var(--color-accent)', background: 'var(--color-bg)', padding: '1px 4px', borderRadius: 3 }}>ngrok http 8000</code></div>
-            <div style={{ marginTop: 4 }}><strong>2.</strong> Copy the <code style={{ color: 'var(--color-accent)', background: 'var(--color-bg)', padding: '1px 4px', borderRadius: 3 }}>https://</code> forwarding URL (e.g. https://abc123.ngrok.io)</div>
-            <div style={{ marginTop: 4 }}><strong>3.</strong> Paste it below and click "Register Webhook"</div>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input
-              value={webhookUrl}
-              onChange={(e) => { setWebhookUrl(e.target.value); setWebhookStatus('idle'); }}
-              placeholder="https://abc123.ngrok-free.app"
-              style={{ ...inputStyle, flex: 1 }}
-            />
-            <button
-              onClick={registerWebhook}
-              disabled={!webhookUrl.trim() || webhookStatus === 'registering'}
-              style={{
-                fontSize: 11, padding: '6px 12px', whiteSpace: 'nowrap',
-                background: webhookStatus === 'done' ? 'var(--color-success)' : 'var(--color-accent-purple)',
-                color: 'var(--color-on-accent)', border: 'none', borderRadius: 4,
-                cursor: 'pointer', fontWeight: 600,
-                opacity: !webhookUrl.trim() || webhookStatus === 'registering' ? 0.5 : 1,
-              }}
-            >
-              {webhookStatus === 'registering' ? 'Registering...'
-                : webhookStatus === 'done' ? 'Registered!'
-                : webhookStatus === 'error' ? 'Retry'
-                : 'Register Webhook'}
-            </button>
-          </div>
-          {webhookStatus === 'done' && (
-            <div style={{ fontSize: 11, color: 'var(--color-success)', marginTop: 6 }}>
-              Webhook registered! Incoming texts will be forwarded to your agent.
-            </div>
-          )}
-          {webhookStatus === 'error' && (
-            <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 6 }}>
-              Failed to register webhook. Check your ngrok URL and SendBlue credentials.
-            </div>
-          )}
-          <div style={{ fontSize: 10, color: 'var(--color-text-tertiary)', marginTop: 8 }}>
-            Don't have ngrok? <a href="https://ngrok.com/download" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-accent)', textDecoration: 'underline' }}>Download it free</a>. You can also skip this step and register the webhook later.
-          </div>
-        </div>
-      ),
-      canAdvance: true, // webhook is optional — user can skip
-    },
-  ];
-
-  const handleFinish = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      await bindAgentChannel(agentId, 'sendblue', {
-        api_key: apiKey.trim(),
-        api_secret: apiSecret.trim(),
-        phone_number: phone.trim(),
-      });
-      // If webhook was registered in the wizard, that's already done.
-      // If not, try a best-effort registration with the provided URL.
-      if (webhookUrl.trim() && webhookStatus !== 'done') {
-        try {
-          const url = webhookUrl.trim().replace(/\/+$/, '') + '/v1/channels/sendblue/webhook';
-          await sendblueRegisterWebhook(apiKey.trim(), apiSecret.trim(), url);
-        } catch { /* */ }
-      }
-      onDone();
-      setStep(0);
-      setApiKey('');
-      setApiSecret('');
-      setPhone('');
-      setWebhookUrl('');
-      setWebhookStatus('idle');
-    } catch (err: any) {
-      setError(err.message || 'Failed to connect');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div style={{
-      background: 'var(--color-bg-secondary)',
-      border: '1px dashed var(--color-border)',
-      borderRadius: 8, marginBottom: 10,
-      overflow: 'hidden',
-    }}>
-      <div
-        style={{
-          display: 'flex', alignItems: 'center',
-          padding: '12px 14px', cursor: 'pointer',
-        }}
-        onClick={() => setStep(step === 0 && !apiKey ? -1 : 0)}
-      >
-        <span style={{ fontSize: 18, marginRight: 10 }}>{'\uD83D\uDCF1'}</span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 600, fontSize: 13 }}>iMessage + SMS (SendBlue)</div>
-          <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-            Let people text your agent from any phone
-          </div>
-        </div>
-        <span style={{ color: 'var(--color-accent-purple)', fontSize: 11, fontWeight: 500 }}>
-          {step >= 0 ? 'Set Up' : '+ Add'}
-        </span>
-      </div>
-
-      {step >= 0 && (
-        <div style={{ borderTop: '1px solid var(--color-border)', padding: 14 }}>
-          {/* Step indicator */}
-          <div style={{ display: 'flex', gap: 4, marginBottom: 12 }}>
-            {steps.map((_, i) => (
-              <div
-                key={i}
-                style={{
-                  flex: 1, height: 3, borderRadius: 2,
-                  background: i <= step ? 'var(--color-accent-purple)' : 'var(--color-border)',
-                }}
-              />
-            ))}
-          </div>
-
-          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
-            {steps[step]?.title}
-          </div>
-          {steps[step]?.content}
-
-          {error && (
-            <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 6 }}>{error}</div>
-          )}
-
-          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-            {step > 0 && (
-              <button
-                onClick={() => setStep(step - 1)}
-                style={{
-                  fontSize: 12, padding: '6px 16px',
-                  background: 'var(--color-bg)',
-                  color: 'var(--color-text-secondary)',
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 5, cursor: 'pointer',
-                }}
-              >Back</button>
-            )}
-            {step < steps.length - 1 ? (
-              <button
-                onClick={() => setStep(step + 1)}
-                disabled={!steps[step]?.canAdvance}
-                style={{
-                  fontSize: 12, padding: '6px 16px',
-                  background: 'var(--color-accent-purple)', color: 'var(--color-on-accent)',
-                  border: 'none', borderRadius: 5,
-                  cursor: 'pointer', fontWeight: 600,
-                  opacity: steps[step]?.canAdvance ? 1 : 0.5,
-                }}
-              >Next</button>
-            ) : (
-              <button
-                onClick={handleFinish}
-                disabled={loading || !steps[step]?.canAdvance}
-                style={{
-                  fontSize: 12, padding: '6px 16px',
-                  background: 'var(--color-accent-purple)', color: 'var(--color-on-accent)',
-                  border: 'none', borderRadius: 5,
-                  cursor: 'pointer', fontWeight: 600,
-                  opacity: loading || !steps[step]?.canAdvance ? 0.5 : 1,
-                }}
-              >{loading ? 'Connecting...' : 'Connect'}</button>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+// Slack / Discord / Telegram setup
 
 function MessagingSection({ agentId }: { agentId: string }) {
   const [bindings, setBindings] = useState<ChannelBinding[]>([]);
@@ -1750,15 +1456,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
 
   return (
     <div>
-      {/* SendBlue */}
-      <SendBlueSection
-        agentId={agentId}
-        binding={bindings.find((b) => b.channel_type === 'sendblue')}
-        onDone={loadBindings}
-        onRemove={(id) => { unbindAgentChannel(agentId, id).then(loadBindings).catch(() => {}); }}
-      />
-
-      {/* Other messaging channels */}
+      {/* Messaging channels */}
       {MESSAGING_CHANNELS.map((ch) => {
         const binding = bindings.find((b) => b.channel_type === ch.type);
         const cfg = (binding?.config || {}) as Record<string, unknown>;
@@ -1917,6 +1615,13 @@ function MessagingSection({ agentId }: { agentId: string }) {
 function MemorySection() {
   const [stats, setStats] = useState<MemoryStats | null>(null);
   const [statsError, setStatsError] = useState('');
+  const [savedItems, setSavedItems] = useState<MemoryItem[]>([]);
+  const [loadingItems, setLoadingItems] = useState(true);
+  const [itemsError, setItemsError] = useState('');
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editingContent, setEditingContent] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -1938,6 +1643,21 @@ function MemorySection() {
 
   const statsInterval = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const loadItems = useCallback(() => {
+    setLoadingItems(true);
+    listMemoryItems(200)
+      .then((res) => {
+        setSavedItems(res.items || []);
+        setItemsError('');
+      })
+      .catch((error: unknown) => {
+        setItemsError(
+          formatErrorText(error, { area: 'connector' }),
+        );
+      })
+      .finally(() => setLoadingItems(false));
+  }, []);
+
   const loadStats = useCallback(() => {
     getMemoryStats()
       .then((s) => { setStats(s); setStatsError(''); })
@@ -1945,7 +1665,56 @@ function MemorySection() {
         setStats(null);
         setStatsError(error instanceof Error && error.message ? error.message : 'Could not reach memory backend');
       });
-  }, []);
+    loadItems();
+  }, [loadItems]);
+
+  const handleDeleteSavedItem = async (id: string) => {
+    if (deletingItemId || savingEdit) return;
+    setDeletingItemId(id);
+    try {
+      await deleteMemoryItem(id);
+      setSavedItems((prev) => prev.filter((item) => item.id !== id));
+      if (editingItemId === id) {
+        setEditingItemId(null);
+        setEditingContent('');
+      }
+      loadStats();
+    } catch (error: unknown) {
+      setItemsError(formatErrorText(error, { area: 'connector' }));
+    } finally {
+      setDeletingItemId(null);
+    }
+  };
+
+  const handleStartEditSavedItem = (item: MemoryItem) => {
+    setEditingItemId(item.id);
+    setEditingContent(item.content);
+    setItemsError('');
+  };
+
+  const handleCancelEditSavedItem = () => {
+    if (savingEdit) return;
+    setEditingItemId(null);
+    setEditingContent('');
+  };
+
+  const handleSaveEditSavedItem = async (id: string) => {
+    const clean = editingContent.trim();
+    if (!clean || savingEdit) return;
+    setSavingEdit(true);
+    setItemsError('');
+    try {
+      const updated = await updateMemoryItem(id, clean);
+      setSavedItems((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      setEditingItemId(null);
+      setEditingContent('');
+      loadStats();
+    } catch (error: unknown) {
+      setItemsError(formatErrorText(error, { area: 'connector' }));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   useEffect(() => {
     loadStats();
@@ -2086,6 +1855,182 @@ function MemorySection() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Saved Memories */}
+      <div
+        className="rounded-xl p-5"
+        style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Brain size={14} style={{ color: 'var(--color-accent-purple)' }} />
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
+              Saved Memories
+            </h3>
+            <span
+              className="text-[11px] px-1.5 py-0.5 rounded-full tabular-nums"
+              style={{
+                background: 'var(--color-bg)',
+                border: '1px solid var(--color-border)',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
+              {savedItems.length}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={loadStats}
+            disabled={loadingItems}
+            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-50"
+            style={{
+              background: 'var(--color-bg)',
+              border: '1px solid var(--color-border)',
+              color: 'var(--color-text-secondary)',
+            }}
+            title="Refresh saved memories"
+          >
+            <RefreshCw size={11} className={loadingItems ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+        </div>
+
+        {itemsError && (
+          <p role="alert" className="text-xs mb-2" style={{ color: 'var(--color-error)' }}>
+            {itemsError}
+          </p>
+        )}
+
+        {loadingItems && savedItems.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+            Loading saved memories...
+          </p>
+        ) : savedItems.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+            No saved memories yet. Facts remembered from chats or stored manually appear here automatically.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+            {savedItems.map((item) => {
+              const isEditing = editingItemId === item.id;
+              const sourceLabel = item.source === 'memory_service:facts' || item.source === 'memory:facts'
+                ? 'Remembered fact'
+                : item.source || 'manual';
+              const createdLabel = item.created_at > 1_000_000_000
+                ? new Date(item.created_at * 1000).toLocaleString()
+                : '';
+              return (
+                <div
+                  key={item.id}
+                  className="p-3 rounded-lg flex items-start justify-between gap-3"
+                  style={{ background: 'var(--color-bg)', border: '1px solid var(--color-border)' }}
+                >
+                  <div className="min-w-0 flex-1">
+                    {isEditing ? (
+                      <div className="space-y-2">
+                        <textarea
+                          value={editingContent}
+                          onChange={(e) => setEditingContent(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') handleCancelEditSavedItem();
+                            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                              void handleSaveEditSavedItem(item.id);
+                            }
+                          }}
+                          rows={2}
+                          aria-label={`Edit memory ${item.id}`}
+                          className="w-full text-xs px-2.5 py-2 rounded-md outline-none resize-y"
+                          style={{
+                            background: 'var(--color-surface)',
+                            border: '1px solid var(--color-accent)',
+                            color: 'var(--color-text)',
+                          }}
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveEditSavedItem(item.id)}
+                            disabled={savingEdit || !editingContent.trim()}
+                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-40 font-medium"
+                            style={{
+                              background: 'var(--color-accent)',
+                              color: 'var(--color-on-accent)',
+                            }}
+                          >
+                            <Check size={11} />
+                            {savingEdit ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelEditSavedItem}
+                            disabled={savingEdit}
+                            className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md cursor-pointer disabled:opacity-40"
+                            style={{
+                              background: 'var(--color-surface)',
+                              border: '1px solid var(--color-border)',
+                              color: 'var(--color-text-secondary)',
+                            }}
+                          >
+                            <X size={11} />
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs leading-relaxed break-words" style={{ color: 'var(--color-text)' }}>
+                        {item.content}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                      <span
+                        className="text-[10px] px-1.5 py-0.5 rounded"
+                        style={{
+                          background: 'var(--color-surface)',
+                          border: '1px solid var(--color-border)',
+                          color: 'var(--color-text-secondary)',
+                        }}
+                      >
+                        {sourceLabel}
+                      </span>
+                      {createdLabel && (
+                        <span className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                          {createdLabel}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {!isEditing && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditSavedItem(item)}
+                        disabled={deletingItemId === item.id || savingEdit}
+                        aria-label={`Edit memory ${item.id}`}
+                        title="Edit memory"
+                        className="p-1.5 rounded cursor-pointer disabled:opacity-40"
+                        style={{ color: 'var(--color-text-tertiary)' }}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSavedItem(item.id)}
+                        disabled={deletingItemId === item.id || savingEdit}
+                        aria-label={`Delete memory ${item.id}`}
+                        title="Delete memory"
+                        className="p-1.5 rounded cursor-pointer disabled:opacity-40"
+                        style={{ color: 'var(--color-text-tertiary)' }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Search */}

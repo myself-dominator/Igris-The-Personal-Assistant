@@ -53,6 +53,19 @@ async function freshConnectorsApi() {
   return await import('./connectors-api');
 }
 
+it('distinguishes Gmail API errors from searchable IMAP data in the shared index', async () => {
+  const { describeConnectedSources } = await freshConnectorsApi();
+  fetchMock.mockResolvedValueOnce(Response.json({ connectors: [
+    { connector_id: 'gmail', display_name: 'Gmail', connected: true, chunks: 10 },
+    { connector_id: 'gmail_imap', display_name: 'Gmail (IMAP)', connected: true, chunks: 10 },
+  ] }));
+  fetchMock.mockResolvedValueOnce(Response.json({ state: 'error', error: 'Permission denied' }));
+  fetchMock.mockResolvedValueOnce(Response.json({ state: 'idle', items_synced: 10 }));
+  const summary = await describeConnectedSources();
+  expect(summary).toContain('Gmail API — permission denied');
+  expect(summary).toContain('Gmail (IMAP) — searchable');
+});
+
 function okJson(body: unknown = {}): Response {
   return new Response(JSON.stringify(body), {
     status: 200,

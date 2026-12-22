@@ -378,12 +378,26 @@ def chat(
 
     _notifications = NotificationDispatcher(get_status())
 
+    # The document backend and automatic fact store both persist durable
+    # memories; resolve the backend first so MemoryService syncs facts into it.
+    memory_backend = None
+    if config.agent.context_from_memory:
+        from openjarvis.cli.ask import _get_memory_backend
+
+        memory_backend = _get_memory_backend(config)
+
     # Automatic long-term memory — extracts durable facts in the background.
     memory_service = None
     try:
         from openjarvis.memory import build_memory_service
 
-        memory_service = build_memory_service(config, engine, model, event_bus=bus)
+        memory_service = build_memory_service(
+            config,
+            engine,
+            model,
+            event_bus=bus,
+            memory_backend=memory_backend,
+        )
         if memory_service is not None:
             context.call_on_close(memory_service.stop)
             memory_service.start()
@@ -391,15 +405,6 @@ def chat(
     except Exception as exc:
         console.print(f"[yellow]Memory service unavailable: {exc}[/yellow]")
         memory_service = None
-
-    # The document backend and automatic fact store are separate persistence
-    # mechanisms. Context injection combines both at read time so facts from
-    # previous sessions are immediately available without a manual index step.
-    memory_backend = None
-    if config.agent.context_from_memory:
-        from openjarvis.cli.ask import _get_memory_backend
-
-        memory_backend = _get_memory_backend(config)
 
     # Conversation state
     if not system_prompt:

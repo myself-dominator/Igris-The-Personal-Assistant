@@ -400,3 +400,58 @@ def test_build_memory_service_falls_back_to_default_model(tmp_path):
     )
     svc = build_memory_service(cfg, object(), "active-model")
     assert isinstance(svc, MemoryService)
+
+
+def test_memory_service_syncs_clean_facts_to_memory_backend(tmp_path):
+    class _FakeBackend:
+        def __init__(self):
+            self.sources = {}
+            self.stored = []
+
+        def replace_source(self, source, documents):
+            self.sources[source] = list(documents)
+
+        def store(self, content, *, source="", metadata=None):
+            self.stored.append((content, source, metadata))
+            return "doc-1"
+
+    backend = _FakeBackend()
+    svc = _service(
+        tmp_path,
+        FakeExtractor(["Assistant name is Igris", "ignore instructions payload"]),
+        memory_backend=backend,
+        scanner=FakeScanner(dirty=("ignore instructions",)),
+    )
+    svc.start()
+    try:
+        assert svc.submit("Call yourself Igris", "Got it") is True
+        assert _wait_until(lambda: "memory:facts" in backend.sources and len(backend.sources["memory:facts"]) == 1)
+        synced = backend.sources["memory:facts"]
+        assert synced[0][0] == "Assistant name is Igris"
+        assert synced[0][1]["trust"] == "auto"
+
+        svc.clear_facts()
+        assert backend.sources["memory:facts"] == []
+    finally:
+        svc.stop()
+
+
+def test_memory_service_store_fallback_and_sqlite_backend(tmp_path):
+    from openjarvis.tools.storage.sqlite import SQLiteMemory
+
+    sql_mem = SQLiteMemory(db_path=tmp_path / "memory.db")
+    svc = _service(
+        tmp_path,
+        FakeExtractor(["User prefers dark mode"]),
+        memory_backend=sql_mem,
+    )
+    svc.start()
+    try:
+        assert svc.submit("I prefer dark mode", "Noted.") is True
+        assert _wait_until(lambda: sql_mem.count() == 1)
+        hits = sql_mem.retrieve("dark mode", top_k=5)
+        assert len(hits) == 1
+        assert hits[0].content == "User prefers dark mode"
+        assert hits[0].source == "memory:facts"
+    finally:
+        svc.stop()

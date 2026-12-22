@@ -1,6 +1,7 @@
 """Tests for speech API endpoints."""
 
 import asyncio
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -58,6 +59,38 @@ def test_transcribe_endpoint(client, mock_speech_backend):
     assert data["language"] == "en"
     assert data["confidence"] == 0.95
     assert data["duration_seconds"] == 1.5
+
+
+@pytest.mark.asyncio
+async def test_transcription_timeout_keeps_health_responsive_and_does_not_queue_jobs(app_with_speech, mock_speech_backend):
+    from openjarvis.server import api_routes
+
+    release = threading.Event()
+    result = mock_speech_backend.transcribe.return_value
+
+    def slow_transcribe(*args, **kwargs):
+        release.wait(timeout=2)
+        return result
+
+    mock_speech_backend.transcribe.side_effect = slow_transcribe
+    files = {"file": ("test.wav", b"fake audio data", "audio/wav")}
+    with patch.object(api_routes, "_TRANSCRIPTION_TIMEOUT_SECONDS", 0.1):
+        async with AsyncClient(transport=ASGITransport(app=app_with_speech), base_url="http://test") as http:
+            try:
+                response = await http.post("/v1/speech/transcribe", files=files)
+                assert response.status_code == 504
+                health = await http.get("/v1/speech/health")
+                assert health.json()["available"] is True
+                mock_speech_backend.health.assert_not_called()
+                busy = await http.post("/v1/speech/transcribe", files=files)
+                assert busy.status_code == 503
+                mock_speech_backend.transcribe.assert_called_once()
+            finally:
+                release.set()
+                await app_with_speech.state.speech_transcription_task
+            recovered = await http.post("/v1/speech/transcribe", files=files)
+            assert recovered.status_code == 200
+            assert recovered.json()["text"] == "Hello world"
 
 
 def test_transcribe_endpoint_offloads_backend_work(client, mock_speech_backend):

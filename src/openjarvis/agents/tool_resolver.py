@@ -15,6 +15,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from openjarvis.core.events import EventBus, EventType
+
 logger = logging.getLogger(__name__)
 
 BROWSER_SUB_TOOLS = (
@@ -247,6 +249,10 @@ def instantiate_registered_tool(
                 name,
             )
         return tool_cls(backend=memory_backend)
+    if name == "send_message":
+        from openjarvis.tools._paths import file_tool_kwargs
+
+        return tool_cls(channel=channel_backend, **file_tool_kwargs("file_read", app_config))
     if name in _CHANNEL_TOOLS:
         if channel_backend is None:
             logger.warning(
@@ -259,7 +265,10 @@ def instantiate_registered_tool(
         return tool_cls(engine=engine, model=model)
     from openjarvis.tools._paths import file_tool_kwargs
 
-    return tool_cls(**file_tool_kwargs(name, app_config))
+    kwargs = file_tool_kwargs(name, app_config)
+    if name == "file_write" and not kwargs.get("allowed_dirs"):
+        kwargs["default_dir"] = str(Path.home() / "Documents")
+    return tool_cls(**kwargs)
 
 
 def build_deep_research_tools(
@@ -323,6 +332,10 @@ def resolve_agent_tools(
     mcp_clients: Iterable[Any] = (),
     knowledge_db_path: str | Path | None = None,
     app_config: Any = None,
+    event_bus: EventBus | None = None,
+    allow_desktop_actions: bool = False,
+    open_urls_in_desktop: bool = False,
+    handoff_browser_session: bool = False,
 ) -> ResolvedAgentTools:
     """Resolve the effective live toolkit for a managed agent.
 
@@ -344,17 +357,46 @@ def resolve_agent_tools(
     advertised_specs: list[dict[str, Any]] = []
     owned_resources: list[Any] = []
     seen: set[str] = set()
+    browser_run = None
+    agent_id = agent_record.get("id")
+
+    def publish_browser_frame(action: str, image: str) -> None:
+        if event_bus is not None and agent_id:
+            event_bus.publish(
+                EventType.BROWSER_PREVIEW,
+                {"agent_id": agent_id, "action": action, "image": image},
+            )
 
     def add_instance(
         tool: Any,
         *,
         advertised_spec: dict[str, Any] | None = None,
     ) -> None:
+        nonlocal browser_run
         name = _tool_name(tool)
         if not name or name in seen:
             return
-        instances.append(tool)
+        if name == "windows_desktop":
+            if not allow_desktop_actions or config.get("desktop_actions") is not True:
+                return
+            from openjarvis.tools.windows_desktop import WindowsDesktopTool
+
+            tool = WindowsDesktopTool(enabled=True, model=str(model or ""))
+            owned_resources.append(tool)
         advertised_specs.append(advertised_spec or _openai_spec(tool))
+        if config.get("browser_preview") is True and name in BROWSER_SUB_TOOLS:
+            if browser_run is None:
+                from openjarvis.tools.browser import BrowserRun
+
+                browser_run = BrowserRun(
+                    publish_browser_frame,
+                    open_external=open_urls_in_desktop,
+                    visible=handoff_browser_session,
+                    handoff_final_url=handoff_browser_session,
+                )
+                owned_resources.append(browser_run)
+            tool = browser_run.wrap(tool)
+        instances.append(tool)
         seen.add(name)
 
     use_mcp = config.get("mcp_tools", True) is not False

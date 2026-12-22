@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { PersonalPreferences } from '../components/PersonalPreferences';
 import {
   Palette,
   Globe,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
+import { DEFAULT_VOICE_SHORTCUT, voiceShortcutForEvent } from '../lib/voice-shortcut';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
   checkHealth,
@@ -803,9 +805,32 @@ export function SettingsPage() {
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"
               />
             </SettingRow>
+            <SettingRow
+              label="Ultra-short direct replies"
+              description="Keep normal replies to one short direct sentence unless detail is asked"
+            >
+              <button
+                onClick={() => { updateSettings({ ultraShortReplies: !settings.ultraShortReplies }); showSaved(); }}
+                className="relative w-11 h-6 rounded-full transition-colors cursor-pointer"
+                style={{
+                  background: settings.ultraShortReplies ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
+                }}
+              >
+                <span
+                  className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform bg-white"
+                  style={{
+                    transform: settings.ultraShortReplies ? 'translateX(20px)' : 'translateX(0)',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                />
+              </button>
+            </SettingRow>
           </Section>
 
           {/* Speech */}
+          <Section title="Personalization">
+            <PersonalPreferences />
+          </Section>
           <Section title="Speech">
             <SettingRow label="Speech-to-Text" description="Enable microphone input for voice dictation">
               <button
@@ -823,6 +848,31 @@ export function SettingsPage() {
                   }}
                 />
               </button>
+            </SettingRow>
+            <SettingRow label="Voice command shortcut" description="Press the shortcut, then speak. Keep Igris open. The desktop app or Windows helper can deliver the shortcut while your browser tab is in the background.">
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label="Voice command shortcut"
+                  data-voice-shortcut-capture
+                  className="w-40 rounded border px-2 py-1"
+                  readOnly
+                  placeholder="Off"
+                  value={settings.voiceShortcut ?? DEFAULT_VOICE_SHORTCUT}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Tab') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const shortcut = voiceShortcutForEvent(event.nativeEvent);
+                    if (shortcut) {
+                      updateSettings({ voiceShortcut: shortcut, speechEnabled: true });
+                      showSaved();
+                    }
+                  }}
+                />
+                <button type="button" onClick={() => { updateSettings({ voiceShortcut: '' }); showSaved(); }}>
+                  Clear
+                </button>
+              </div>
             </SettingRow>
             <SettingRow label="Text-to-Speech" description="Show a read-aloud button on assistant replies">
               <button

@@ -1,0 +1,13 @@
+# Project documentation
+
+Read `Jarvis.md` before changing this project. Update it in the same task whenever
+code, settings, startup behavior, agents, connectors, or voice behavior changes.
+Record the actual behavior, relevant verification, and unresolved limitations.
+Keep existing documentation accurate and preserve unrelated content.
+Never include passwords, OAuth secrets, tokens, or private message contents.
+
+# Voice output
+
+Render response text immediately. Start speech from available text and prefetch
+upcoming audio. Keep text rendering independent of speech generation or playback.
+Preserve interruption, stop, and resume behavior when changing the audio pipeline.

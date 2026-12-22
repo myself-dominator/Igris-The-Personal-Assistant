@@ -395,7 +395,7 @@ export interface SpeechHealth {
 export async function transcribeAudio(
   audioBlob: Blob,
   filename = 'recording.webm',
-  opts: { hotwords?: string; language?: string } = {},
+  opts: { hotwords?: string; language?: string; signal?: AbortSignal } = {},
 ): Promise<TranscriptionResult> {
   if (isTauri()) {
     try {
@@ -419,6 +419,7 @@ export async function transcribeAudio(
   const res = await apiFetch(`/v1/speech/transcribe`, {
     method: 'POST',
     body: formData,
+    signal: opts.signal,
   });
   if (!res.ok) {
     let detail = "";
@@ -437,18 +438,19 @@ export interface TtsHealth {
   available: boolean;
   backend?: string;
   voice_id?: string;
+  voices?: string[];
   speed?: number;
   reason?: string;
 }
 
 export async function synthesizeSpeech(
   text: string,
-  opts: { voiceId?: string; speed?: number; signal?: AbortSignal } = {},
+  opts: { voiceId?: string; speed?: number; signal?: AbortSignal; personal?: boolean } = {},
 ): Promise<Blob> {
   const res = await apiFetch(`/v1/speech/synthesize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, voice_id: opts.voiceId, speed: opts.speed }),
+    body: JSON.stringify({ text, voice_id: opts.voiceId, speed: opts.speed, personal: opts.personal }),
     signal: opts.signal,
   });
   if (!res.ok) {
@@ -563,8 +565,8 @@ export interface AgentMessage {
   tool_calls?: PersistedToolCall[] | null;
 }
 
-export async function fetchManagedAgents(): Promise<ManagedAgent[]> {
-  const res = await apiFetch(`/v1/managed-agents`);
+export async function fetchManagedAgents(signal?: AbortSignal): Promise<ManagedAgent[]> {
+  const res = await apiFetch(`/v1/managed-agents`, { signal });
   if (!res.ok) throw new Error(`Failed: ${res.status}`);
   const data = await res.json();
   return data.agents || [];
@@ -801,13 +803,19 @@ export async function sendAgentMessage(
     onToolCallEnd?: (info: AgentToolCallEnd) => void;
     onDone?: (fullContent: string, usage?: Record<string, number>, telemetry?: Record<string, unknown>) => void;
   },
+  signal?: AbortSignal,
+  model?: string,
 ): Promise<AgentMessage> {
   const res = await apiFetch(`/v1/managed-agents/${agentId}/messages`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...timeZoneHeaders() },
-    body: JSON.stringify({ content, mode, stream: true }),
+    body: JSON.stringify({ content, mode, stream: true, ...(model ? { model } : {}) }),
+    signal,
   });
-  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.detail === 'string' ? body.detail : `Agent request failed (${res.status}).`);
+  }
 
   // If streaming, consume the SSE response so the agent runs
   const contentType = res.headers.get('content-type') || '';
@@ -889,7 +897,9 @@ export async function sendAgentMessage(
           }
         }
       }
-    } catch { /* stream ended */ }
+    } finally {
+      reader.releaseLock();
+    }
 
     callbacks?.onDone?.(fullContent, lastUsage, lastTelemetry);
 
@@ -1099,6 +1109,14 @@ export interface MemorySearchResult {
   metadata: Record<string, unknown>;
 }
 
+export interface MemoryItem {
+  id: string;
+  content: string;
+  source: string;
+  metadata: Record<string, unknown>;
+  created_at: number;
+}
+
 export interface MemoryStats {
   entries: number;
   backend: string;
@@ -1180,6 +1198,40 @@ export async function getMemoryConfig(): Promise<MemoryConfig> {
   const res = await apiFetch(`/v1/memory/config`);
   if (!res.ok) throw new Error('Failed to fetch memory config');
   return res.json();
+}
+
+async function parseMemoryJson(res: Response, fallback: string): Promise<any> {
+  const ctype = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ctype.includes('application/json')) {
+    throw new Error(`${fallback}: server returned non-JSON response (restart OpenJarvis server to load updated API routes).`);
+  }
+  return res.json();
+}
+
+export async function listMemoryItems(
+  limit: number = 200,
+): Promise<{ items: MemoryItem[]; total: number; backend: string }> {
+  const res = await apiFetch(`/v1/memory/items?limit=${encodeURIComponent(String(limit))}`);
+  if (!res.ok) throw new Error(await memoryErrorDetail(res, 'Failed to list saved memories'));
+  return parseMemoryJson(res, 'Failed to list saved memories');
+}
+
+export async function updateMemoryItem(id: string, content: string): Promise<MemoryItem> {
+  const res = await apiFetch(`/v1/memory/items/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) throw new Error(await memoryErrorDetail(res, 'Failed to update memory item'));
+  const data = await parseMemoryJson(res, 'Failed to update memory item');
+  return data.item;
+}
+
+export async function deleteMemoryItem(id: string): Promise<void> {
+  const res = await apiFetch(`/v1/memory/items/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await memoryErrorDetail(res, 'Failed to delete memory item'));
 }
 
 // ---------------------------------------------------------------------------
@@ -1264,3 +1316,156 @@ export async function setInferenceSource(
 export const stageInferenceSource = (
   src: InferenceSource & { apiKey?: string },
 ): Promise<void> => setInferenceSource(src, { pending: true });
+
+// ---------------------------------------------------------------------------
+// Personal tasks, reminders & scheduled briefings
+// ---------------------------------------------------------------------------
+
+export interface PersonalTask {
+  id: string;
+  title: string;
+  notes: string;
+  due_at: string | null;
+  remind_at: string | null;
+  remind_daily_at?: string | null;
+  due_at_ist: string;
+  remind_at_ist: string;
+  reminded_at: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PersonalNotification {
+  id: string;
+  kind: 'reminder' | 'briefing' | string;
+  title: string;
+  body: string;
+  speak_text: string;
+  task_id: string | null;
+  channels: Record<string, unknown>;
+  created_at: string;
+  created_at_ist: string;
+  acknowledged: boolean;
+}
+
+export interface PersonalChannelsStatus {
+  in_app: { enabled: boolean; transport: string };
+  voice: { enabled: boolean; backend: string; speed: number };
+  windows_toast: { enabled: boolean; transport: string };
+  email: { enabled: boolean; recipient_mode: string; source: string | null };
+}
+
+export async function fetchPersonalTasks(includeDeleted = false): Promise<{
+  tasks: PersonalTask[];
+  deleted_tasks?: PersonalTask[];
+  count: number;
+  next_briefing_ist: string;
+  channels: PersonalChannelsStatus;
+}> {
+  const qs = includeDeleted ? '?include_deleted=true' : '';
+  const res = await apiFetch(`/v1/tasks${qs}`);
+  if (!res.ok) throw new Error(`Failed to fetch tasks: ${res.status}`);
+  return res.json();
+}
+
+export async function createPersonalTask(input: {
+  title: string;
+  remind_at?: string;
+  remind_daily_at?: string;
+  due_at?: string;
+  notes?: string;
+}): Promise<PersonalTask> {
+  const res = await apiFetch('/v1/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `Failed to save task: ${res.status}`);
+  }
+  const data = await res.json();
+  return data.task;
+}
+
+export interface PersonalPreferences {
+  idle_check_ins?: boolean;
+  voice_id?: string;
+  tone?: 'brief' | 'conversational' | 'formal';
+  first_priority?: 'email' | 'calendar' | 'tasks';
+  quiet_start?: string;
+  quiet_end?: string;
+}
+
+export async function claimIdleCheckIn(): Promise<{ text: string; voice_id: string } | null> {
+  const response = await apiFetch('/v1/tasks/voice/check-in', { method: 'POST' });
+  if (!response.ok) return null;
+  return (await response.json()).prompt ?? null;
+}
+
+export async function personalPreferences(prefs?: PersonalPreferences): Promise<PersonalPreferences> {
+  const response = await apiFetch('/v1/tasks/preferences', prefs === undefined ? undefined : {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(prefs),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || 'Could not load personalization preferences.');
+  }
+  return response.json();
+}
+
+interface PersonalPlayback {
+  token: string;
+  voice_id?: string;
+  items: { key: string; text: string }[];
+}
+
+export async function claimPersonalSpeech(id: string, manual = false): Promise<PersonalPlayback | null> {
+  const suffix = manual ? '?manual=true' : '';
+  const response = await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(id)}/voice${suffix}`, { method: 'POST' });
+  if (!response.ok) throw new Error('Could not prepare notification speech.');
+  return (await response.json()).playback;
+}
+
+export async function reportPersonalSpeech(token: string, key?: string): Promise<void> {
+  const response = await apiFetch('/v1/tasks/voice/progress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, key }),
+  });
+  if (!response.ok) throw new Error('Could not record notification playback.');
+}
+
+export async function completePersonalTask(taskId: string): Promise<void> {
+  const res = await apiFetch(`/v1/tasks/${encodeURIComponent(taskId)}/complete`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Failed to complete task: ${res.status}`);
+}
+
+export async function requestPermanentDeleteTask(taskId: string): Promise<{ approval_id: string }> {
+  const res = await apiFetch(`/v1/tasks/${encodeURIComponent(taskId)}/permanent-request`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`Failed to request permanent deletion: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchPersonalNotifications(limit = 15): Promise<{
+  notifications: PersonalNotification[];
+  next_briefing_ist: string;
+  channels: PersonalChannelsStatus;
+}> {
+  const res = await apiFetch(`/v1/tasks/notifications?limit=${limit}`);
+  if (!res.ok) throw new Error(`Failed to fetch notifications: ${res.status}`);
+  return res.json();
+}
+
+export async function acknowledgePersonalNotification(notifId: string): Promise<void> {
+  await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(notifId)}/ack`, {
+    method: 'POST',
+  });
+}

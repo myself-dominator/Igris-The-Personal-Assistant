@@ -61,4 +61,15 @@ describe('setModels', () => {
 
     expect(useAppStore.getState().selectedModel).toBe('qwen3.5:4b');
   });
+
+  it('migrates legacy qwen3.5:4b-q4_K_M and qwen3.5:9b settings defaultModel to qwen3.5:4b', async () => {
+    localStorage.setItem(
+      'openjarvis-settings',
+      JSON.stringify({ defaultModel: 'qwen3.5:9b' }),
+    );
+    const { useAppStore } = await import('./store');
+    expect(useAppStore.getState().settings.defaultModel).toBe('qwen3.5:4b');
+    useAppStore.getState().setModels([model('qwen3.5:4b')]);
+    expect(useAppStore.getState().selectedModel).toBe('qwen3.5:4b');
+  });
 });

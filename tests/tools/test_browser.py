@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from threading import get_ident
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -1049,6 +1050,31 @@ class TestBrowserExtractTool:
 
 
 class TestBrowserSession:
+    def test_visible_run_keeps_actions_and_previews_on_one_browser_thread(self):
+        from openjarvis.tools.browser import BrowserRun, BrowserTypeTool
+
+        frame_threads = []
+        pages = []
+        run = BrowserRun(lambda action, _: frame_threads.append((action, get_ident())))
+        other_run = BrowserRun(lambda *_: None)
+        run._session._page = _make_mock_page()
+        other_run._session._page = _make_mock_page()
+        run._session._page.fill.side_effect = lambda *_: pages.append(get_ident())
+        try:
+            tool = run.wrap(BrowserTypeTool())
+            assert tool.execute(selector="#search", text="first").success
+            assert tool.execute(selector="#search", text="second").success
+            assert other_run.wrap(BrowserTypeTool()).execute(
+                selector="#search", text="other"
+            ).success
+            assert pages[0] == pages[1] != get_ident()
+            assert frame_threads == [("browser_type", thread) for thread in pages]
+            assert run._session._page.fill.call_count == 2
+            assert other_run._session._page.fill.call_count == 1
+        finally:
+            run.close()
+            other_run.close()
+
     def test_session_close_resets_state(self):
         from openjarvis.tools.browser import _BrowserSession
 

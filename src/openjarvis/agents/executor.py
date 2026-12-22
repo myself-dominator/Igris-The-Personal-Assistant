@@ -121,11 +121,13 @@ class AgentExecutor:
         event_bus: EventBus,
         system: Any = None,
         trace_store: Any = None,
+        confirm_callback: Any = None,
     ) -> None:
         self._system = system
         self._manager = manager
         self._bus = event_bus
         self._trace_store = trace_store
+        self._confirm_callback = confirm_callback
         self._toolkit_local = threading.local()
 
     def set_system(self, system: Any) -> None:
@@ -468,6 +470,7 @@ class AgentExecutor:
             mcp_clients=mcp_clients,
             knowledge_db_path=getattr(self._system, "knowledge_db_path", None),
             app_config=getattr(self._system, "config", None),
+            event_bus=self._bus,
         )
         self._toolkit_local.current = resolved_toolkit
         tool_instances = resolved_toolkit.instances
@@ -521,6 +524,8 @@ class AgentExecutor:
             if rate_limiter is not None:
                 agent_kwargs["rate_limiter"] = rate_limiter
         agent_kwargs["agent_id"] = agent["id"]
+        if config.get("browser_preview") is True:
+            agent_kwargs["parallel_tools"] = False
         # Propagate confirmation policy from the AgentExecutor down to the
         # agent's own ToolExecutor. Set by CLI paths like `jarvis agents ask`
         # so non-interactive runs can auto-approve tool execution.

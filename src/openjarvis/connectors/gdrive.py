@@ -32,6 +32,12 @@ from openjarvis.tools._stubs import ToolSpec
 
 _GDRIVE_API_BASE = "https://www.googleapis.com/drive/v3"
 _GDRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+_FOLDER_MIME = "application/vnd.google-apps.folder"
+
+
+def _query_literal(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
 _DEFAULT_CREDENTIALS_PATH = str(DEFAULT_CONFIG_DIR / "connectors" / "gdrive.json")
 
 # Map from Google Workspace MIME types to export MIME types
@@ -50,6 +56,7 @@ def _gdrive_api_list_files(
     token: str,
     *,
     page_token: Optional[str] = None,
+    query: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Call the Drive ``files.list`` endpoint.
 
@@ -74,6 +81,9 @@ def _gdrive_api_list_files(
     }
     if page_token:
         params["pageToken"] = page_token
+    if query:
+        params["q"] = query
+        params["fields"] = "nextPageToken,incompleteSearch,files(id,name,mimeType)"
 
     resp = httpx.get(
         f"{_GDRIVE_API_BASE}/files",
@@ -159,6 +169,62 @@ class GDriveConnector(BaseConnector):
     def disconnect(self) -> None:
         """Delete the stored credentials file."""
         delete_tokens(self._credentials_path)
+
+    def list_folder_tree(self, folder_path: str, depth: int) -> dict[str, Any]:
+        """Resolve a path under My Drive and list each folder by its parent ID."""
+        complete = True
+
+        def children(folder_id: str, folder_name: Optional[str] = None):
+            nonlocal complete
+            query = f"{_query_literal(folder_id)} in parents and trashed = false"
+            if folder_name is not None:
+                query += f" and mimeType = '{_FOLDER_MIME}' and name = {_query_literal(folder_name)}"
+            page_token = None
+            seen_ids: set[str] = set()
+            while True:
+                page = call_with_refresh(
+                    _gdrive_api_list_files, self._credentials_path,
+                    page_token=page_token, query=query,
+                )
+                if page.get("incompleteSearch"):
+                    complete = False
+                for item in page.get("files", []):
+                    if item["id"] not in seen_ids:
+                        seen_ids.add(item["id"])
+                        yield item
+                page_token = page.get("nextPageToken")
+                if not page_token:
+                    break
+
+        parent_id = "root"
+        display_path = "My Drive"
+        for segment in filter(None, folder_path.strip("/").split("/")):
+            matches = list(children(parent_id, segment))
+            if not complete:
+                raise ValueError(f"Drive could not fully resolve the path under {display_path}.")
+            if len(matches) != 1:
+                detail = "Multiple folders named" if matches else "No folder named"
+                raise ValueError(f"{detail} {segment!r} under {display_path}.")
+            parent_id = matches[0]["id"]
+            display_path += f"/{matches[0]['name']}"
+
+        tree = []
+        pending = [(parent_id, display_path, depth)]
+        while pending and len(tree) < 100:
+            folder_id, path, remaining = pending.pop()
+            entries = sorted(children(folder_id), key=lambda item: (
+                item["mimeType"] != _FOLDER_MIME, item["name"].casefold(), item["id"],
+            ))
+            tree.append({"path": path, "entries": [
+                {"name": item["name"], "folder": item["mimeType"] == _FOLDER_MIME}
+                for item in entries
+            ]})
+            if remaining > 1:
+                pending.extend(
+                    (item["id"], f"{path}/{item['name']}", remaining - 1)
+                    for item in reversed(entries) if item["mimeType"] == _FOLDER_MIME
+                )
+        return {"folders": tree, "complete": complete and not pending}
 
     def auth_url(self) -> str:
         """Return a Google OAuth consent URL requesting ``drive.readonly`` scope."""

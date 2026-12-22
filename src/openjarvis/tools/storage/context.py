@@ -198,9 +198,16 @@ def inject_context(
         selected_facts.append(fact)
         total_tokens += tokens
 
-    # Fill the remaining context budget with retrieved documents.
+    # Fill the remaining context budget with retrieved documents, skipping
+    # facts already included above when synced under ``memory:facts``.
+    selected_fact_texts = {f.text.strip().lower() for f in selected_facts}
     truncated: List[RetrievalResult] = []
     for r in results:
+        if (
+            getattr(r, "source", "") == "memory:facts"
+            and r.content.strip().lower() in selected_fact_texts
+        ):
+            continue
         tokens = _count_tokens(r.content)
         if total_tokens + tokens > cfg.max_context_tokens:
             # A large top result should not disappear solely because facts

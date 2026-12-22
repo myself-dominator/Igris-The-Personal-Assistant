@@ -68,6 +68,7 @@ export interface TimeRange {
 
 export interface ResearchSource {
   ref: number;
+  source?: string;
   title?: string;
   sender?: string;
   date?: string;
@@ -124,6 +125,7 @@ export interface ChatMessage {
   researchTraces?: ResearchSearchTrace[];
   researchSources?: ResearchSource[];
   isResearch?: boolean;
+  speakReply?: boolean;
   usage?: TokenUsage;
   telemetry?: MessageTelemetry;
   audio?: { url: string };

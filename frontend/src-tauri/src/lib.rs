@@ -2089,7 +2089,10 @@ async fn transcribe_audio(
     api_key: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let url = format!("{}/v1/speech/transcribe", api_url);
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("Could not create speech client: {}", e))?;
 
     let part = reqwest::multipart::Part::bytes(audio_data)
         .file_name(filename)

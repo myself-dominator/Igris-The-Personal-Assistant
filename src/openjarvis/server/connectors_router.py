@@ -429,12 +429,23 @@ def create_connectors_router():
     # Endpoints
     # ------------------------------------------------------------------
 
+    _HIDDEN_CONNECTORS = frozenset({
+        "apple_calendar",
+        "apple_contacts",
+        "apple_health",
+        "apple_music",
+        "apple_notes",
+        "imessage",
+    })
+
     @router.get("")
     async def list_connectors():
         """List all registered connectors with their connection status."""
         _ensure_connectors_registered()
         results = []
         for key in sorted(ConnectorRegistry.keys()):
+            if key in _HIDDEN_CONNECTORS:
+                continue
             try:
                 instance = _get_or_create(key)
                 results.append(_connector_summary(key, instance))
@@ -448,6 +459,23 @@ def create_connectors_router():
                     }
                 )
         return {"connectors": results}
+
+    @router.get("/gdrive/folders/tree")
+    def drive_folder_tree(path: str = "", depth: int = 1):
+        import httpx
+
+        _ensure_connectors_registered()
+        instance = _get_or_create("gdrive")
+        if not instance.is_connected():
+            raise HTTPException(status_code=409, detail="Connect Google Drive first.")
+        if not 1 <= depth <= 3 or len(path) > 1024:
+            raise HTTPException(status_code=400, detail="Use depth 1 to 3 and a path under My Drive.")
+        try:
+            return instance.list_folder_tree(path, depth)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail="Google Drive could not return the folder listing.") from exc
 
     @router.get("/{connector_id}")
     async def connector_detail(connector_id: str):

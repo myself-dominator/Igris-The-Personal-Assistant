@@ -270,6 +270,8 @@ class NIMEngine(InferenceEngine):
             raise
 
     def list_models(self) -> List[str]:
+        if self.is_cloud and not self._api_key:
+            return []
         try:
             resp = self._client.get(
                 f"{self._api_prefix}/models",

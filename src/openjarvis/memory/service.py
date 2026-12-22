@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Sequence
 
 from openjarvis.core.events import Event, EventBus, EventType
 from openjarvis.memory.extractor import FactExtractor
@@ -37,6 +37,7 @@ _BLOCKING_THREAT_LEVELS = frozenset({"high", "critical"})
 
 # Sentinel pushed onto the queue to wake the worker for shutdown.
 _STOP = object()
+_FACTS_BACKEND_SOURCE = "memory:facts"
 
 
 class MemoryService:
@@ -48,12 +49,14 @@ class MemoryService:
         extractor: FactExtractor,
         *,
         event_bus: EventBus | None = None,
+        memory_backend: Any = None,
         scanner: Any = None,
         max_queue: int = 256,
     ) -> None:
         self._store = store
         self._extractor = extractor
         self._event_bus = event_bus
+        self._memory_backend = memory_backend
         self._scanner = scanner
         self._subscribed = False
         self._queue: "queue.Queue[Any]" = queue.Queue(maxsize=max(1, max_queue))
@@ -68,6 +71,10 @@ class MemoryService:
             return
         self._running.set()
         self._subscribe_events()
+        # Keep the retrieval memory backend synced with previously persisted
+        # recallable facts when replace_source is supported.
+        if callable(getattr(self._memory_backend, "replace_source", None)):
+            self._sync_backend()
         self._thread = threading.Thread(
             target=self._loop,
             name="memory-service",
@@ -241,14 +248,72 @@ class MemoryService:
             )
         if stored:
             logger.debug("Memory service stored %d new fact(s)", stored)
+        if clean and stored:
+            self._sync_backend(clean)
+
+    def _sync_backend(self, new_facts: Sequence[str] = ()) -> None:
+        """Mirror clean recallable facts into the configured MemoryBackend."""
+        if self._memory_backend is None:
+            return
+        try:
+            replace_source = getattr(self._memory_backend, "replace_source", None)
+            if callable(replace_source):
+                recallable = [
+                    (
+                        fact.text,
+                        {
+                            "source": fact.source or "auto",
+                            "trust": fact.trust or TRUST_AUTO,
+                            "created_at": fact.created_at,
+                        },
+                    )
+                    for fact in self._store.list()
+                    if getattr(fact, "trusted_for_recall", True)
+                ]
+                replace_source(_FACTS_BACKEND_SOURCE, recallable)
+                return
+
+            store_fn = getattr(self._memory_backend, "store", None)
+            if callable(store_fn):
+                for fact in new_facts:
+                    store_fn(
+                        fact,
+                        source=_FACTS_BACKEND_SOURCE,
+                        metadata={"source": "auto", "trust": TRUST_AUTO},
+                    )
+        except Exception:  # noqa: BLE001 — backend sync is best-effort
+            logger.debug("Memory backend sync failed", exc_info=True)
 
     # -- store passthroughs -------------------------------------------------
 
     def list_facts(self) -> List[Fact]:
         return self._store.list()
 
+    def remove_fact(self, text: str) -> bool:
+        """Remove a fact by text from both the fact store and synced backend."""
+        remover = getattr(self._store, "remove", None)
+        if not callable(remover):
+            return False
+        removed = bool(remover(text))
+        if removed and callable(getattr(self._memory_backend, "replace_source", None)):
+            self._sync_backend()
+        return removed
+
+    def update_fact(self, old_text: str, new_text: str) -> bool:
+        """Update a fact in the store and re-sync the backend."""
+        updater = getattr(self._store, "update", None)
+        if not callable(updater):
+            return False
+        updated = bool(updater(old_text, new_text))
+        if updated and callable(getattr(self._memory_backend, "replace_source", None)):
+            self._sync_backend()
+        return updated
+
     def clear_facts(self) -> int:
-        return self._store.clear()
+        cleared = self._store.clear()
+        if callable(getattr(self._memory_backend, "replace_source", None)):
+            self._sync_backend()
+        return cleared
 
     def fact_count(self) -> int:
         return self._store.count()
@@ -260,6 +325,7 @@ def build_memory_service(
     default_model: str = "",
     *,
     event_bus: EventBus | None = None,
+    memory_backend: Any = None,
 ) -> Optional[MemoryService]:
     """Build a :class:`MemoryService` from config, or ``None`` if disabled.
 
@@ -290,7 +356,11 @@ def build_memory_service(
     )
     extractor = FactExtractor(engine, model)
     return MemoryService(
-        store, extractor, event_bus=event_bus, scanner=_build_scanner()
+        store,
+        extractor,
+        event_bus=event_bus,
+        memory_backend=memory_backend,
+        scanner=_build_scanner(),
     )
 
 

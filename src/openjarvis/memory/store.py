@@ -209,6 +209,14 @@ class FactStore(ABC):
     def clear(self) -> int:
         """Remove all stored facts, returning the number removed."""
 
+    def remove(self, text: str) -> bool:
+        """Remove any fact matching *text*. Override in persistent stores."""
+        return False
+
+    def update(self, old_text: str, new_text: str) -> bool:
+        """Replace a fact matching *old_text* with *new_text*."""
+        return False
+
     @abstractmethod
     def count(self) -> int:
         """Return the number of stored facts."""
@@ -390,6 +398,43 @@ class LocalFactStore(FactStore):
                 except OSError:
                     self._flush()
         return removed
+
+    def remove(self, text: str) -> bool:
+        """Remove any fact matching *text* (case-insensitive) and flush."""
+        needle = (text or "").strip().lower()
+        if not needle:
+            return False
+        with self._lock, _cross_process_lock(self._lock_path()):
+            self._sync_from_disk_locked()
+            remaining = [f for f in self._facts if f.text.strip().lower() != needle]
+            if len(remaining) == len(self._facts):
+                return False
+            self._facts = remaining
+            self._flush()
+            return True
+
+    def update(self, old_text: str, new_text: str) -> bool:
+        """Replace a fact matching *old_text* with *new_text* (promoting trust)."""
+        old_key = (old_text or "").strip().lower()
+        clean_new = (new_text or "").strip()
+        if not old_key or not clean_new:
+            return False
+        with self._lock, _cross_process_lock(self._lock_path()):
+            self._sync_from_disk_locked()
+            idx = next(
+                (i for i, f in enumerate(self._facts) if f.text.strip().lower() == old_key),
+                None,
+            )
+            if idx is None:
+                return False
+            self._facts[idx] = Fact(
+                text=clean_new,
+                source=self._facts[idx].source or "manual",
+                created_at=time.time(),
+                trust=TRUST_TRUSTED,
+            )
+            self._flush()
+            return True
 
     def count(self) -> int:
         with self._lock:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import threading
 from inspect import signature
 from typing import List, Optional
 
@@ -42,6 +43,7 @@ class FasterWhisperBackend(SpeechBackend):
         self._compute_type = compute_type
         self._model: Optional[WhisperModel] = None
         self._last_error: Optional[str] = None
+        self._inference_lock = threading.Lock()
 
     def _resolve_compute_type(self) -> str:
         """Pick a CTranslate2 compute type supported by the configured device."""
@@ -97,6 +99,29 @@ class FasterWhisperBackend(SpeechBackend):
         self._last_error = None
         return self._model
 
+    def _transcribe_file(self, path: str, language: Optional[str], hotwords: Optional[str]):
+        with self._inference_lock:
+            for attempt in range(2):
+                try:
+                    model = self._ensure_model()
+                    kwargs = {"language": language} if language else {}
+                    parameters = signature(model.transcribe).parameters
+                    if "vad_filter" in parameters:
+                        kwargs["vad_filter"] = True
+                    # A vocabulary hint without VAD can make Whisper hear a word in noise.
+                    if hotwords and "hotwords" in parameters and "vad_filter" in parameters:
+                        kwargs["hotwords"] = hotwords
+                    segments, info = model.transcribe(path, **kwargs)
+                    return list(segments), info
+                except (RuntimeError, OSError) as exc:
+                    message = str(exc).casefold()
+                    if attempt or self._device == "cpu" or not any(
+                        marker in message for marker in ("cublas", "cudnn", "cuda driver", "cuda failed")
+                    ):
+                        raise
+                    logger.warning("Faster-Whisper accelerator unavailable. Retrying with local CPU inference.")
+                    self._device, self._compute_type, self._model = "cpu", "int8", None
+
     def transcribe(
         self,
         audio: bytes,
@@ -107,8 +132,6 @@ class FasterWhisperBackend(SpeechBackend):
     ) -> TranscriptionResult:
         """Transcribe audio bytes using Faster-Whisper."""
         try:
-            model = self._ensure_model()
-
             # Write audio to a temp file (faster-whisper needs a file path).
             # delete=False + manual unlink: on Windows an open
             # NamedTemporaryFile holds an exclusive handle, so PyAV's reopen
@@ -119,20 +142,7 @@ class FasterWhisperBackend(SpeechBackend):
                 with tmp:
                     tmp.write(audio)
 
-                kwargs: dict = {}
-                if language:
-                    kwargs["language"] = language
-                # Older supported Faster-Whisper releases lack this keyword.
-                if hotwords and "hotwords" in signature(model.transcribe).parameters:
-                    # A vocabulary hint fixes names Whisper otherwise
-                    # mishears ("Jarvis" -> "Charis", "Service"). On its own
-                    # it can make the model "hear" the hinted word in noise,
-                    # so it always comes with the VAD filter (#1301).
-                    kwargs["hotwords"] = hotwords
-                    kwargs["vad_filter"] = True
-
-                segments_iter, info = model.transcribe(tmp.name, **kwargs)
-                segments_list = list(segments_iter)
+                segments_list, info = self._transcribe_file(tmp.name, language, hotwords)
             finally:
                 try:
                     os.unlink(tmp.name)
@@ -170,7 +180,8 @@ class FasterWhisperBackend(SpeechBackend):
     def health(self) -> bool:
         """Check if model is loaded or loadable."""
         try:
-            self._ensure_model()
+            with self._inference_lock:
+                self._ensure_model()
             return True
         except Exception as exc:
             self._last_error = str(exc)
