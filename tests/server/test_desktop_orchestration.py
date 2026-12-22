@@ -254,7 +254,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                 {
                     "tool": "file_write",
                     "success": True,
-                    "result": "Successfully wrote to C:\\Users\\example\\Desktop\\igris_notes.txt",
+                    "result": "Successfully wrote to C:\\Users\\yashv\\Desktop\\igris_notes.txt",
                 },
                 {
                     "tool": "windows_desktop",

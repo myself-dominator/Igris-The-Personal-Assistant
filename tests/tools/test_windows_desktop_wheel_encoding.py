@@ -17,3 +17,4 @@ class TestWindowsWheelEncoding(unittest.TestCase):
             with self.subTest(delta=delta):
                 result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", f"$delta = {delta}; {expression}"], capture_output=True, text=True, check=True)
                 self.assertEqual(int(result.stdout.strip()), expected)
+                

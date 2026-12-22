@@ -10,20 +10,20 @@ OpenJarvis runs as a local FastAPI backend paired with a React + Vite frontend (
 
 | Layer | Location | Purpose |
 |---|---|---|
-| FastAPI App & Middleware | [app.py](src/openjarvis/server/app.py), [middleware.py](src/openjarvis/server/middleware.py) | HTTP server startup, CORS, auth, CSP, agent runtime state |
-| Chat & OpenAI-Compat Routes | [routes.py](src/openjarvis/server/routes.py) | `/v1/chat/completions`, `/v1/models`, `/v1/tools`, telemetry & memory injection |
-| Managed Agents & SSE Loop | [agent_manager_routes.py](src/openjarvis/server/agent_manager_routes.py) | Streaming tool-call orchestration, desktop & file agents, trace logging |
-| Approval Queue Routes | [approval_routes.py](src/openjarvis/server/approval_routes.py) | `/v1/approvals/pending`, `/approve`, `/deny` |
-| Speech & API Routes | [api_routes.py](src/openjarvis/server/api_routes.py) | `/v1/speech/synthesize`, `/v1/speech/tts/health`, connectors, research |
-| Ollama Engine Adapter | [ollama.py](src/openjarvis/engine/ollama.py) | `/api/chat` client, streaming tool-call parsing, malformed tool arg sanitization |
-| Frontend Web App | [frontend/src](frontend/src) | React UI, task router, queued input, early-start TTS, system panel, approvals |
-| Automation Workbench Sync | [sync_workbench.py](scripts/sync_workbench.py), [workbench_sync.py](src/openjarvis/server/workbench_sync.py) | Exports live state to `C:\Users\yashv\Documents\automation-workbench-feed.js` |
+| FastAPI App & Middleware | [app.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/app.py), [middleware.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/middleware.py) | HTTP server startup, CORS, auth, CSP, agent runtime state |
+| Chat & OpenAI-Compat Routes | [routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/routes.py) | `/v1/chat/completions`, `/v1/models`, `/v1/tools`, telemetry & memory injection |
+| Managed Agents & SSE Loop | [agent_manager_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/agent_manager_routes.py) | Streaming tool-call orchestration, desktop & file agents, trace logging |
+| Approval Queue Routes | [approval_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/approval_routes.py) | `/v1/approvals/pending`, `/approve`, `/deny` |
+| Speech & API Routes | [api_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/api_routes.py) | `/v1/speech/synthesize`, `/v1/speech/tts/health`, connectors, research |
+| Ollama Engine Adapter | [ollama.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/engine/ollama.py) | `/api/chat` client, streaming tool-call parsing, malformed tool arg sanitization |
+| Frontend Web App | [frontend/src](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src) | React UI, task router, queued input, early-start TTS, system panel, approvals |
+| Automation Workbench Sync | [sync_workbench.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/scripts/sync_workbench.py), [workbench_sync.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/workbench_sync.py) | Exports live state to `C:\Users\yashv\Documents\automation-workbench-feed.js` |
 
 ---
 
 ## 2. Backend Configuration & Runtime State (`~/.openjarvis`)
 
-### Main Config (`~/.openjarvis/config.toml` & [config.py](src/openjarvis/core/config.py))
+### Main Config (`~/.openjarvis/config.toml` & [config.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/core/config.py))
 - **`[engine]`**: `default = "ollama"`, `[engine.ollama] host = "http://localhost:11434"`. Supports Ollama (`qwen3.5:4b`, `hermes3:8b`, etc.), vLLM, SGLang, MLX, and cloud providers.
 - **`[intelligence]`**: `default_model = "qwen3.5:4b"`, `temperature = 0.7`, `max_tokens = 1024`.
 - **`[agent]`**: `default_agent = "simple"`, `max_turns = 10`, `context_from_memory = true`.
@@ -33,9 +33,9 @@ OpenJarvis runs as a local FastAPI backend paired with a React + Vite frontend (
 - **`[security]`**: `enabled = true`, `mode = "warn"`, `scan_input = true`, `scan_output = true`, `secret_scanner = true`, `pii_scanner = true`, `enforce_tool_confirmation = true`, `ssrf_protection = true`, `allowed_dirs = []`.
 - **`[speech]`**: STT `faster-whisper` (`base`, `float16`), TTS `kokoro` (`voice_id = "bm_george"`).
 
-### Persistent Databases & Files (`~/.openjarvis/`)
-- `agents.db` — Managed agents, message history, checkpoints, and `agent_learning_log` (`AgentManager` in [manager.py](src/openjarvis/agents/manager.py)).
-- `approvals.db` — Pending/approved/denied command confirmations (`ApprovalStore` in [approval_store.py](src/openjarvis/tools/approval_store.py)).
+### Persistent Databases & Files (`C:\Users\yashv\.openjarvis\`)
+- `agents.db` — Managed agents, message history, checkpoints, and `agent_learning_log` (`AgentManager` in [manager.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/agents/manager.py)).
+- `approvals.db` — Pending/approved/denied command confirmations (`ApprovalStore` in [approval_store.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/approval_store.py)).
 - `memory_facts.jsonl` & `memory.db` — Persistent user facts and memory storage.
 - `knowledge.db` & `sync_state.db` — Hybrid search corpus & synced connector status (`gmail_imap`, `gcalendar`, `gdrive`, `hackernews`).
 - `telemetry.db`, `traces.db`, `audit.db`, `digest.db` — Inference telemetry, agent traces, security/tool execution audit log, and digests.
@@ -51,7 +51,7 @@ OpenJarvis runs as a local FastAPI backend paired with a React + Vite frontend (
 - Follow-up UI work uses the verified window. An unverified action requires a later observation in its own window even if other windows have been checked. Title-only window listings cannot upgrade an unverified app launch. Delete shortcuts and common submit shortcuts in messaging windows use the existing approval queue.
 - In the Codex Windows session, the app catalog returned zero entries and Calculator returned only a launch request. Live ChatGPT cold launch and multi-step desktop execution through the updated running service remain unverified. The project virtual environment could not start from this session.
 
-### Frontend Smart Routing ([chat-actions.ts](frontend/src/lib/chat-actions.ts) & [InputArea.tsx](frontend/src/components/Chat/InputArea.tsx))
+### Frontend Smart Routing ([chat-actions.ts](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/lib/chat-actions.ts) & [InputArea.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/Chat/InputArea.tsx))
 When **Auto Switch** is enabled (and Action Target is set to `Auto`), `planChatTask()` classifies every prompt before dispatch:
 
 | Task Type | Trigger Examples | Routed Target | Model Selection |
@@ -65,54 +65,54 @@ When **Auto Switch** is enabled (and Action Target is set to `Auto`), `planChatT
 Users can also override the target manually with the **Auto / Windows Desktop / Files & Share** selector or toggle **Deep Research**.
 
 ### Execution-First Behavior (No Unsolicited How-To Tutorials)
-- Both Main Chat ([InputArea.tsx](frontend/src/components/Chat/InputArea.tsx)) and managed agents ([agent_manager_routes.py](src/openjarvis/server/agent_manager_routes.py)) instruct the model to **execute tasks directly with tools** and **never** respond with manual step-by-step `"how you can do this yourself"` instructions unless the user explicitly asks `"how to"`.
+- Both Main Chat ([InputArea.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/Chat/InputArea.tsx)) and managed agents ([agent_manager_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/agent_manager_routes.py)) instruct the model to **execute tasks directly with tools** and **never** respond with manual step-by-step `"how you can do this yourself"` instructions unless the user explicitly asks `"how to"`.
 - If a task fails or lacks capability, the agent reports only what was attempted and why it failed.
 
-### Non-Blocking Chat Queue ([store.ts](frontend/src/lib/store.ts) & [InputArea.tsx](frontend/src/components/Chat/InputArea.tsx))
+### Non-Blocking Chat Queue ([store.ts](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/lib/store.ts) & [InputArea.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/Chat/InputArea.tsx))
 - The chat input stays editable while Igris is working (`disabled={modelLoading}` only).
 - Pressing `Enter` or clicking **Send** during an active stream appends a `QueuedChatMessage` to `queuedMessages` and shows a **Queued** banner above the input box with `Edit` and `Remove` buttons (plus `Send` when idle).
 - Once the active reply completes normally (`!wasAborted && !hadStreamError`), `shiftQueuedMessage` pops the next queued message for that conversation and dispatches it automatically. Clicking the red **Stop** button halts the active run without auto-firing queued items.
 
-### Multi-Step, Low-Context & Long-Task Execution ([agent_manager_routes.py](src/openjarvis/server/agent_manager_routes.py))
+### Multi-Step, Low-Context & Long-Task Execution ([agent_manager_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/agent_manager_routes.py))
 - Web chat scopes model history to the latest clear topic change while retaining the visible transcript. A named pivot such as “What about Doomsday?” after Dune starts a new context. It can retain a prior news or release-date intent without retaining the old title. Referential follow-ups such as “What about its cast?” keep the current context, and explicit new subjects cannot inherit an earlier connector lookup through generic follow-up phrases.
 - **Low-context & follow-up isolation:** `_is_desktop_followup()` keeps up to 18-word follow-ups with anaphora/continuation cues (`limit=6`, preserving up to 300 chars of prior context) while keeping standalone app/URL/file requests isolated from stale browser/YouTube runs.
 - **Context budget protection:** Non-desktop agents replay `limit=16` messages with `_replay_history_messages(..., max_tool_result_chars=1200)`, and live tool outputs fed into `messages_for_llm` are capped at `12,000` chars so large directory listings cannot overflow local 4B/8B model contexts.
 - **Task-scoped guardrails & YouTube search routing:** `_build_desktop_guardrail()` loads general multi-step desktop, file, and context-gathering rules and appends YouTube-specific rules only when `_mentions_youtube()` matches. `_youtube_search_url()` converts natural YouTube search+play phrasings (e.g. `"open youtube search for <query> then open/play/should play latest video..."`) directly into a Upload-Date-sorted (`sp=CAI=`) search URL.
-- **Google Calendar routing, control-first clicking & browser tab tracking ([windows_desktop.py](src/openjarvis/tools/windows_desktop.py), [agent_manager_routes.py](src/openjarvis/server/agent_manager_routes.py)):**
+- **Google Calendar routing, control-first clicking & browser tab tracking ([windows_desktop.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/windows_desktop.py), [agent_manager_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/agent_manager_routes.py)):**
   - `click` / `double_click` / `right_click` / `move` resolve `control_id` / `control_name` before `(x, y)` coordinates, strip conflicting `(x, y)` in desktop orchestration when the named control is unambiguous, and use `(x, y)` only for raw coordinate clicks or disambiguating duplicate UIA matches.
   - `open_url` matches Google Calendar `/calendar/u/<n>/` redirects and returns the opened `window` title; `FindWindow` matches updated multi-segment browser subtitles (`Google Calendar - ... - Google Chrome`, `Google Docs`, `Google Sheets`, `Google Drive`, `Gmail`), and desktop receipts refresh `inspected["window"]`.
   - `_calendar_action_url()` / `_extract_calendar_date()` start explicit Google Calendar creation requests directly on `https://calendar.google.com/calendar/r/day/<YYYY>/<M>/<D>` when a date is specified, while `_calendar_save_attempted()` prevents premature completion claims before `Save` is invoked (verified in synthetic `unittest` suites; live browser end-to-end execution after restarting the running service remains pending).
 - **Direct URL short-circuit safety:** `_resolve_direct_open_url()` skips multi-step instructions containing `,`, `;`, `and`, `then`, `after that`, or `> 6` words so complex instructions run inside the full multi-turn loop.
 - **Completion reviews & clean reporting:** Desktop runs enforce `max_turns >= 40`, `max_tokens >= 2048`, and up to 5 completion-review checks. `_desktop_reply()` suppresses transient intermediate failures that later recovered (or were superseded by post-error verification + clean summary) while retaining substantive model summaries, and `_persist_final()` records executed `tool_calls` even if a stream stops early.
-- **Tool history sanitization:** `_coerce_ollama_tool_args()` and `_normalize_ollama_tool_args()` in [ollama.py](src/openjarvis/engine/ollama.py) repair malformed/concatenated historical tool-call JSON before sending to Ollama `/api/chat`.
+- **Tool history sanitization:** `_coerce_ollama_tool_args()` and `_normalize_ollama_tool_args()` in [ollama.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/engine/ollama.py) repair malformed/concatenated historical tool-call JSON before sending to Ollama `/api/chat`.
 
 ---
 
 ## 4. Agents & Tools
 
 ### Built-in & Seeded Agents
-- **Files & Share Agent** ([laptop_files_agent.toml](src/openjarvis/agents/templates/laptop_files_agent.toml)) — Browses folders across the laptop with `file_explore(depth=1)` (never raw `shell_exec` directory dumps), finds files, searches text, reads text/code/PDFs, saves created files in `~/Documents`, enforces command approvals via `AgentExecutor(confirm_callback=...)` ([executor.py](src/openjarvis/agents/executor.py)), and emails/sends files or summaries to anyone.
-- **Windows Operator** ([windows_operator.toml](src/openjarvis/agents/templates/windows_operator.toml)) — Automates signed-in Windows UI (`windows_desktop`), creates/reads/explores files (`file_write` defaulting to `~/Documents`, `file_read`, `file_explore`), searches the web (`web_search`), and proposes terminal commands (`shell_exec`, gated by user approval).
+- **Files & Share Agent** ([laptop_files_agent.toml](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/agents/templates/laptop_files_agent.toml)) — Browses folders across the laptop with `file_explore(depth=1)` (never raw `shell_exec` directory dumps), finds files, searches text, reads text/code/PDFs, saves created files in `~/Documents`, enforces command approvals via `AgentExecutor(confirm_callback=...)` ([executor.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/agents/executor.py)), and emails/sends files or summaries to anyone.
+- **Windows Operator** ([windows_operator.toml](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/agents/templates/windows_operator.toml)) — Automates signed-in Windows UI (`windows_desktop`), creates/reads/explores files (`file_write` defaulting to `~/Documents`, `file_read`, `file_explore`), searches the web (`web_search`), and proposes terminal commands (`shell_exec`, gated by user approval).
 - **My Assistant** (`personal_deep_research`) — Searches personal synced data (`knowledge_search`, `knowledge_sql`, `scan_chunks`).
-- **Browser Operator**, **Inbox Triager**, **Code Reviewer**, **Research Monitor** — Built-in agent templates in [src/openjarvis/agents/templates](src/openjarvis/agents/templates).
+- **Browser Operator**, **Inbox Triager**, **Code Reviewer**, **Research Monitor** — Built-in agent templates in [src/openjarvis/agents/templates](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/agents/templates).
 
 ### Key Tools (`src/openjarvis/tools/`)
 | Tool | ID | Capabilities |
 |---|---|---|
-| Laptop Explorer | `file_explore` ([file_explore.py](src/openjarvis/tools/file_explore.py)) | `locations`, `list` (accurate `depth=1..3` without overflow, `[DIR]` first, `folders`/`files` totals, auto-inferred `action`), `find`, `search_content`, `read` (text/PDF), `info`; blocks sensitive files |
-| File Read / Write | `file_read`, `file_write` ([file_read.py](src/openjarvis/tools/file_read.py), [file_write.py](src/openjarvis/tools/file_write.py)) | Reads/writes text files; managed agents default bare filenames into `~/Documents` |
-| Send Message / Email | `send_message` ([send_message_tool.py](src/openjarvis/tools/send_message_tool.py)) | `status`, `send` via configured Gmail (`gmail_imap.json` / SMTP) or active channels, with file attachments up to 20 MB |
-| Windows Desktop UI | `windows_desktop` ([windows_desktop.py](src/openjarvis/tools/windows_desktop.py)) | `list_windows` (includes `Taskbar`), `inspect` (DPI-aware `(x, y)` center coords, `query` search filter, `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`/`Value`/`Text` patterns, unique-only IDs), `screenshot` (live screen capture + Set-of-Marks boxes + grid sent to local VLM `qwen3.5:4b` to visually identify buttons & coordinates), `open_app` (Windows lookup first, known website fallback after no match, optional `file`), `open_url` (`--new-window` isolation when `OpenJarvis` is in Chrome/Edge), `focus_window`, `invoke`, `click`, `double_click`, `right_click`, `move`, `scroll` (by exact/partial `control_name`, `control_id`, or physical `(x, y)` coords), `set_value`, `send_keys`; blocks self-targeting `OpenJarvis` tabs and tolerates badge prefixes / duplicate window titles |
-| Web & Live News Search | `web_search` ([web_search.py](src/openjarvis/tools/web_search.py)) | Unrestricted real-time web/news lookup: Google News RSS + DuckDuckGo News for live headlines; You.com/Tavily/Serply/Firecrawl/DDGS for web queries |
-| Shell Command Exec | `shell_exec` ([shell_exec.py](src/openjarvis/tools/shell_exec.py)) | Runs shell commands **only after explicit user approval** (`requires_confirmation = True`) |
+| Laptop Explorer | `file_explore` ([file_explore.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/file_explore.py)) | `locations`, `list` (accurate `depth=1..3` without overflow, `[DIR]` first, `folders`/`files` totals, auto-inferred `action`), `find`, `search_content`, `read` (text/PDF), `info`; blocks sensitive files |
+| File Read / Write | `file_read`, `file_write` ([file_read.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/file_read.py), [file_write.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/file_write.py)) | Reads/writes text files; managed agents default bare filenames into `~/Documents` |
+| Send Message / Email | `send_message` ([send_message_tool.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/send_message_tool.py)) | `status`, `send` via configured Gmail (`gmail_imap.json` / SMTP) or active channels, with file attachments up to 20 MB |
+| Windows Desktop UI | `windows_desktop` ([windows_desktop.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/windows_desktop.py)) | `list_windows` (includes `Taskbar`), `inspect` (DPI-aware `(x, y)` center coords, `query` search filter, `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`/`Value`/`Text` patterns, unique-only IDs), `screenshot` (live screen capture + Set-of-Marks boxes + grid sent to local VLM `qwen3.5:4b` to visually identify buttons & coordinates), `open_app` (Windows lookup first, known website fallback after no match, optional `file`), `open_url` (`--new-window` isolation when `OpenJarvis` is in Chrome/Edge), `focus_window`, `invoke`, `click`, `double_click`, `right_click`, `move`, `scroll` (by exact/partial `control_name`, `control_id`, or physical `(x, y)` coords), `set_value`, `send_keys`; blocks self-targeting `OpenJarvis` tabs and tolerates badge prefixes / duplicate window titles |
+| Web & Live News Search | `web_search` ([web_search.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/web_search.py)) | Unrestricted real-time web/news lookup: Google News RSS + DuckDuckGo News for live headlines; You.com/Tavily/Serply/Firecrawl/DDGS for web queries |
+| Shell Command Exec | `shell_exec` ([shell_exec.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/shell_exec.py)) | Runs shell commands **only after explicit user approval** (`requires_confirmation = True`) |
 
 ---
 
 ## 5. Security & Command Approval Flow
 
-1. **Always ask before executing commands:** Any tool with `requires_confirmation = True` (including `shell_exec`) triggers `_await_tool_approval()` across both SSE streaming runs and `AgentExecutor` immediate ticks (`approvals.db` uses `busy_timeout=15000`, `WAL` check, and lock-retry handling in [approval_store.py](src/openjarvis/tools/approval_store.py)).
+1. **Always ask before executing commands:** Any tool with `requires_confirmation = True` (including `shell_exec`) triggers `_await_tool_approval()` across both SSE streaming runs and `AgentExecutor` immediate ticks (`approvals.db` uses `busy_timeout=15000`, `WAL` check, and lock-retry handling in [approval_store.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/approval_store.py)).
 2. The request writes a `HIGH`-tier `PendingAction` into `~/.openjarvis/approvals.db` and waits for user action.
-3. [ApprovalBell.tsx](frontend/src/components/ApprovalBell.tsx) polls every **1.5 seconds** while an agent is streaming and auto-opens the approval popover with **Approve** / **Deny** controls.
+3. [ApprovalBell.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/ApprovalBell.tsx) polls every **1.5 seconds** while an agent is streaming and auto-opens the approval popover with **Approve** / **Deny** controls.
 4. Clicking **Approve** authorizes that single execution; clicking **Deny**, closing the stream, or timing out cancels without running the command.
 5. **Sensitive File Protection:** `is_sensitive_file()` blocks `.env`, private keys (`.pem`, `.key`), and credential files from `file_explore`, `file_read`, `file_write`, and `send_message` attachments.
 
@@ -130,13 +130,13 @@ Users can also override the target manually with the **Auto / Windows Desktop / 
 - The chat composer includes a **Start voice command** button alongside microphone dictation. If the browser level meter misses a quiet utterance, Igris attempts local transcription and puts the result in the composer for review instead of silently discarding it or auto-running uncertain speech. Faster-Whisper filters silence, and the browser upload uses the recorder's actual container extension.
 - Transcription has a 25-second server deadline and a 30-second client deadline. **Cancel transcription** or Esc returns the composer to idle and discards a cancelled result. Health checks run off the API event loop. The API reports busy until a timed-out native Whisper worker finishes, which avoids piling up requests behind it.
 
-- **Early Voice Start ([tts.ts](frontend/src/lib/tts.ts) & [ChatArea.tsx](frontend/src/components/Chat/ChatArea.tsx)):**
+- **Early Voice Start ([tts.ts](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/lib/tts.ts) & [ChatArea.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/Chat/ChatArea.tsx)):**
   - TTS health is checked whenever voice output or autoplay is active. This resolves the backend but does not guarantee that the first synthesis is already warm.
   - `takeSpeechChunk()` uses sentence and clause boundaries, with a short opening phrase around 48 characters. Long complete replies also split before synthesis. Later chunks cap long runs around 120 characters, with an earlier 64-character fallback during streaming. Speech runs at `1.35x`. Text renders as it arrives, independently of audio.
   - Upcoming audio is prefetched during playback and when advancing to a pending chunk. Stop cancels queued audio. Resume restarts the interrupted audio chunk, which may be a phrase within a sentence.
   - When `tts.available === true`, chunks enqueue synchronously without extra async health-probe latency. Pressing `Esc` interrupts voice cleanly.
-- **System Panel ([SystemPanel.tsx](frontend/src/components/Chat/SystemPanel.tsx)):** Displays Session Uptime, persisted Total Tokens Used, live running agents (click-to-preview), persisted Device metrics (`GPU Temp`, `Power`, `Energy`), and the analog clock across restarts (`telemetry.db` backing `/v1/telemetry/stats`, `/v1/telemetry/energy`, and `/v1/savings` without resetting to 0 on server restart).
-- **Saved Memories ([SettingsPage.tsx](frontend/src/pages/SettingsPage.tsx)):** Lets you view, edit, and delete stored user facts in `memory_facts.jsonl`.
+- **System Panel ([SystemPanel.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/Chat/SystemPanel.tsx)):** Displays Session Uptime, persisted Total Tokens Used, live running agents (click-to-preview), persisted Device metrics (`GPU Temp`, `Power`, `Energy`), and the analog clock across restarts (`telemetry.db` backing `/v1/telemetry/stats`, `/v1/telemetry/energy`, and `/v1/savings` without resetting to 0 on server restart).
+- **Saved Memories ([SettingsPage.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/pages/SettingsPage.tsx)):** Lets you view, edit, and delete stored user facts in `memory_facts.jsonl`.
 
 ---
 
@@ -185,15 +185,15 @@ Repository-level `AGENTS.md` requires updates to this guide whenever project beh
 
 ### Task storage and scheduled delivery
 
-- **Chat-Independent Tasks & Reminders ([store.py](src/openjarvis/tasks/store.py), [task_manage.py](src/openjarvis/tools/task_manage.py)):**
+- **Chat-Independent Tasks & Reminders ([store.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tasks/store.py), [task_manage.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/task_manage.py)):**
   - Saved in `~/.openjarvis/tasks.db` (`personal_tasks` & `task_notifications`) independently of frontend chat history (`localStorage`).
-  - Registered `task_manage` in [tools/\_\_init\_\_.py](src/openjarvis/tools/__init__.py) and `_DEFAULT_TOOLS` in [serve.py](src/openjarvis/cli/serve.py), with task/reminder prompts routed directly to Main Chat in [chat-actions.ts](frontend/src/lib/chat-actions.ts).
-  - Completing or deleting a task marks it deleted (`status = 'deleted'`, `deleted_at` set) with no recovery back to active, leaving only remaining pending tasks in active lists and briefings. Rows are never auto-purged; permanently deleting a record requires its own per-task `TIER_HIGH` approval in `ApprovalStore` / [approval_routes.py](src/openjarvis/server/approval_routes.py) (`ApprovalBell`).
-- **Twice-Daily Briefings (`1:00 PM` & `9:00 PM IST`) & Combined Delivery ([personal_service.py](src/openjarvis/tasks/personal_service.py), [tasks_routes.py](src/openjarvis/server/tasks_routes.py), [PersonalNotifications.tsx](frontend/src/components/PersonalNotifications.tsx)):**
+  - Registered `task_manage` in [tools/\_\_init\_\_.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tools/__init__.py) and `_DEFAULT_TOOLS` in [serve.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/cli/serve.py), with task/reminder prompts routed directly to Main Chat in [chat-actions.ts](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/lib/chat-actions.ts).
+  - Completing or deleting a task marks it deleted (`status = 'deleted'`, `deleted_at` set) with no recovery back to active, leaving only remaining pending tasks in active lists and briefings. Rows are never auto-purged; permanently deleting a record requires its own per-task `TIER_HIGH` approval in `ApprovalStore` / [approval_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/approval_routes.py) (`ApprovalBell`).
+- **Twice-Daily Briefings (`1:00 PM` & `9:00 PM IST`) & Combined Delivery ([personal_service.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/tasks/personal_service.py), [tasks_routes.py](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/src/openjarvis/server/tasks_routes.py), [PersonalNotifications.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/PersonalNotifications.tsx)):**
   - `PersonalService` runs inside `jarvis serve` (20s reminder poll + `13:00` and `21:00` IST briefing slots with `30`-minute catch-up and slot deduplication via `personal_state`).
   - Briefings combine recent email headers (`gmail` REST connector first, `gmail_imap` fallback), upcoming `gcalendar` events, and active tasks from `tasks.db`.
   - Combined delivery spans: (1) in-app SSE (`/v1/tasks/events`) + persistent feed (`/v1/tasks/notifications`), (2) Kokoro TTS (`1.35x`) respecting existing pause/stop/`Esc` behavior, (3) native Windows toast via PowerShell WinRT (`send_windows_toast`), and (4) SMTP email strictly to the user's own address configured in `gmail_imap.json` (never guessed if absent). Outbound emails pass through `assess_outbound_sensitivity()` (`SecretScanner`, `PIIScanner`, and consequential-content patterns) and queue `outbound_email_approval` (`TIER_HIGH`) instead of sending automatically if flagged.
-- **Ultra-Short Direct Replies:** Updated `[agent].default_system_prompt` in `~/.openjarvis/config.toml`, [InputArea.tsx](frontend/src/components/Chat/InputArea.tsx), [store.ts](frontend/src/lib/store.ts) (`ultraShortReplies`), [SettingsPage.tsx](frontend/src/pages/SettingsPage.tsx), agent templates, and active `agents.db` rows to reply in one short sentence (`<= 15` words) or up to 3 tiny bullets unless detail is requested.
+- **Ultra-Short Direct Replies:** Updated `[agent].default_system_prompt` in `~/.openjarvis/config.toml`, [InputArea.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/components/Chat/InputArea.tsx), [store.ts](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/lib/store.ts) (`ultraShortReplies`), [SettingsPage.tsx](file:///C:/Users/yashv/Documents/Repos/OpenJarvis/frontend/src/pages/SettingsPage.tsx), agent templates, and active `agents.db` rows to reply in one short sentence (`<= 15` words) or up to 3 tiny bullets unless detail is requested.
 - Synthetic reminder and briefing tests used mocked toast, email, and connector callbacks. Live tests and deployment status are listed below.
 ### Desktop verification history
 - Earlier live tool checks reused and inspected an existing ChatGPT window and reported a synthetic missing app. Scripted model turns exercised multi-step orchestration. Those checks did not exercise ChatGPT cold launch or live multi-step model control.

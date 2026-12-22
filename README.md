@@ -1,8 +1,5 @@
-# Jarvis (Igris)
-
-Jarvis is the Igris build of [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) for a local Windows assistant. See the [Jarvis guide](Jarvis.md) for its Windows launcher, voice shortcut, reminders, and current verification status. Upstream setup instructions and attribution follow.
-
 <div align="center">
+  <h1>OpenJarvis</h1>
 
   <p><i>Personal AI, On Personal Devices.</i></p>
 
@@ -15,12 +12,6 @@ Jarvis is the Igris build of [OpenJarvis](https://github.com/open-jarvis/OpenJar
     <a href="https://discord.gg/CMVBmDQ5Fj"><img src="https://img.shields.io/badge/discord-join-7289da?logo=discord&logoColor=white" alt="Discord"></a>
     <a href="https://x.com/OpenJarvisAI"><img src="https://img.shields.io/badge/X-@OpenJarvisAI-black?logo=x&logoColor=white" alt="X / Twitter"></a>
   </p>
-</div>
-
----
-
-<div align="center">
-  <img alt="OpenJarvis demo reel" src="assets/openjarvis_demo_reel.webp" width="75%">
 </div>
 
 ---

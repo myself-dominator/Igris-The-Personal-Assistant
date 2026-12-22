@@ -987,7 +987,7 @@ def _format_send_keys(keys: str) -> str:
     if not stripped:
         return ""
 
-    # Preserve already-formatted SendKeys chords/sequences starting with modifiers or braces.
+    # Preserve already-formatted SendKeys chords/sequences starting with modifiers or braces.   
     if re.fullmatch(r"(?:\{[^}]+\}|[+^%~]?[A-Za-z0-9 ])+", stripped) and any(
         ch in stripped for ch in ("{", "^", "%")
     ):
