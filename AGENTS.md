@@ -11,3 +11,12 @@ Never include passwords, OAuth secrets, tokens, or private message contents.
 Render response text immediately. Start speech from available text and prefetch
 upcoming audio. Keep text rendering independent of speech generation or playback.
 Preserve interruption, stop, and resume behavior when changing the audio pipeline.
+
+# Git commits
+
+Commit every completed OpenJarvis update to the local Git branch `Test`.
+Create `Test` if it does not exist. Include only changes made for the current task.
+After each commit, push `Test` to `myself-dominator/Igris-as-Jarvis` on GitHub
+using `git push igris Test:Test` and verify that the commit reached GitHub.
+If Git rejects the push because the remote branch has diverged, report the
+divergence and preserve both histories. Do not force-push.
