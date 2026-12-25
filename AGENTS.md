@@ -6,6 +6,11 @@ Record the actual behavior, relevant verification, and unresolved limitations.
 Keep existing documentation accurate and preserve unrelated content.
 Never include passwords, OAuth secrets, tokens, or private message contents.
 
+For every completed Igris update, update the affected sections and add a dated
+change-log entry in the [Igris engineering manual](https://app.notion.com/p/4414f73f72fd81c2918bd7aff9e2abb2).
+Record affected files, verification, remaining limitations, and the GitHub
+Test commit link or publication blocker. Reuse the same Notion page.
+
 # Voice output
 
 Render response text immediately. Start speech from available text and prefetch
