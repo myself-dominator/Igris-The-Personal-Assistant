@@ -210,6 +210,8 @@ Repository-level `AGENTS.md` requires updates to this guide whenever project beh
 
 ### Connector, voice and startup guidance
 
+- Startup uses the main app without automatically opening the giveaway or analytics dialog. Open **Settings → Privacy → Manage sharing** to review or change sharing preferences. Updating the frontend preserves saved preferences.
+- The frontend type check and all 211 frontend tests passed after this change. The Windows startup bundle in `frontend/.igris-web` was rebuilt. A live desktop launch remains unverified.
 - Local folder inventories group entries under their actual parent with direct counts. Depth 1 lists direct entries. Depths 2 and 3 include subfolders. Bounded pages report the displayed count and next offset. Unreadable directories are reported as partial. Chat uses the actual tool listing for inventory requests.
 - Request live Drive inventories with “List files in Google Drive” or “List files in Google Drive/Projects including subfolders”. The connector lists by parent ID, follows page tokens, and rejects ambiguous folders. Document content searches still use the synced index. Trees cover up to three levels and 100 visited folders, with partial coverage reported explicitly.
 

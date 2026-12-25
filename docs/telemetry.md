@@ -49,9 +49,9 @@ changed. Configurations without an analytics setting now default to off.
 Local performance telemetry and Savings Leaderboard participation remain
 separate settings.
 
-In the browser and desktop apps, the existing **Share Your Savings** dialog
-offers explicit buttons without a checkbox. Displaying or closing the dialog
-does not enable analytics. Confirm with **Enable analytics only** or
+In the browser and desktop apps, open **Settings → Privacy → Manage sharing**
+to choose whether to share analytics or join the leaderboard. Opening or closing
+the dialog leaves the saved preference intact. Confirm with **Enable analytics only** or
 **Enable analytics & enter giveaway**, or use **Continue without sharing**
 to turn analytics off. A saved UI choice takes effect immediately in both
 the frontend and the running backend.

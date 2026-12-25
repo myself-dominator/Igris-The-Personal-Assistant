@@ -43,7 +43,7 @@ export interface AgentEvent {
   data: Record<string, unknown>;
 }
 
-// ── localStorage persistence ──────────────────────────────────────────
+// �� localStorage persistence ������������������������������������������
 
 const CONVERSATIONS_KEY = 'openjarvis-conversations';
 const SETTINGS_KEY = 'openjarvis-settings';
@@ -51,7 +51,6 @@ const OPTIN_KEY = 'openjarvis-optin';
 const OPTIN_NAME_KEY = 'openjarvis-display-name';
 const OPTIN_EMAIL_KEY = 'openjarvis-email';
 const OPTIN_ANONID_KEY = 'openjarvis-anon-id';
-const OPTIN_SEEN_KEY = 'openjarvis-optin-seen';
 
 interface ConversationStore {
   version: 1;
@@ -158,7 +157,7 @@ function saveSettings(settings: Settings): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
-// ── Store ─────────────────────────────────────────────────────────────
+// �� Store �������������������������������������������������������������
 
 const INITIAL_STREAM: StreamState = {
   conversationId: null,
@@ -201,7 +200,6 @@ interface AppState {
   optInDisplayName: string;
   optInEmail: string;
   optInAnonId: string;
-  optInModalSeen: boolean;
   optInModalOpen: boolean;
 
   // Actions: conversations
@@ -240,7 +238,7 @@ interface AppState {
   setSavings: (data: SavingsData | null) => void;
   incrementSavings: (usage: TokenUsage) => void;
 
-  // Live GPU metrics — streamed from /api/research system_metrics events.
+  // Live GPU metrics - streamed from /api/research system_metrics events.
   // When non-null, the System panel renders this instead of polled values
   // so Power (W) and Energy (kJ) update in real time during a research run.
   liveEnergy: LiveEnergyMetrics | null;
@@ -278,7 +276,6 @@ interface AppState {
   // Actions: opt-in sharing
   setOptIn: (enabled: boolean, displayName: string, email: string) => void;
   setOptInModalOpen: (open: boolean) => void;
-  markOptInModalSeen: () => void;
 
   // Logs
   logEntries: LogEntry[];
@@ -322,10 +319,9 @@ export const useAppStore = create<AppState>((set, get) => {
     optInDisplayName: localStorage.getItem(OPTIN_NAME_KEY) || '',
     optInEmail: localStorage.getItem(OPTIN_EMAIL_KEY) || '',
     optInAnonId: localStorage.getItem(OPTIN_ANONID_KEY) || crypto.randomUUID(),
-    optInModalSeen: localStorage.getItem(OPTIN_SEEN_KEY) === 'true',
     optInModalOpen: false,
 
-    // ── Conversations ───────────────────────────────────────────────
+    // �� Conversations �����������������������������������������������
 
     loadConversations: () => {
       const store = loadConversations();
@@ -527,11 +523,11 @@ export const useAppStore = create<AppState>((set, get) => {
       return next;
     },
 
-    // ── Deep Research ─────────────────────────────────────────────
+    // �� Deep Research ���������������������������������������������
     deepResearch: false,
     setDeepResearch: (on: boolean) => set({ deepResearch: on }),
 
-    // ── Models & server ────────────────────────────────────────────
+    // �� Models & server ��������������������������������������������
 
     setModels: (models: ModelInfo[]) =>
       set((state) => {
@@ -606,7 +602,7 @@ export const useAppStore = create<AppState>((set, get) => {
     cachedConnectors: null,
     setCachedConnectors: (list) => set({ cachedConnectors: list }),
 
-    // ── Settings ───────────────────────────────────────────────────
+    // �� Settings ���������������������������������������������������
 
     updateSettings: (partial: Partial<Settings>) => {
       const updated = { ...get().settings, ...partial };
@@ -614,7 +610,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ settings: updated });
     },
 
-    // ── UI ──────────────────────────────────────────────────────────
+    // �� UI ����������������������������������������������������������
 
     setCommandPaletteOpen: (open: boolean) => set({ commandPaletteOpen: open }),
     toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
@@ -622,7 +618,7 @@ export const useAppStore = create<AppState>((set, get) => {
     toggleSystemPanel: () => set((s) => ({ systemPanelOpen: !s.systemPanelOpen })),
     setSystemPanelOpen: (open: boolean) => set({ systemPanelOpen: open }),
 
-    // ── Agents ─────────────────────────────────────────────────────
+    // �� Agents �����������������������������������������������������
 
     managedAgents: [],
     managedAgentsLoading: false,
@@ -638,18 +634,18 @@ export const useAppStore = create<AppState>((set, get) => {
     })),
     clearAgentEvents: () => set({ agentEvents: [] }),
 
-    // ── Logs ────────────────────────────────────────────────────────
+    // �� Logs ��������������������������������������������������������
     logEntries: [],
     addLogEntry: (entry) => set((s) => ({
       logEntries: [...s.logEntries.slice(-499), entry],
     })),
     clearLogs: () => set({ logEntries: [] }),
 
-    // ── Model loading ───────────────────────────────────────────────
+    // �� Model loading �����������������������������������������������
     modelLoading: false,
     setModelLoading: (loading) => set({ modelLoading: loading }),
 
-    // ── Opt-in sharing ──────────────────────────────────────────────
+    // �� Opt-in sharing ����������������������������������������������
 
     setOptIn: (enabled: boolean, displayName: string, email: string) => {
       const anonId = get().optInAnonId;
@@ -660,10 +656,6 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ optInEnabled: enabled, optInDisplayName: displayName, optInEmail: email });
     },
     setOptInModalOpen: (open: boolean) => set({ optInModalOpen: open }),
-    markOptInModalSeen: () => {
-      localStorage.setItem(OPTIN_SEEN_KEY, 'true');
-      set({ optInModalSeen: true });
-    },
   };
 });
 

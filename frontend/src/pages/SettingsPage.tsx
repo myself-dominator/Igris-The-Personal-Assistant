@@ -251,7 +251,7 @@ export function MemoryStatusRow({
       ? 'Checking memory backend...'
       : stats?.backend === 'none'
         ? 'Memory is not configured'
-        : `${stats?.backend} backend — ${stats?.entries} entries`;
+        : `${stats?.backend} backend - ${stats?.entries} entries`;
   const label = status.kind === 'loading'
     ? 'Checking...'
     : stats?.backend === 'none'
@@ -290,6 +290,7 @@ const themeOptions: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
 
 export function SettingsPage() {
   const settings = useAppStore((s) => s.settings);
+  const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
   const timeZones = useMemo(listTimeZones, []);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const conversations = useAppStore((s) => s.conversations);
@@ -361,7 +362,7 @@ export function SettingsPage() {
       } else {
         await setInferenceSource({ kind: 'ollama' });
       }
-      setSrcMsg('Saved — restart the app to apply.');
+      setSrcMsg('Saved - restart the app to apply.');
     } catch (e: any) {
       setSrcMsg(e?.message ?? 'Failed to save.');
     }
@@ -475,7 +476,7 @@ export function SettingsPage() {
             )}
           </div>
           <p className="text-sm mt-2 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-            App preferences — appearance, model defaults, keyboard shortcuts, and data management.
+            App preferences - appearance, model defaults, keyboard shortcuts, and data management.
           </p>
         </header>
 
@@ -1018,9 +1019,22 @@ export function SettingsPage() {
               >
                 <RefreshCw size={12} className={updateCheckState === 'checking' ? 'animate-spin' : ''} />
                 {updateCheckState === 'checking' && 'Checking...'}
-                {updateCheckState === 'available' && 'Update available — see banner above'}
+                {updateCheckState === 'available' && 'Update available - see banner above'}
                 {updateCheckState === 'latest' && 'Already up to date'}
                 {updateCheckState === 'idle' && 'Check now'}
+              </button>
+            </SettingRow>
+          </Section>
+
+          <Section title="Privacy">
+            <SettingRow label="Data sharing" description="Manage optional usage analytics and leaderboard sharing">
+              <button
+                type="button"
+                onClick={() => setOptInModalOpen(true)}
+                className="rounded-lg px-3 py-1.5 text-xs font-medium"
+                style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+              >
+                Manage sharing
               </button>
             </SettingRow>
           </Section>
@@ -1029,7 +1043,7 @@ export function SettingsPage() {
           <Section title="About">
             <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               <p className="mb-2">
-                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>OpenJarvis</span> — Programming abstractions for on-device AI.
+                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>OpenJarvis</span> - Programming abstractions for on-device AI.
               </p>
               <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
                 Part of Intelligence Per Watt, a research initiative at Stanford SAIL.
