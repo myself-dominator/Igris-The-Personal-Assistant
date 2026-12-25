@@ -781,7 +781,11 @@ def serve(
     try:
         from openjarvis.tasks.personal_service import PersonalService
 
-        personal_service = PersonalService(bus=bus)
+        personal_service = PersonalService(
+            bus=bus,
+            windows_voice=True,
+            default_voice=config.speech.voice_id if config.speech.tts_backend == "kokoro" else "",
+        )
         personal_service.start()
         console.print("  Personal Briefings: [cyan]1:00 PM & 9:00 PM IST[/cyan]")
     except Exception as exc:

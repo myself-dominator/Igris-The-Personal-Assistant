@@ -1347,6 +1347,7 @@ export interface PersonalNotification {
   created_at: string;
   created_at_ist: string;
   acknowledged: boolean;
+  followup_at?: string | null;
 }
 
 export interface PersonalChannelsStatus {

@@ -441,6 +441,8 @@ class PersonalService:
         email_fetcher: Optional[Callable[[], Tuple[List[Dict[str, str]], str]]] = None,
         calendar_fetcher: Optional[Callable[[], Tuple[List[Dict[str, str]], Optional[str]]]] = None,
         poll_interval: float = 20.0,
+        windows_voice: bool = False,
+        default_voice: str = "",
     ) -> None:
         self._store = task_store or TaskStore()
         self._owns_store = task_store is None
@@ -454,6 +456,10 @@ class PersonalService:
         self._poll_interval = poll_interval
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._voice_thread: Optional[threading.Thread] = None
+        self._windows_voice = windows_voice and sys.platform == "win32"
+        self._default_voice = default_voice
+        self._native_tts: Any = None
         self._lock = threading.RLock()
         self._voice_claim: Optional[Dict[str, Any]] = None
         self._check_in_lock = threading.Lock()
@@ -506,7 +512,10 @@ class PersonalService:
             if self._voice_claim and self._voice_claim["expires"] > now:
                 return None
             notification = self._store.notification(notif_id)
-            if not notification:
+            if not notification or (not manual and (
+                notification["acknowledged"]
+                or (notification["task_id"] and notification.get("task_status") != "active")
+            )):
                 return None
             voice = notification["channels"].get("voice", {})
             items = voice.get("updates")
@@ -516,6 +525,15 @@ class PersonalService:
             elif notification["kind"] != "reminder":
                 topics = self._store.muted_update_topics()
                 items = [item for item in items if not _update_is_muted(topics, item["source"], item["text"])]
+                if notification["kind"] == "briefing" and not {"email", "calendar", "tasks"}.issubset(topics):
+                    if notification.get("followup_claimed") and not manual:
+                        items = [*items, _speech_item(
+                            "notification", "Your Igris briefing is still unread.", notif_id, "followup",
+                        )]
+                    elif not items:
+                        items = [_speech_item(
+                            "notification", "Your scheduled Igris briefing is ready.", notif_id,
+                        )]
             unheard = self._store.unheard(items)
             items = list({item["key"]: item for item in (unheard or (items if manual else []))}.values())
             if not items:
@@ -657,9 +675,10 @@ class PersonalService:
                 items = notification["channels"]["voice"].get("updates", [])
                 items = [item for item in items
                          if not _update_is_muted(topics, item["source"], item["text"])]
-                if not items:
+                if not items and (notification["kind"] != "briefing"
+                                  or {"email", "calendar", "tasks"}.issubset(topics)):
                     continue
-                notification["body"] = "\n".join(item["text"] for item in items)
+                notification["body"] = "\n".join(item["text"] for item in items) or "Your briefing is still unread."
                 notification["channels"]["voice"]["updates"] = items
             try:
                 self._toast_fn(notification["title"], notification["body"])
@@ -717,6 +736,11 @@ class PersonalService:
             target=self._loop, daemon=True, name="personal-briefing-scheduler"
         )
         self._thread.start()
+        if self._windows_voice:
+            self._voice_thread = threading.Thread(
+                target=self._run_windows_voice, daemon=True, name="personal-briefing-voice"
+            )
+            self._voice_thread.start()
         logger.info("Personal reminder & briefing scheduler started (1 PM & 9 PM IST)")
 
     def stop(self, timeout: float = 5.0) -> None:
@@ -724,6 +748,11 @@ class PersonalService:
         if self._thread is not None:
             self._thread.join(timeout=timeout)
             self._thread = None
+        if self._voice_thread is not None:
+            self._voice_thread.join(timeout=timeout)
+            if self._voice_thread.is_alive():
+                return
+            self._voice_thread = None
         if self._owns_store:
             try:
                 self._store.close()
@@ -742,6 +771,49 @@ class PersonalService:
             except Exception:
                 logger.exception("Personal scheduler tick failed")
             self._stop_event.wait(self._poll_interval)
+
+    def _play_windows_item(self, text: str, voice_id: Optional[str]) -> None:
+        import winsound
+
+        from openjarvis.speech.kokoro_tts import KokoroTTSBackend
+
+        if self._native_tts is None:
+            self._native_tts = KokoroTTSBackend(max_cached_pipelines=1)
+        result = self._native_tts.synthesize(
+            text, voice_id=voice_id or self._default_voice or "bm_george",
+            speed=1.35, output_format="wav",
+        )
+        if not self._stop_event.is_set():
+            winsound.PlaySound(result.audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+
+    def _play_pending_windows_voice(self, *, now: datetime) -> None:
+        for notif_id in self._store.recent_voice_notifications(now=now):
+            playback = self.claim_voice(notif_id)
+            if playback is None:
+                continue
+            try:
+                if not windows_playback_is_idle():
+                    return
+                for item in playback["items"]:
+                    current = self._store.notification(notif_id)
+                    if (
+                        self._stop_event.is_set() or not current or current["acknowledged"]
+                        or (current["task_id"] and current.get("task_status") != "active")
+                    ):
+                        break
+                    self._play_windows_item(item["text"], playback["voice_id"])
+                    if not self._stop_event.is_set():
+                        self.finish_voice(playback["token"], item["key"])
+            finally:
+                self.finish_voice(playback["token"])
+            return
+
+    def _run_windows_voice(self) -> None:
+        while not self._stop_event.wait(self._poll_interval):
+            try:
+                self._play_pending_windows_voice(now=datetime.now(timezone.utc))
+            except Exception as exc:
+                logger.warning("Local briefing audio could not play: %s", type(exc).__name__)
 
 
 __all__ = [

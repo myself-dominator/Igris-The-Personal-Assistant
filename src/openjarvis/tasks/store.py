@@ -544,14 +544,17 @@ class TaskStore:
 
     def list_notifications(self, *, kind: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
         with self._lock:
+            query = """SELECT n.*, CASE WHEN f.claimed THEN f.due_at END AS followup_at
+                       FROM task_notifications n LEFT JOIN notification_followups f
+                       ON n.id = f.notification_id"""
             if kind:
                 rows = self._conn.execute(
-                    "SELECT * FROM task_notifications WHERE kind = ? ORDER BY created_at DESC LIMIT ?",
+                    query + " WHERE n.kind = ? ORDER BY n.created_at DESC LIMIT ?",
                     (kind, limit),
                 ).fetchall()
             else:
                 rows = self._conn.execute(
-                    "SELECT * FROM task_notifications ORDER BY created_at DESC LIMIT ?",
+                    query + " ORDER BY n.created_at DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
         return [self._row_to_notif(r) for r in rows]
@@ -559,11 +562,30 @@ class TaskStore:
     def notification(self, notif_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self._conn.execute(
-                """SELECT n.*, COALESCE(f.claimed, 0) AS followup_claimed
+                """SELECT n.*, COALESCE(f.claimed, 0) AS followup_claimed,
+                          t.status AS task_status
                    FROM task_notifications n LEFT JOIN notification_followups f ON n.id = f.notification_id
+                   LEFT JOIN personal_tasks t ON t.id = n.task_id
                    WHERE n.id = ?""", (notif_id,),
             ).fetchone()
         return self._row_to_notif(row) if row is not None else None
+
+    def recent_voice_notifications(self, *, now: datetime) -> List[str]:
+        """Find unread scheduled deliveries that have had time to reach the browser."""
+        now = _now_utc(now)
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT n.id, CASE WHEN f.claimed THEN f.due_at ELSE n.created_at END AS sent_at
+                   FROM task_notifications n
+                   LEFT JOIN notification_followups f ON n.id = f.notification_id
+                   LEFT JOIN personal_tasks t ON t.id = n.task_id
+                   WHERE n.kind IN ('reminder', 'briefing') AND n.acknowledged = 0
+                     AND (n.task_id IS NULL OR t.status = 'active')
+                     AND (CASE WHEN f.claimed THEN f.due_at ELSE n.created_at END) BETWEEN ? AND ?
+                   ORDER BY sent_at, n.id LIMIT 20""",
+                ((now - timedelta(minutes=10)).isoformat(), (now - timedelta(seconds=20)).isoformat()),
+            ).fetchall()
+        return [row["id"] for row in rows]
 
     def unheard(self, items: list[dict[str, str]]) -> list[dict[str, str]]:
         with self._lock:
@@ -604,10 +626,10 @@ class TaskStore:
                    ORDER BY f.due_at LIMIT 20""", (limit.isoformat(),),
             ).fetchall()
             self._conn.executemany(
-                "UPDATE notification_followups SET claimed = 1 WHERE notification_id = ?",
-                ((row["id"],) for row in rows),
+                "UPDATE notification_followups SET claimed = 1, due_at = ? WHERE notification_id = ?",
+                ((limit.isoformat(), row["id"]) for row in rows),
             )
-        return [self._row_to_notif(row) for row in rows]
+        return [{**self._row_to_notif(row), "followup_at": limit.isoformat()} for row in rows]
 
     def muted_update_topics(self) -> list[str]:
         with self._lock:

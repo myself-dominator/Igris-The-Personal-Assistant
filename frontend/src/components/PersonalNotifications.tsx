@@ -88,6 +88,7 @@ export function PersonalNotifications() {
 
   useEffect(() => {
     void loadAll();
+    const refreshTimer = setInterval(() => void loadAll(), 30000);
     let cancelled = false;
     let controller: AbortController | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -145,6 +146,7 @@ export function PersonalNotifications() {
     void connectStream();
     return () => {
       cancelled = true;
+      clearInterval(refreshTimer);
       controller?.abort();
       if (retryTimer) clearTimeout(retryTimer);
     };
@@ -436,6 +438,9 @@ export function PersonalNotifications() {
                         <span className="font-semibold" style={{ color: 'var(--color-text)' }}>
                           {n.title}
                         </span>
+                        {n.followup_at && !n.acknowledged && (
+                          <span className="text-[10px]">Follow-up sent</span>
+                        )}
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"

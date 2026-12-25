@@ -124,6 +124,10 @@ class PersonalizationTest(unittest.TestCase):
         self.assertEqual(svc.run_due_followups(now=now + timedelta(minutes=14)), 0)
         self.assertEqual(svc.run_due_followups(now=now + timedelta(minutes=15)), 1)
         toast.assert_called_once_with("Reminder: Repeat me", sent["Reminder: Repeat me"]["body"])
+        rows = {item["title"]: item for item in reopened.list_notifications()}
+        self.assertIsNotNone(rows["Reminder: Repeat me"]["followup_at"])
+        self.assertIsNone(rows["Reminder: Already seen"]["followup_at"])
+        self.assertIsNone(rows["Reminder: Completed"]["followup_at"])
         self.assertEqual(svc.run_due_followups(now=now + timedelta(minutes=30)), 0)
         mail.assert_not_called()
 
@@ -145,7 +149,39 @@ class PersonalizationTest(unittest.TestCase):
         self.assertEqual(svc.run_due_followups(now=now + timedelta(minutes=15)), 1)
         self.assertIn("Math class", toast.call_args.args[1])
         self.assertNotIn("Project Cedar", toast.call_args.args[1])
+        followup = svc.claim_voice(summary["id"])
+        self.assertEqual(len(followup["items"]), 1)
+        self.assertIn("still unread", followup["items"][0]["text"])
+        svc.finish_voice(followup["token"], followup["items"][0]["key"])
+        svc.finish_voice(followup["token"])
         self.assertIsNone(svc.claim_voice(summary["id"]))
+
+    def test_windows_voice_recovers_missed_browser_delivery_once_per_notification(self):
+        now = datetime(2026, 12, 22, 13, tzinfo=IST)
+        svc = PersonalService(
+            task_store=self.store, approval_store=Mock(), toast_fn=Mock(return_value={}),
+            email_fetcher=lambda: ([], "gmail"), calendar_fetcher=lambda: ([], None),
+        )
+        notif = svc.run_briefing(now=now, send_email=False)
+        with (
+            patch("openjarvis.tasks.personal_service.windows_playback_is_idle") as idle,
+            patch.object(svc, "_play_windows_item") as play,
+        ):
+            svc._play_pending_windows_voice(now=now + timedelta(seconds=19))
+            play.assert_not_called()
+            idle.return_value = False
+            svc._play_pending_windows_voice(now=now + timedelta(seconds=20))
+            play.assert_not_called()
+            idle.return_value = True
+            svc._play_pending_windows_voice(now=now + timedelta(seconds=21))
+            svc._play_pending_windows_voice(now=now + timedelta(seconds=22))
+            play.assert_called_once_with("Your scheduled Igris briefing is ready.", None)
+            self.assertEqual(svc.run_due_followups(now=now + timedelta(minutes=15)), 1)
+            svc._play_pending_windows_voice(now=now + timedelta(minutes=15, seconds=20))
+            self.assertEqual(play.call_count, 2)
+            self.assertIn("still unread", play.call_args.args[0])
+            self.store.acknowledge_notification(notif["id"])
+            self.assertEqual(self.store.recent_voice_notifications(now=now + timedelta(minutes=16)), [])
 
     def test_idle_check_in_requires_idle_audio_and_respects_quiet_hours_and_cooldown(self):
         now = datetime(2026, 12, 22, 12, tzinfo=IST)
