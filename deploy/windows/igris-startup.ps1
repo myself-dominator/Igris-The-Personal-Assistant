@@ -171,14 +171,9 @@ function Play-IgrisSignInBriefing {
     }
 }
 
-function Start-Igris {
-    $mutex = [System.Threading.Mutex]::new($false, 'Local\IgrisOpenJarvisStartup')
-    $locked = $false
-    try {
-        try { $locked = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
-        if (-not $locked) { return }
-
-        if (-not (Test-Service 'Ollama')) {
+function Start-IgrisService([string] $Service) {
+    switch ($Service) {
+        'Ollama' {
             $ollama = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
             if (-not (Test-Path -LiteralPath $ollama)) {
                 $commandInfo = Get-Command ollama.exe -ErrorAction SilentlyContinue
@@ -189,7 +184,7 @@ function Start-Igris {
             Wait-Service 'Ollama' $process
         }
 
-        if (-not (Test-Service 'Igris API')) {
+        'Igris API' {
             $process = Start-HiddenProcess $jarvis @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
             $process.WaitForExit(30000) | Out-Null
             if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
@@ -198,7 +193,7 @@ function Start-Igris {
             Wait-Service 'Igris API' $null
         }
 
-        if (-not (Test-Service 'Web app')) {
+        'Web app' {
             $node = Get-IgrisNode
             if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\node_modules\vite\bin\vite.js'))) {
                 throw 'Install the frontend dependencies once before registering startup.'
@@ -213,6 +208,70 @@ function Start-Igris {
             $process = Start-HiddenProcess $node $viteArgs 'frontend' (Join-Path $projectRoot 'frontend')
             Wait-Service 'Web app' $process
         }
+    }
+}
+
+function Test-IgrisPortInUse([int] $Port) {
+    $listeners = & netstat.exe -ano -p TCP
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check whether the service port is in use.' }
+    return [bool]($listeners -match "^\s*TCP\s+\S+:${Port}\s+\S+\s+LISTENING\s+\d+\s*$")
+}
+
+function Write-IgrisRecoveryLog([string] $Message) {
+    Write-Host $Message
+    try {
+        New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+        Add-Content -LiteralPath (Join-Path $logDirectory 'startup.log') -Value "$(Get-Date -Format s) $Message"
+    } catch { Write-Warning 'Could not write the Igris recovery log.' }
+}
+
+function Repair-IgrisServices([System.Collections.IDictionary] $Services) {
+    foreach ($serviceName in $Services.Keys) {
+        $serviceState = $Services[$serviceName]
+        if (Test-Service $serviceName) {
+            $serviceState.Misses = 0
+            $serviceState.RetryAfter = [DateTime]::MinValue
+            continue
+        }
+        $serviceState.Misses++
+        if ($serviceState.Misses -lt 2 -or [DateTime]::UtcNow -lt $serviceState.RetryAfter) { continue }
+        try {
+            if (Test-IgrisPortInUse $serviceState.Port) {
+                Write-IgrisRecoveryLog "$serviceName is unhealthy but port $($serviceState.Port) is occupied. Waiting for it to become available."
+                continue
+            }
+            if (Test-Service $serviceName) { continue }
+            Write-IgrisRecoveryLog "Recovering $serviceName."
+            Start-IgrisService $serviceName
+            Write-IgrisRecoveryLog "$serviceName is ready again."
+            $serviceState.Misses = 0
+        } catch {
+            Write-IgrisRecoveryLog "$serviceName recovery failed: $($_.Exception.Message)"
+        } finally {
+            $serviceState.RetryAfter = [DateTime]::UtcNow.AddMinutes(2)
+        }
+    }
+}
+
+function Start-Igris {
+    $mutex = [System.Threading.Mutex]::new($false, 'Local\IgrisOpenJarvisStartup')
+    $locked = $false
+    try {
+        try { $locked = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+        if (-not $locked) { return }
+
+        $services = [ordered]@{
+            'Ollama' = @{ Port = 11434; Misses = 1; RetryAfter = [DateTime]::MinValue }
+            'Igris API' = @{ Port = 8000; Misses = 1; RetryAfter = [DateTime]::MinValue }
+            'Web app' = @{ Port = 5173; Misses = 1; RetryAfter = [DateTime]::MinValue }
+        }
+        if ($Once) {
+            foreach ($serviceName in $services.Keys) {
+                if (-not (Test-Service $serviceName)) { Start-IgrisService $serviceName }
+            }
+        } else {
+            Repair-IgrisServices $services
+        }
 
         try {
             $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
@@ -223,7 +282,7 @@ function Start-Igris {
         }
 
         if ($OpenBrowser) { Start-Process $webUrl }
-        Write-Host "Igris is ready at $webUrl"
+        if (Test-Service 'Web app') { Write-Host "Igris is ready at $webUrl" }
         if (-not $Once) {
             try {
                 $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
@@ -232,6 +291,11 @@ function Start-Igris {
                 ) 'login-briefing' | Out-Null
             } catch {
                 Write-Warning 'Igris could not start the sign-in briefing player.'
+            }
+            Write-Host 'Igris is monitoring its local services. Press Ctrl+C to stop monitoring in this window.'
+            while ($true) {
+                Start-Sleep -Seconds 30
+                Repair-IgrisServices $services
             }
         }
     } finally {

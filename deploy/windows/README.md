@@ -98,6 +98,18 @@ powershell -ExecutionPolicy Bypass -File $srv install -ListenHost 0.0.0.0
 | Restart on failure | `Restart=on-failure RestartSec=5` | `KeepAlive=true` | `RestartCount=3 RestartInterval=PT1M` |
 | Auto-start | `multi-user.target` | `RunAtLoad=true` | `AtLogOn` trigger |
 
+## Igris recovery monitor
+
+From the repository root, run `.\deploy\windows\igris-startup.ps1 run` and leave the
+window open. The launcher checks Ollama, the API, and the browser frontend every
+30 seconds. After two failed checks it attempts recovery if the service port
+is free. Recovery attempts are spaced at least two minutes apart per service.
+An occupied port is logged without stopping the process that owns it.
+
+Use `.\deploy\windows\igris-startup.ps1 install` to run the monitor automatically
+at sign-in. Use `run -Once` for a one-time start without monitoring. Press Ctrl+C
+to stop a foreground monitor before intentionally shutting down services.
+
 ## Updating
 
 To pull the latest:

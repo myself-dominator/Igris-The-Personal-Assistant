@@ -18,6 +18,8 @@ Pop-Location
 
 Open [Igris in your browser](http://127.0.0.1:5173/). For start-up, troubleshooting, and configuration details, see the [Windows setup notes](deploy/windows/README.md) and [Igris system guide](Jarvis.md).
 
+Keep the launcher window open to monitor and recover local services. Use `run -Once` for a one-time launch or `install` to register monitoring at Windows sign-in.
+
 ## What it does
 
 - Runs chat with a local Ollama model and supports voice input and output.
