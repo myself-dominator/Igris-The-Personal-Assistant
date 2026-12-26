@@ -3,8 +3,8 @@ import { toast } from 'sonner';
 import { useVoiceShortcutRequest } from '../lib/voice-shortcut';
 import { sampleVoiceLevel } from '../lib/voice-level';
 
-const SILENCE_MS = 1500;
-const WAIT_FOR_VOICE_MS = 8000;
+const SILENCE_MS = 1000;
+const WAIT_FOR_VOICE_MS = 6000;
 const MAX_RECORDING_MS = 30000;
 
 interface Options {

@@ -1155,7 +1155,7 @@ export async function getMemoryStats(): Promise<MemoryStats> {
   try {
     res = await apiFetch(`/v1/memory/stats`);
   } catch {
-    throw new Error('Could not reach the OpenJarvis API. Check the server status and API URL, then retry.');
+    throw new Error('Could not reach the Igris API. Check the server status and API URL, then retry.');
   }
   if (!res.ok) {
     const detail = await memoryErrorDetail(res, 'Memory status request failed');
@@ -1203,7 +1203,7 @@ export async function getMemoryConfig(): Promise<MemoryConfig> {
 async function parseMemoryJson(res: Response, fallback: string): Promise<any> {
   const ctype = (res.headers.get('content-type') || '').toLowerCase();
   if (!ctype.includes('application/json')) {
-    throw new Error(`${fallback}: server returned non-JSON response (restart OpenJarvis server to load updated API routes).`);
+    throw new Error(`${fallback}: server returned non-JSON response (restart Igris server to load updated API routes).`);
   }
   return res.json();
 }

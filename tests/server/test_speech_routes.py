@@ -61,6 +61,16 @@ def test_transcribe_endpoint(client, mock_speech_backend):
     assert data["duration_seconds"] == 1.5
 
 
+def test_transcribe_endpoint_requests_fast_mode_only_for_supported_backends(client, mock_speech_backend):
+    files = {"file": ("test.webm", b"synthetic audio", "audio/webm")}
+    mock_speech_backend.supports_fast_transcription = True
+    assert client.post("/v1/speech/transcribe", files=files).status_code == 200
+    assert mock_speech_backend.transcribe.call_args.kwargs["fast"] is True
+    mock_speech_backend.supports_fast_transcription = False
+    assert client.post("/v1/speech/transcribe", files=files).status_code == 200
+    assert "fast" not in mock_speech_backend.transcribe.call_args.kwargs
+
+
 @pytest.mark.asyncio
 async def test_transcription_timeout_keeps_health_responsive_and_does_not_queue_jobs(app_with_speech, mock_speech_backend):
     from openjarvis.server import api_routes

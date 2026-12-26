@@ -55,11 +55,11 @@ function Wait-Service([string] $Service, [System.Diagnostics.Process] $Process, 
     do {
         if (Test-Service $Service) { return }
         if ($Process -and $Process.HasExited) {
-            throw "$Service exited with code $($Process.ExitCode). See $logDirectory and the OpenJarvis server log."
+            throw "$Service exited with code $($Process.ExitCode). See $logDirectory and the Igris server log."
         }
         Start-Sleep -Seconds 2
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "$Service did not become ready. See $logDirectory and the OpenJarvis server log."
+    throw "$Service did not become ready. See $logDirectory and the Igris server log."
 }
 
 function Start-HiddenProcess([string] $Executable, [string[]] $Arguments, [string] $LogName, [string] $WorkingDirectory = $projectRoot) {
@@ -188,7 +188,7 @@ function Start-IgrisService([string] $Service) {
             $process = Start-HiddenProcess $jarvis @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
             $process.WaitForExit(30000) | Out-Null
             if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
-                throw "OpenJarvis could not start. See $logDirectory\backend-launch.err.log."
+                throw "Igris could not start. See $logDirectory\backend-launch.err.log."
             }
             Wait-Service 'Igris API' $null
         }
@@ -310,7 +310,7 @@ switch ($Command) {
         if (Test-Service 'Web app') { Play-IgrisSignInBriefing }
     }
     'install' {
-        if (-not (Test-Path -LiteralPath $jarvis)) { throw "OpenJarvis is not installed in $projectRoot\.venv." }
+        if (-not (Test-Path -LiteralPath $jarvis)) { throw "Igris is not installed in $projectRoot\.venv." }
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" run"

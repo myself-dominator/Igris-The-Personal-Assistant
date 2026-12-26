@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
-import os
-import tempfile
 import threading
 from inspect import signature
+from io import BytesIO
 from typing import List, Optional
 
 from openjarvis.core.registry import SpeechRegistry
@@ -31,6 +30,7 @@ class FasterWhisperBackend(SpeechBackend):
 
     backend_id = "faster-whisper"
     supports_hotwords = True
+    supports_fast_transcription = True
 
     def __init__(
         self,
@@ -99,20 +99,31 @@ class FasterWhisperBackend(SpeechBackend):
         self._last_error = None
         return self._model
 
-    def _transcribe_file(self, path: str, language: Optional[str], hotwords: Optional[str]):
+    def _transcribe_audio(self, audio: bytes, language: Optional[str], hotwords: Optional[str], fast: bool):
         with self._inference_lock:
             for attempt in range(2):
                 try:
                     model = self._ensure_model()
                     kwargs = {"language": language} if language else {}
                     parameters = signature(model.transcribe).parameters
+                    if fast:
+                        # The app favors latency. Batch and CLI callers keep their
+                        # existing decoding defaults unless they opt in.
+                        kwargs.update({
+                            key: value for key, value in {
+                                "beam_size": 1, "best_of": 1, "temperature": (0.0, 0.4),
+                            }.items() if key in parameters
+                        })
                     if "vad_filter" in parameters:
                         kwargs["vad_filter"] = True
                     # A vocabulary hint without VAD can make Whisper hear a word in noise.
                     if hotwords and "hotwords" in parameters and "vad_filter" in parameters:
                         kwargs["hotwords"] = hotwords
-                    segments, info = model.transcribe(path, **kwargs)
-                    return list(segments), info
+                    # Keep the stream alive for lazy decoding and give a CPU
+                    # retry its own stream positioned at the beginning.
+                    with BytesIO(audio) as stream:
+                        segments, info = model.transcribe(stream, **kwargs)
+                        return list(segments), info
                 except (RuntimeError, OSError) as exc:
                     message = str(exc).casefold()
                     if attempt or self._device == "cpu" or not any(
@@ -129,29 +140,12 @@ class FasterWhisperBackend(SpeechBackend):
         format: str = "wav",
         language: Optional[str] = None,
         hotwords: Optional[str] = None,
+        fast: bool = False,
     ) -> TranscriptionResult:
         """Transcribe audio bytes using Faster-Whisper."""
         try:
-            # Write audio to a temp file (faster-whisper needs a file path).
-            # delete=False + manual unlink: on Windows an open
-            # NamedTemporaryFile holds an exclusive handle, so PyAV's reopen
-            # of tmp.name inside model.transcribe() fails with EACCES.
-            suffix = f".{format}" if not format.startswith(".") else format
-            tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
-            try:
-                with tmp:
-                    tmp.write(audio)
-
-                segments_list, info = self._transcribe_file(tmp.name, language, hotwords)
-            finally:
-                try:
-                    os.unlink(tmp.name)
-                except OSError as unlink_exc:
-                    logger.debug(
-                        "Could not remove temp audio file %s: %s",
-                        tmp.name,
-                        unlink_exc,
-                    )
+            # PyAV detects the container directly from the uploaded bytes.
+            segments_list, info = self._transcribe_audio(audio, language, hotwords, fast)
         except Exception as exc:
             self._last_error = str(exc)
             raise

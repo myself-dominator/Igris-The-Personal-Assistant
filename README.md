@@ -12,7 +12,7 @@ Push-Location frontend
 npm ci
 node node_modules/vite/bin/vite.js build --outDir .igris-web
 Pop-Location
-.\.venv\Scripts\jarvis.exe start
+.\.venv\Scripts\igris.exe start
 .\deploy\windows\igris-startup.ps1 run
 ```
 

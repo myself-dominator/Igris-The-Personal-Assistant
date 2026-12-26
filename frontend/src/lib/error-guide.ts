@@ -90,7 +90,7 @@ export function explainError(
     return {
       title: 'Cannot connect to backend server',
       detail: raw,
-      cause: 'The OpenJarvis API server or local inference runtime is offline, unreachable, or bound to a different port.',
+      cause: 'The Igris API server or local inference runtime is offline, unreachable, or bound to a different port.',
       fix: 'Start or restart the server (`jarvis serve --host 127.0.0.1 --port 8000`) and verify the API URL in Settings.',
     };
   }
@@ -165,7 +165,7 @@ export function explainError(
       return {
         title: 'Microphone permission denied',
         detail: raw,
-        cause: 'Browser or Windows privacy settings blocked microphone access for OpenJarvis.',
+        cause: 'Browser or Windows privacy settings blocked microphone access for Igris.',
         fix: 'Allow microphone permission in the browser site settings and Windows Privacy & Security -> Microphone, then try again.',
       };
     }
@@ -190,7 +190,7 @@ export function explainError(
     return {
       title: 'Local database is temporarily locked',
       detail: raw,
-      cause: 'A background sync, indexer, or duplicate OpenJarvis process is holding the SQLite write lock.',
+      cause: 'A background sync, indexer, or duplicate Igris process is holding the SQLite write lock.',
       fix: 'Wait a few seconds for syncing to finish and retry. If it persists, close duplicate `jarvis` processes.',
     };
   }
@@ -236,7 +236,7 @@ export function explainError(
       title: 'Requested resource or endpoint not found',
       detail: raw,
       cause: 'The target API endpoint, agent, or connector ID does not exist on the running server.',
-      fix: 'Restart the OpenJarvis backend so frontend and server versions match, and verify your configured API base URL.',
+      fix: 'Restart the Igris backend so frontend and server versions match, and verify your configured API base URL.',
     };
   }
 
@@ -244,7 +244,7 @@ export function explainError(
     return {
       title: 'Server or upstream engine error',
       detail: raw,
-      cause: 'An unexpected exception occurred inside the OpenJarvis backend or its upstream inference engine.',
+      cause: 'An unexpected exception occurred inside the Igris backend or its upstream inference engine.',
       fix: 'Open System Logs for the exact traceback, ensure Ollama/inference engine is healthy, and restart `jarvis serve`.',
     };
   }

@@ -1184,6 +1184,8 @@ async def transcribe_speech(request: Request):
         if hotwords and getattr(backend, "supports_hotwords", False)
         else {}
     )
+    if getattr(backend, "supports_fast_transcription", False) is True:
+        extra["fast"] = True
 
     # Detect format from filename
     filename = getattr(audio_file, "filename", "audio.wav")

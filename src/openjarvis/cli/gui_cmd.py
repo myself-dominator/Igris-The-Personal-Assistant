@@ -375,7 +375,7 @@ def _check_frontend_port(port: int) -> None:
     held_by = f" It is held by PID {owner}." if owner else ""
     raise click.ClickException(
         f"Frontend port {port} is unavailable and was not started by "
-        f"OpenJarvis.{held_by} Stop it, or choose another port with "
+        f"Igris.{held_by} Stop it, or choose another port with "
         f"--frontend-port."
     )
 
@@ -487,13 +487,13 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
 
     # `jarvis start` exits non-zero when a daemon is already registered, so
     # without this a perfectly healthy API turned into the misleading "Could
-    # not start the OpenJarvis API server." Adopt it instead.
+    # not start the Igris API server." Adopt it instead.
     if not no_server and _api_healthy(api_port):
         if not _daemon_pid_alive(api_port, require_ready=True):
             raise click.ClickException(
                 f"API port {api_port} is already serving an unregistered service. "
                 "Stop it or choose another port. Use --no-server only when you "
-                "intend to use an externally managed OpenJarvis backend."
+                "intend to use an externally managed Igris backend."
             )
         console.print(
             f"[green]Reusing the API server already running on port {api_port}.[/green]"
@@ -523,7 +523,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
             check=False,
         )
         if server.returncode != 0:
-            raise click.ClickException("Could not start the OpenJarvis API server.")
+            raise click.ClickException("Could not start the Igris API server.")
 
     env = os.environ.copy()
     # Let browser requests use Vite's same-origin proxy at any frontend port.
@@ -571,7 +571,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
             )
         owner.refresh()
         url = f"http://127.0.0.1:{frontend_port}"
-        console.print(f"[green]OpenJarvis graphical mode is ready:[/green] {url}")
+        console.print(f"[green]Igris graphical mode is ready:[/green] {url}")
         if not no_browser:
             webbrowser.open(url)
 
@@ -598,7 +598,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
                 "[red]The API server stopped or failed to start; "
                 "shutting down the frontend.[/red]\n"
                 f"  Check {DEFAULT_CONFIG_DIR / 'server.log'}, "
-                f"then run 'jarvis gui' again."
+                f"then run 'igris gui' again."
             )
             raise SystemExit(1)
     except KeyboardInterrupt:
