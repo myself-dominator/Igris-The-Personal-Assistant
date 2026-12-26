@@ -165,6 +165,9 @@ Pop-Location
 
 ## 8. Documentation Maintenance Policy
 
+- The Igris README, documentation landing page, browser title, installed web app label, and Settings About section use the Igris name. The text setup guides replace the inherited promotional demo and showcase screenshots. The Apache 2.0 license, copyright attribution, code identifiers, and technical architecture diagram remain available.
+- The frontend type check, 211 frontend tests, and the Windows web build passed. The generated page and manifest identify Igris. The source license matched the checked-in version, and no references to the removed media remained. A full documentation-site build was unavailable because MkDocs is missing from this environment.
+
 ### Tasks, reminders and briefing preferences
 
 - Optional idle check-ins ask "Can I help with anything?" while the local Igris app remains open. Background and unfocused windows are eligible. Check-ins require voice output, roughly 15 minutes since the last interaction with Igris, an idle chat and microphone, and a two-hour cooldown. Quiet hours and the **Offer help when Igris is idle** preference apply. Normal spoken notifications can interrupt a check-in. A browser can delay background checks or suspend an inactive tab.

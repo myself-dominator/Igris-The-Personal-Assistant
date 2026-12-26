@@ -5,11 +5,6 @@ description: A leaderboard that tells you exactly how much you saved by running 
 
 # 💸 Track Your Savings — the leaderboard that makes local-first feel real
 
-<figure markdown>
-  ![OpenJarvis savings leaderboard with personal row highlighted](../assets/showcase/cost-savings.png){ .showcase-screenshot loading=lazy }
-  <figcaption>The public leaderboard. The bar on the right is what a month of my Jarvis usage would have cost on the cloud — measured per-query, not estimated.</figcaption>
-</figure>
-
 OpenJarvis tracks every inference call you make — the tokens, the latency, the GPU energy — and computes what that same call *would have cost* on OpenAI, Anthropic, Google, and Bedrock. There's a public leaderboard at **[/leaderboard](../leaderboard.md)** where anyone running Jarvis can opt in and watch their savings rack up.
 
 My current month is roughly:

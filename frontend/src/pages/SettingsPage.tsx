@@ -251,7 +251,7 @@ export function MemoryStatusRow({
       ? 'Checking memory backend...'
       : stats?.backend === 'none'
         ? 'Memory is not configured'
-        : `${stats?.backend} backend - ${stats?.entries} entries`;
+        : `${stats?.backend} backend — ${stats?.entries} entries`;
   const label = status.kind === 'loading'
     ? 'Checking...'
     : stats?.backend === 'none'
@@ -362,7 +362,7 @@ export function SettingsPage() {
       } else {
         await setInferenceSource({ kind: 'ollama' });
       }
-      setSrcMsg('Saved - restart the app to apply.');
+      setSrcMsg('Saved — restart the app to apply.');
     } catch (e: any) {
       setSrcMsg(e?.message ?? 'Failed to save.');
     }
@@ -476,7 +476,7 @@ export function SettingsPage() {
             )}
           </div>
           <p className="text-sm mt-2 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-            App preferences - appearance, model defaults, keyboard shortcuts, and data management.
+            App preferences — appearance, model defaults, keyboard shortcuts, and data management.
           </p>
         </header>
 
@@ -1019,7 +1019,7 @@ export function SettingsPage() {
               >
                 <RefreshCw size={12} className={updateCheckState === 'checking' ? 'animate-spin' : ''} />
                 {updateCheckState === 'checking' && 'Checking...'}
-                {updateCheckState === 'available' && 'Update available - see banner above'}
+                {updateCheckState === 'available' && 'Update available — see banner above'}
                 {updateCheckState === 'latest' && 'Already up to date'}
                 {updateCheckState === 'idle' && 'Check now'}
               </button>
@@ -1043,22 +1043,19 @@ export function SettingsPage() {
           <Section title="About">
             <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               <p className="mb-2">
-                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>OpenJarvis</span> - Programming abstractions for on-device AI.
-              </p>
-              <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-                Part of Intelligence Per Watt, a research initiative at Stanford SAIL.
+                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Igris</span> is a local AI assistant for Windows.
               </p>
               <div className="flex gap-3 mt-3 text-xs">
                 <a
-                  href="https://openjarvis.stanford.edu/"
+                  href="https://github.com/myself-dominator/Igris-as-Jarvis"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}
                 >
-                  Project site
+                  Igris repository
                 </a>
                 <a
-                  href="https://open-jarvis.github.io/OpenJarvis/"
+                  href="https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/Jarvis.md"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}
