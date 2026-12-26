@@ -14,6 +14,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from html import escape
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from openjarvis.security.scanner import PIIScanner, SecretScanner
@@ -185,6 +186,8 @@ def send_self_email(
     msg["To"] = own_email
     msg["Subject"] = subject
     msg.set_content(body)
+    if subject.startswith("Igris: Briefing"):
+        msg.add_alternative(_briefing_html(body), subtype="html")
 
     with smtplib.SMTP(host, port, timeout=25) as server:
         server.ehlo()
@@ -193,6 +196,29 @@ def send_self_email(
         server.login(own_email, password)
         server.send_message(msg)
     return {"enabled": True, "status": "sent"}
+
+
+def _briefing_html(body: str) -> str:
+    """Style the same approved briefing text for email clients."""
+    heading, *sections = body.strip().split("\n\n")
+    cards = []
+    for section in sections:
+        label, *lines = section.splitlines()
+        rows = "".join(
+            f'<li style="margin:0 0 5px">{escape(line.removeprefix("- "))}</li>'
+            for line in lines
+        )
+        cards.append(
+            '<div style="margin:12px 0;padding:12px 16px;border:1px solid #cbd5e1;border-radius:8px">'
+            f'<h2 style="margin:0;font-size:15px;color:#0f172a">{escape(label)}</h2>'
+            f'<ul style="margin:8px 0 0;padding-left:20px">{rows}</ul></div>'
+        )
+    return (
+        '<div style="max-width:600px;margin:auto;padding:16px;color:#334155;'
+        'background:#ffffff;font:14px/1.5 Arial,sans-serif">'
+        f'<h1 style="margin:0 0 12px;color:#0f172a;font-size:21px">{escape(heading)}</h1>'
+        + "".join(cards) + "</div>"
+    )
 
 
 def execute_approved_outbound_email(
@@ -222,7 +248,9 @@ def get_channel_status() -> Dict[str, Any]:
     }
 
 
-def _safe_connector_docs(connector_id: str, *, since: datetime, limit: int = 8) -> Tuple[List[Any], Optional[str]]:
+def _safe_connector_docs(
+    connector_id: str, *, since: datetime, limit: int = 8, unread_inbox: bool = False,
+) -> Tuple[List[Any], Optional[str]]:
     import openjarvis.connectors  # noqa: F401
     from openjarvis.core.registry import ConnectorRegistry
 
@@ -233,14 +261,33 @@ def _safe_connector_docs(connector_id: str, *, since: datetime, limit: int = 8) 
         if not conn.is_connected():
             return [], f"{connector_id}:not_connected"
         docs: List[Any] = []
-        for doc in conn.sync(since=since):
-            docs.append(doc)
-            if len(docs) >= limit:
-                break
+        options = {}
+        if unread_inbox:
+            options = {"query_extra": "in:inbox is:unread"} if connector_id == "gmail" else {"unread_only": True}
+        stream = conn.sync(since=since, **options)
+        try:
+            for doc in stream:
+                if unread_inbox:
+                    if _is_igris_notification(getattr(doc, "title", "") or ""):
+                        continue
+                    labels = (getattr(doc, "metadata", {}) or {}).get("labels")
+                    if connector_id == "gmail" and labels is not None and not {"INBOX", "UNREAD"}.issubset(labels):
+                        continue
+                docs.append(doc)
+                if len(docs) >= limit:
+                    break
+        finally:
+            close = getattr(stream, "close", None)
+            if close is not None:
+                close()
         return docs, None
     except Exception as exc:
         logger.warning("Briefing collection failed for %s: %s", connector_id, exc)
         return [], f"{connector_id}:{type(exc).__name__}"
+
+
+def _is_igris_notification(subject: str) -> bool:
+    return bool(re.match(r"^\s*(?:Igris|OpenJarvis):\s*(?:Briefing\b|Reminder:)", subject, re.IGNORECASE))
 
 
 def _short_sender(raw_author: str) -> str:
@@ -265,7 +312,6 @@ def collect_briefing_summary(
     now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     now_ist = now_utc.astimezone(IST)
     since_email = now_utc - timedelta(hours=24)
-    start_today_ist = datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST)
 
     # 1. Emails (prefer Gmail REST connector; fall back to gmail_imap only if unavailable)
     email_items: List[Dict[str, str]] = []
@@ -274,9 +320,9 @@ def collect_briefing_summary(
     if email_fetcher is not None:
         email_items, email_source = email_fetcher()
     else:
-        docs, err = _safe_connector_docs("gmail", since=since_email, limit=8)
+        docs, err = _safe_connector_docs("gmail", since=since_email, limit=8, unread_inbox=True)
         if err is not None:
-            imap_docs, imap_err = _safe_connector_docs("gmail_imap", since=since_email, limit=8)
+            imap_docs, imap_err = _safe_connector_docs("gmail_imap", since=since_email, limit=8, unread_inbox=True)
             if imap_err is None:
                 docs = imap_docs
                 email_source = "gmail_imap"
@@ -297,19 +343,19 @@ def collect_briefing_summary(
                 }
             )
 
-    # 2. Calendar events (today + next 24h)
+    # 2. Upcoming calendar events (next 24h)
     cal_items: List[Dict[str, str]] = []
     cal_err: Optional[str] = None
     if calendar_fetcher is not None:
         cal_items, cal_err = calendar_fetcher()
     else:
-        docs, cal_err = _safe_connector_docs("gcalendar", since=start_today_ist, limit=8)
+        docs, cal_err = _safe_connector_docs("gcalendar", since=now_utc, limit=8)
         window_end = now_utc + timedelta(hours=24)
         for d in docs:
             ts = getattr(d, "timestamp", None)
             if ts is not None:
                 ts_utc = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
-                if ts_utc < start_today_ist.astimezone(timezone.utc) or ts_utc > window_end:
+                if ts_utc < now_utc or ts_utc > window_end:
                     continue
             cal_items.append(
                 {
@@ -320,7 +366,7 @@ def collect_briefing_summary(
             )
 
     topics = task_store.muted_update_topics()
-    email_items = [item for item in email_items if not _update_is_muted(
+    email_items = [item for item in email_items if not _is_igris_notification(item["subject"]) and not _update_is_muted(
         topics, "email", f"{item['sender']} {item['subject']}",
     )]
     cal_items = [item for item in cal_items if not _update_is_muted(topics, "calendar", item["title"])]
@@ -331,31 +377,43 @@ def collect_briefing_summary(
     slot_label = "1:00 PM IST" if now_ist.hour < 17 else "9:00 PM IST"
     title = f"Briefing ({slot_label})"
 
-    lines: List[str] = [f"### {title}"]
+    lines: List[str] = [f"Igris briefing · {now_ist.strftime('%d %b %Y')} · {slot_label}"]
+
+    def add_section(label: str, entries: List[str], limit: int, empty: str) -> None:
+        lines.extend(("", label))
+        lines.extend(f"- {' '.join(entry.split())}" for entry in (entries[:limit] or [empty]))
+        if len(entries) > limit:
+            lines.append(f"- {len(entries) - limit} more in this briefing window.")
+
     if "email" not in topics:
-        lines.append(f"**Emails ({len(email_items)}):**")
-        if email_items:
-            lines.extend(f"- {item['sender']}: {item['subject']}" for item in email_items[:5])
-        else:
-            lines.append(f"- Unavailable ({email_err})" if email_err else "- No new emails in the last 24h.")
+        email_lines = [
+            f"{item['sender']} — {item['subject']}" + (f" ({item['time']})" if item.get("time") else "")
+            for item in email_items
+        ]
+        add_section(
+            "Unread inbox · last 24 hours", email_lines, 5,
+            "Gmail unavailable. Check the Gmail connection." if email_err else "No unread inbox mail.",
+        )
 
     if "calendar" not in topics:
-        lines.append(f"\n**Calendar ({len(cal_items)}):**")
-        if cal_items:
-            for item in cal_items[:5]:
-                when = f" ({item['time']})" if item.get("time") else ""
-                lines.append(f"- {item['title']}{when}")
-        else:
-            lines.append(f"- Unavailable ({cal_err})" if cal_err else "- No upcoming events in the next 24h.")
+        calendar_lines = [
+            f"{item['title']}" + (f" ({item['time']})" if item.get("time") else "")
+            for item in cal_items
+        ]
+        add_section(
+            "Calendar · next 24 hours", calendar_lines, 5,
+            "Google Calendar unavailable. Check the Calendar connection." if cal_err else "No upcoming events.",
+        )
 
     if "tasks" not in topics:
-        lines.append(f"\n**Remaining Tasks ({len(active_tasks)}):**")
-        if active_tasks:
-            for task in active_tasks[:8]:
-                when = f" (remind {task['remind_at_ist']})" if task.get("remind_at_ist") else ""
-                lines.append(f"- {task['title']}{when}")
-        else:
-            lines.append("- No pending tasks.")
+        task_lines = []
+        for task in active_tasks:
+            dates = [
+                f"{label} {task[key]}" for label, key in
+                (("due", "due_at_ist"), ("reminder", "remind_at_ist")) if task.get(key)
+            ]
+            task_lines.append(task["title"] + (f" ({' · '.join(dates)})" if dates else ""))
+        add_section("Pending tasks", task_lines, 5, "No pending tasks.")
 
     body = "\n".join(lines)
     speech_items = [
@@ -377,12 +435,13 @@ def collect_briefing_summary(
     ]
     speak_parts = [f"Here is your {slot_label} briefing."]
     for source, count, label in (
-        ("email", len(email_items), "recent emails"),
+        ("email", len(email_items), "unread inbox emails"),
         ("calendar", len(cal_items), "upcoming calendar events"),
         ("tasks", len(active_tasks), "remaining tasks"),
     ):
         if source not in topics:
-            speak_parts.append(f"{count} {label}.")
+            unavailable = {"email": email_err, "calendar": cal_err}.get(source)
+            speak_parts.append(f"{source.capitalize()} unavailable." if unavailable else f"{count} {label}.")
     if active_tasks:
         speak_parts.append("Top task: " + active_tasks[0]["title"] + ".")
     speak_text = " ".join(speak_parts)
@@ -611,7 +670,7 @@ class PersonalService:
                     pending = self._approvals.queue_action(
                         action_type="outbound_email_approval",
                         description=f"Approve outbound {kind} email containing flagged content ({', '.join(reasons)})",
-                        payload={"subject": f"OpenJarvis: {title}", "body": body, "reasons": reasons},
+                        payload={"subject": f"Igris: {title}", "body": body, "reasons": reasons},
                         permission_key=f"outbound_email:{digest_hash}",
                         tier=TIER_HIGH,
                         ttl_hours=6,
@@ -624,7 +683,7 @@ class PersonalService:
                     }
                 else:
                     try:
-                        channels["email"] = self._email_fn(f"OpenJarvis: {title}", body)
+                        channels["email"] = self._email_fn(f"Igris: {title}", body)
                     except Exception as exc:
                         logger.warning("Self-email delivery failed: %s", exc)
                         channels["email"] = {"enabled": True, "status": "error", "error": type(exc).__name__}

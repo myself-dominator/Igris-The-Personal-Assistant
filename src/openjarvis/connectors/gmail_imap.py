@@ -12,7 +12,7 @@ import email as email_lib
 import imaplib
 import logging
 import ssl
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.header import decode_header
 from email.utils import parsedate_to_datetime
 from imaplib import IMAP4
@@ -357,6 +357,7 @@ class GmailIMAPConnector(BaseConnector):
         *,
         since: Optional[datetime] = None,
         cursor: Optional[str] = None,
+        unread_only: bool = False,
     ) -> Iterator[Document]:
         em, pw = self._resolve_credentials()
         if not em or not pw:
@@ -368,6 +369,8 @@ class GmailIMAPConnector(BaseConnector):
             if isinstance(exc, (IMAP4.error, ValueError)):
                 self._credentials_validated = False
             logger.error("IMAP login failed: %s", exc)
+            if unread_only:
+                raise
             return
 
         synced = 0
@@ -375,9 +378,14 @@ class GmailIMAPConnector(BaseConnector):
             uidvalidity = str(getattr(imap, _UIDVALIDITY_ATTRIBUTE))
             # SEARCH ALL is deliberate: pipeline dedup makes a complete scan
             # safe while avoiding gaps after an interrupted backfill.
-            status, data = imap.uid("SEARCH", None, "ALL")
+            criteria = ["UNSEEN"] if unread_only else ["ALL"]
+            if unread_only and since is not None:
+                criteria.extend(("SINCE", (since - timedelta(days=1)).strftime("%d-%b-%Y")))
+            status, data = imap.uid("SEARCH", None, *criteria)
             if status != "OK" or not data or data[0] is None:
-                logger.error("IMAP UID SEARCH ALL failed: %s", status)
+                logger.error("IMAP UID SEARCH failed: %s", status)
+                if unread_only:
+                    raise IMAP4.error("Could not list unread inbox messages")
                 return
             message_uids = data[0].split() if data[0] else []
             self._items_total = len(message_uids)
@@ -448,6 +456,9 @@ class GmailIMAPConnector(BaseConnector):
                 to = _decode_header(msg.get("To", ""))
                 body = _extract_text_body(msg)
                 timestamp = _parse_date(msg)
+                if unread_only and since is not None and timestamp.astimezone() < since.astimezone():
+                    index += 1
+                    continue
                 uid_text = message_uid.decode("ascii", errors="replace")
                 message_id = _decode_header(msg.get("Message-ID", "")) or (
                     f"{uidvalidity}:{uid_text}"
