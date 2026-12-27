@@ -1,40 +1,12 @@
-"""Central, env-aware resolution of OpenJarvis' home directory.
-
-OpenJarvis keeps all of its runtime state (config, databases, caches, logs,
-credentials, skills, recipes, …) under a single root so it never clutters the
-user's home directory beyond one directory. That root is resolved here, with
-the following precedence (highest first):
-
-1. ``$OPENJARVIS_HOME`` — explicit override (also honored by the shell
-   installer, see ``scripts/install/install.sh``).
-2. ``$XDG_DATA_HOME/openjarvis`` — when ``$XDG_DATA_HOME`` is set, follow the
-   XDG Base Directory spec by nesting a single ``openjarvis`` directory under
-   it. We deliberately use ONE directory rather than splitting across XDG
-   config/data/cache so the install tree stays self-contained and relocatable.
-3. ``~/.openjarvis`` — the historical default. With no env vars set, the
-   resolved path is exactly this, so existing installs are untouched.
-
-``config.py`` re-exports :func:`get_config_dir` results through the legacy
-``DEFAULT_CONFIG_DIR``/``DEFAULT_CONFIG_PATH`` names (computed dynamically) so
-the ~45 modules that import those names keep working while honoring the
-override. Modules that previously hardcoded ``Path.home() / ".openjarvis"``
-should call :func:`get_config_dir` (or :func:`get_data_dir` /
-:func:`get_cache_dir`) instead.
-
-Defense in depth: the resolved root must never live inside the OpenJarvis
-source tree (a misconfigured ``$OPENJARVIS_HOME`` pointing at the repo would
-otherwise scatter runtime artifacts into the working tree). This mirrors the
-guard in ``learning/spec_search/storage/paths.py`` and fails loudly per
-REVIEW.md's no-silent-failure discipline.
-"""
+"""Resolve Igris settings, databases, and caches under one home directory."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
 
-_DEFAULT_DIR_NAME = ".openjarvis"
-_XDG_SUBDIR_NAME = "openjarvis"
+_DEFAULT_DIR_NAME = ".igris"
+_XDG_SUBDIR_NAME = "igris"
 
 
 class ConfigurationError(RuntimeError):
@@ -71,32 +43,34 @@ def _reject_source_tree(path: Path) -> Path:
             pass  # Good — not inside the source tree.
         else:
             raise ConfigurationError(
-                f"OpenJarvis home ({path}) is inside the source tree "
+                f"Igris home ({path}) is inside the source tree "
                 f"({source_root}). OpenJarvis refuses to write runtime state "
-                "inside its own repo. Set OPENJARVIS_HOME (or XDG_DATA_HOME) "
-                "to a directory outside the repo (default: ~/.openjarvis)."
+                "inside its own repo. Set IGRIS_HOME (or XDG_DATA_HOME) "
+                "to a directory outside the repo (default: ~/.igris)."
             )
     return path
 
 
 def get_config_dir() -> Path:
-    """Resolve OpenJarvis' single root directory, honoring env overrides.
+    """Use IGRIS_HOME, the legacy override, XDG_DATA_HOME, or the user home.
 
-    Precedence: ``$OPENJARVIS_HOME`` > ``$XDG_DATA_HOME/openjarvis`` >
-    ``~/.openjarvis``. The result is always absolute and is rejected if it
-    falls inside the OpenJarvis source tree.
+    Reuse an existing legacy directory unless the preferred directory has
+    already been prepared. This lookup never moves or creates user data.
     """
-    env_home = os.environ.get("OPENJARVIS_HOME")
+    env_home = os.environ.get("IGRIS_HOME") or os.environ.get("OPENJARVIS_HOME")
     if env_home:
         resolved = Path(env_home).expanduser().resolve()
         return _reject_source_tree(resolved)
 
     xdg_data = os.environ.get("XDG_DATA_HOME")
     if xdg_data:
-        resolved = (Path(xdg_data).expanduser() / _XDG_SUBDIR_NAME).resolve()
-        return _reject_source_tree(resolved)
-
-    return (Path.home() / _DEFAULT_DIR_NAME).resolve()
+        parent = Path(xdg_data).expanduser()
+        preferred, legacy = parent / _XDG_SUBDIR_NAME, parent / "openjarvis"
+    else:
+        parent = Path.home()
+        preferred, legacy = parent / _DEFAULT_DIR_NAME, parent / ".openjarvis"
+    root = legacy if not preferred.exists() and legacy.is_dir() else preferred
+    return _reject_source_tree(root.resolve())
 
 
 def get_config_path() -> Path:

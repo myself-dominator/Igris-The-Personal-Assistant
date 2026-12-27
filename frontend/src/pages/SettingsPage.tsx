@@ -38,7 +38,7 @@ import {
   type InferenceSource,
   type MemoryStats,
 } from '../lib/api';
-import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
+import { igrisUpdaterConfigured, isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
 
@@ -993,8 +993,7 @@ export function SettingsPage() {
             </SettingRow>
           </Section>
 
-          {/* Updates */}
-          <Section title="Updates">
+          {isTauri() && igrisUpdaterConfigured && <Section title="Updates">
             <SettingRow label="Auto-update" description="Check for new desktop builds automatically every 30 minutes">
               <button
                 onClick={() => handleAutoUpdateToggle(!autoUpdateEnabled)}
@@ -1024,7 +1023,7 @@ export function SettingsPage() {
                 {updateCheckState === 'idle' && 'Check now'}
               </button>
             </SettingRow>
-          </Section>
+          </Section>}
 
           <Section title="Privacy">
             <SettingRow label="Data sharing" description="Manage optional usage analytics and leaderboard sharing">

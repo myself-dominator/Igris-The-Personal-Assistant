@@ -20,9 +20,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'Igris-OpenJarvis'
+$taskName = 'Igris'
+$legacyTaskName = 'Igris-OpenJarvis'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$jarvis = Join-Path $projectRoot '.venv\Scripts\jarvis.exe'
+$igris = Join-Path $projectRoot '.venv\Scripts\igris.exe'
+if (-not (Test-Path -LiteralPath $igris)) {
+    $igris = Join-Path $projectRoot '.venv\Scripts\jarvis.exe'
+}
 $ollamaUrl = 'http://127.0.0.1:11434'
 $apiUrl = 'http://127.0.0.1:8000'
 $webUrl = 'http://127.0.0.1:5173'
@@ -109,8 +113,8 @@ function Connect-TaskScheduler {
     return $scheduler
 }
 
-function Get-StartupTask($Folder) {
-    try { return $Folder.GetTask($taskName) }
+function Get-StartupTask($Folder, [string] $Name = $taskName) {
+    try { return $Folder.GetTask($Name) }
     catch {
         # Task Scheduler returns HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND).
         if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
@@ -120,7 +124,11 @@ function Get-StartupTask($Folder) {
 
 function Get-StartupShortcutPath {
     $startupDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
-    if ($startupDirectory) { return (Join-Path $startupDirectory 'Igris-OpenJarvis.lnk') }
+    if ($startupDirectory) {
+        $legacy = Join-Path $startupDirectory 'Igris-OpenJarvis.lnk'
+        if (Test-Path -LiteralPath $legacy) { return $legacy }
+        return (Join-Path $startupDirectory 'Igris.lnk')
+    }
     return $null
 }
 
@@ -185,7 +193,7 @@ function Start-IgrisService([string] $Service) {
         }
 
         'Igris API' {
-            $process = Start-HiddenProcess $jarvis @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
+            $process = Start-HiddenProcess $igris @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
             $process.WaitForExit(30000) | Out-Null
             if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
                 throw "Igris could not start. See $logDirectory\backend-launch.err.log."
@@ -310,7 +318,7 @@ switch ($Command) {
         if (Test-Service 'Web app') { Play-IgrisSignInBriefing }
     }
     'install' {
-        if (-not (Test-Path -LiteralPath $jarvis)) { throw "Igris is not installed in $projectRoot\.venv." }
+        if (-not (Test-Path -LiteralPath $igris)) { throw "Igris is not installed in $projectRoot\.venv." }
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" run"
@@ -335,9 +343,18 @@ switch ($Command) {
             $settings.StartWhenAvailable = $true
             $settings.MultipleInstances = 2  # Ignore a duplicate start
             $settings.ExecutionTimeLimit = 'PT0S'
-            $task = $scheduler.GetFolder('\').RegisterTaskDefinition($taskName, $definition, 6, $user, $null, 3, $null)
+            $folder = $scheduler.GetFolder('\')
+            # Reuse a registration from an older release until it is retired
+            # explicitly. Registering a second logon trigger would start twice.
+            $existingTask = Get-StartupTask $folder
+            if (-not $existingTask) {
+                $existingTask = Get-StartupTask $folder $legacyTaskName
+                if ($existingTask) { $taskName = $legacyTaskName }
+            }
+            $task = $folder.RegisterTaskDefinition($taskName, $definition, 6, $user, $null, 3, $null)
         } catch {
             $taskError = $_.Exception.GetBaseException().Message
+            if ($existingTask) { throw "Could not update the existing Igris startup task: $taskError" }
             $shortcutPath = Get-StartupShortcutPath
             if (-not $shortcutPath) { throw "Task Scheduler: $taskError. The Windows Startup folder is unavailable." }
             try {
@@ -380,7 +397,9 @@ switch ($Command) {
     }
     'status' {
         try {
-            $task = Get-StartupTask ((Connect-TaskScheduler).GetFolder('\'))
+            $folder = (Connect-TaskScheduler).GetFolder('\')
+            $task = Get-StartupTask $folder
+            if (-not $task) { $task = Get-StartupTask $folder $legacyTaskName }
             if ($task) {
                 $state = @('unknown', 'disabled', 'queued', 'ready', 'running')[[int]$task.State]
                 Write-Host "Startup task: $state (last result $($task.LastTaskResult))"
@@ -407,11 +426,13 @@ switch ($Command) {
         }
         try {
             $folder = (Connect-TaskScheduler).GetFolder('\')
-            $task = Get-StartupTask $folder
-            if ($task) {
-                if ($task.State -eq 4) { $task.Stop(0) }
-                $folder.DeleteTask($taskName, 0)
-                Write-Host "Removed $taskName."
+            foreach ($name in @($taskName, $legacyTaskName)) {
+                $task = Get-StartupTask $folder $name
+                if ($task) {
+                    if ($task.State -eq 4) { $task.Stop(0) }
+                    $folder.DeleteTask($name, 0)
+                    Write-Host "Removed $name."
+                }
             }
         } catch { Write-Warning "Could not check Task Scheduler: $($_.Exception.GetBaseException().Message)" }
     }

@@ -6,7 +6,6 @@ import {
   Terminal,
   Globe,
   Monitor,
-  Apple,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -18,54 +17,7 @@ import {
 } from 'lucide-react';
 import { isTauri, checkHealth } from '../lib/api';
 
-const GITHUB_BASE =
-  'https://github.com/open-jarvis/OpenJarvis/releases/latest/download';
-
-interface Platform {
-  id: string;
-  label: string;
-  shortLabel: string;
-  file: string;
-  icon: typeof Apple;
-}
-
-const PLATFORMS: Platform[] = [
-  {
-    id: 'mac-arm',
-    label: 'macOS (Apple Silicon)',
-    shortLabel: 'macOS (Apple Silicon)',
-    file: 'OpenJarvis_universal.dmg',
-    icon: Apple,
-  },
-  {
-    id: 'mac-intel',
-    label: 'macOS (Intel)',
-    shortLabel: 'macOS (Intel)',
-    file: 'OpenJarvis_universal.dmg',
-    icon: Apple,
-  },
-  {
-    id: 'windows',
-    label: 'Windows (64-bit)',
-    shortLabel: 'Windows (64-bit)',
-    file: 'OpenJarvis_x64-setup.exe',
-    icon: Monitor,
-  },
-  {
-    id: 'linux-deb',
-    label: 'Linux (DEB)',
-    shortLabel: 'Linux (DEB)',
-    file: 'OpenJarvis_amd64.deb',
-    icon: Terminal,
-  },
-  {
-    id: 'linux-rpm',
-    label: 'Linux (RPM)',
-    shortLabel: 'Linux (RPM)',
-    file: 'OpenJarvis_x86_64.rpm',
-    icon: Terminal,
-  },
-];
+const IGRIS_RELEASES_URL = "https://github.com/myself-dominator/Igris-as-Jarvis/releases";
 
 type DeployContext = 'hosted' | 'desktop' | 'selfhosted';
 
@@ -76,30 +28,6 @@ function detectContext(): DeployContext {
     return 'selfhosted';
   }
   return 'hosted';
-}
-
-function detectPlatform(): string {
-  const ua = navigator.userAgent.toLowerCase();
-  const platform = navigator.platform?.toLowerCase() || '';
-
-  if (platform.includes('mac') || ua.includes('macintosh')) {
-    try {
-      const canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl');
-      if (gl) {
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        if (ext) {
-          const renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-          if (renderer && /apple m/i.test(renderer)) return 'mac-arm';
-        }
-      }
-    } catch {}
-    return 'mac-arm';
-  }
-  if (platform.includes('win') || ua.includes('windows')) return 'windows';
-  if (ua.includes('ubuntu') || ua.includes('debian')) return 'linux-deb';
-  if (ua.includes('linux')) return 'linux-deb';
-  return 'mac-arm';
 }
 
 function CodeBlock({ code }: { code: string }) {
@@ -321,9 +249,6 @@ function DesktopView() {
 // Self-hosted view: running on localhost (manual setup)
 // ---------------------------------------------------------------------------
 function SelfHostedView() {
-  const detectedId = useMemo(() => detectPlatform(), []);
-  const primary = PLATFORMS.find((p) => p.id === detectedId) || PLATFORMS[0];
-  const others = PLATFORMS.filter((p) => p.id !== primary.id);
 
   return (
     <>
@@ -366,37 +291,20 @@ function SelfHostedView() {
             </h2>
           </div>
           <p className="text-xs mb-6" style={{ color: 'var(--color-text-tertiary)' }}>
-            Upstream installers are for OpenJarvis. Use the source setup below for Igris.
+            Check Igris releases for a desktop installer, or use the source setup below.
           </p>
 
           <a
-            href={`${GITHUB_BASE}/${primary.file}`}
+            href={IGRIS_RELEASES_URL}
             className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl text-sm font-medium transition-opacity cursor-pointer"
             style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
             onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.9')}
             onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
           >
             <Download size={18} />
-            Download for {primary.label}
+            View Igris releases
           </a>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-              Or
-            </span>
-            {others.map((p) => (
-              <a
-                key={p.id}
-                href={`${GITHUB_BASE}/${p.file}`}
-                className="text-[11px] underline underline-offset-2 transition-colors"
-                style={{ color: 'var(--color-text-secondary)' }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-accent)')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--color-text-secondary)')}
-              >
-                {p.shortLabel}
-              </a>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -410,7 +318,7 @@ function SelfHostedView() {
           <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
             Then get started:
           </p>
-          <CodeBlock code={"jarvis init\njarvis doctor\njarvis chat"} />
+          <CodeBlock code={"igris init\nigris doctor\nigris chat"} />
         </Section>
 
         <Section icon={Globe} title="Browser App (Self-Hosted)">

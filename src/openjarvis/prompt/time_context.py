@@ -6,7 +6,7 @@ answer "08:54 UTC" as "10:54" for a user in Cairo.
 
 The zone comes from, in order:
 
-1. the request, via the ``X-OpenJarvis-Timezone`` header the web UI sends
+1. the request, via the ``X-Igris-Timezone`` header the web UI sends
    with chat and agent requests (the device's zone, or the one picked in
    Settings);
 2. ``[system_prompt] timezone`` in config.toml;
@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, tzinfo
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-TIMEZONE_HEADER = "x-openjarvis-timezone"
+TIMEZONE_HEADER = "x-igris-timezone"
 
 _request_timezone: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "openjarvis_request_timezone", default=None

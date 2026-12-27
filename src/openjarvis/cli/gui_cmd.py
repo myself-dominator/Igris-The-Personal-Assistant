@@ -467,14 +467,14 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
     """Start the browser-based graphical mode in the default browser.
 
     This command is intended for source checkouts. For an installed desktop
-    application, launch OpenJarvis from the operating system menu instead.
+    application, launch Igris from the operating system menu instead.
     """
     console = Console(stderr=True)
     frontend = _frontend_dir()
     if frontend is None:
         raise click.ClickException(
             "The graphical frontend is not available in this installation. "
-            "Download the OpenJarvis desktop app or run this command "
+            "Launch the Igris desktop app or run this command "
             "from a source checkout."
         )
     npm = shutil.which("npm") or shutil.which("npm.cmd")

@@ -13,10 +13,11 @@ from openjarvis.prompt.time_context import (
 __all__ = ["TimezoneMiddleware"]
 
 _HEADER = TIMEZONE_HEADER.encode("latin-1")
+_LEGACY_HEADER = b"x-openjarvis-timezone"
 
 
 class TimezoneMiddleware:
-    """Expose ``X-OpenJarvis-Timezone`` to prompt builders for one request.
+    """Expose ``X-Igris-Timezone`` to prompt builders for one request.
 
     A plain ASGI middleware, so the value is set in the same context the
     endpoint and its streaming body run in. Unknown zones are ignored.
@@ -34,6 +35,8 @@ class TimezoneMiddleware:
             if key == _HEADER:
                 value = raw.decode("latin-1").strip()
                 break
+            if key == _LEGACY_HEADER and value is None:
+                value = raw.decode("latin-1").strip()
         token = set_request_timezone(value)
         try:
             await self.app(scope, receive, send)

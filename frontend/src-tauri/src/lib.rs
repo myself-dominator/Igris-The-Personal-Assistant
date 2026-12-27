@@ -289,7 +289,7 @@ fn resolve_bin(name: &str) -> String {
 /// then walks up from the executable before probing common clone locations.
 fn find_project_root() -> Option<std::path::PathBuf> {
     // 1. Explicit env var override
-    if let Ok(root) = std::env::var("OPENJARVIS_ROOT") {
+    if let Ok(root) = std::env::var("IGRIS_ROOT").or_else(|_| std::env::var("OPENJARVIS_ROOT")) {
         let path = std::path::PathBuf::from(&root);
         if path.join("pyproject.toml").exists() {
             return Some(path);
@@ -307,6 +307,9 @@ fn find_project_root() -> Option<std::path::PathBuf> {
     // 3. Fallback: well-known direct paths
     let home = home_dir();
     let direct = [
+        format!("{home}/Documents/Repos/Igris"),
+        format!("{home}/Igris"),
+        format!("{home}/Documents/Repos/OpenJarvis"),
         format!("{home}/OpenJarvis"),
         format!("{home}/projects/hazy/OpenJarvis"),
         format!("{home}/projects/OpenJarvis"),
@@ -504,7 +507,7 @@ impl Default for SetupStatus {
     fn default() -> Self {
         Self {
             phase: "awaiting_source".into(),
-            detail: "Choose where OpenJarvis should run models.".into(),
+            detail: "Choose where Igris should run models.".into(),
             ollama_ready: false,
             server_ready: false,
             model_ready: false,
@@ -894,7 +897,7 @@ fn prepare_subprocess_for_appimage(cmd: &mut tokio::process::Command) {
 fn format_uv_sync_spawn_error(root: &std::path::Path, uv_bin: &str, err: &str) -> String {
     format!(
         "Could not run `uv sync`: {}. Verify uv is installed at \
-         `{}` and the OpenJarvis repo is at `{}`.",
+         `{}` and the Igris repository is at `{}`.",
         err,
         uv_bin,
         root.display(),
@@ -1029,7 +1032,7 @@ fn port_owner_hint() -> String {
 fn format_port_unavailable(port: u16, reason: &str) -> String {
     format!(
         "Port {} is not available: {}. Stop the process using that port or \
-         change the OpenJarvis port, then relaunch.\n\nTo identify it:\n  {}",
+         change the Igris port, then relaunch.\n\nTo identify it:\n  {}",
         port,
         reason,
         port_owner_hint(),
@@ -1296,15 +1299,15 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             return;
         }
 
-        let target_path = std::path::PathBuf::from(home_dir()).join("OpenJarvis");
+        let target_path = std::path::PathBuf::from(home_dir()).join("Igris");
         let clone_target = target_path.display().to_string();
 
         // If the directory exists but is not a valid project, don't overwrite
         if target_path.exists() && !target_path.join("pyproject.toml").exists() {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "{} exists but is not a valid OpenJarvis project. \
-                 Remove it and relaunch, or set OPENJARVIS_ROOT to the correct path.",
+                "{} exists but is not a valid Igris project. \
+                 Remove it and relaunch, or set IGRIS_ROOT to the correct path.",
                 clone_target,
             ));
             return;
@@ -1312,7 +1315,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
         {
             let mut s = status.lock().await;
-            s.detail = "Downloading OpenJarvis (first launch)...".into();
+            s.detail = "Downloading Igris (first launch)...".into();
         }
 
         let mut clone_cmd = tokio::process::Command::new(&git_bin);
@@ -1321,7 +1324,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 "clone",
                 "--depth",
                 "1",
-                "https://github.com/open-jarvis/OpenJarvis.git",
+                "--branch",
+                "Test",
+                "https://github.com/myself-dominator/Igris-as-Jarvis.git",
                 &clone_target,
             ])
             .stdout(std::process::Stdio::null())
@@ -1338,8 +1343,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let stderr = String::from_utf8_lossy(&output.stderr);
                     let mut s = status.lock().await;
                     s.error = Some(format!(
-                        "Failed to download OpenJarvis: {}. \
-                         Clone manually: git clone https://github.com/open-jarvis/OpenJarvis.git {}",
+                        "Failed to download Igris: {}. \
+                         Clone manually: git clone --branch Test https://github.com/myself-dominator/Igris-as-Jarvis.git {}",
                         stderr.trim(),
                         clone_target,
                     ));
@@ -1348,8 +1353,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 Err(e) => {
                     let mut s = status.lock().await;
                     s.error = Some(format!(
-                        "Failed to download OpenJarvis: {}. \
-                         Clone manually: git clone https://github.com/open-jarvis/OpenJarvis.git {}",
+                        "Failed to download Igris: {}. \
+                         Clone manually: git clone --branch Test https://github.com/myself-dominator/Igris-as-Jarvis.git {}",
                         e, clone_target,
                     ));
                     return;
@@ -1426,7 +1431,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                         Ok(true) => {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
-                                "An API server is already running on port {}, but OpenJarvis cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
+                                "An API server is already running on port {}, but Igris cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
                                 JARVIS_PORT,
                             ));
                             return;
@@ -1479,7 +1484,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
-                     OpenJarvis port, then relaunch.\n\nTo identify it:\n  {}",
+                     Igris port, then relaunch.\n\nTo identify it:\n  {}",
                     JARVIS_PORT,
                     resp.status(),
                     port_owner_hint(),
@@ -1589,7 +1594,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     let mut cmd = tokio::process::Command::new(&uv_bin);
     let mut serve_argv: Vec<String> = vec![
         "run".into(),
-        "jarvis".into(),
+        "igris".into(),
         "serve".into(),
         "--port".into(),
         JARVIS_PORT.to_string(),
@@ -1643,7 +1648,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(format!(
                 "Could not start jarvis server: {}. \
-                 Make sure uv is installed (https://astral.sh/uv) and the OpenJarvis repo is cloned at {}",
+                 Make sure uv is installed (https://astral.sh/uv) and the Igris repository is cloned at {}",
                 e,
                 root.display(),
             ));
@@ -1688,7 +1693,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     "Jarvis server exited (code {}) before becoming ready.\n\n\
                      No stderr output. Check that:\n\
                      1. uv is installed ({})\n\
-                     2. The OpenJarvis repo is at {}\n\
+                     2. The Igris repository is at {}\n\
                      3. 'uv sync' completes in that directory",
                     code_str,
                     uv_bin,
@@ -1709,7 +1714,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 format!(
                     "Jarvis server did not become ready within 10 minutes. Check that:\n\
                      1. uv is installed ({})\n\
-                     2. The OpenJarvis repo is at {}\n\
+                     2. The Igris repository is at {}\n\
                      3. Run 'uv sync' in that directory",
                     uv_bin,
                     root.display(),
@@ -1772,7 +1777,7 @@ async fn start_backend(
 ) -> Result<(), String> {
     if read_configured_inference_config().is_none() {
         *status.lock().await = SetupStatus::default();
-        return Err("Choose an inference source before starting OpenJarvis.".into());
+        return Err("Choose an inference source before starting Igris.".into());
     }
     let b = backend.inner().clone();
     let s = status.inner().clone();
@@ -1979,7 +1984,7 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
     let uv_bin = resolve_bin("uv");
 
-    let mut cmd_args = vec!["run".to_string(), "jarvis".to_string()];
+    let mut cmd_args = vec!["run".to_string(), "igris".to_string()];
     cmd_args.extend(args.iter().cloned());
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
@@ -2188,6 +2193,34 @@ const MANAGED_CLOUD_KEY_NAMES: &[&str] = &[
     "MINIMAX_API_KEY",
     "TAVILY_API_KEY",
 ];
+
+fn igris_state_dir() -> std::path::PathBuf {
+    let home = std::path::PathBuf::from(home_dir());
+    let expand_home = |value: std::ffi::OsString| {
+        let path = std::path::PathBuf::from(value);
+        match path.strip_prefix("~") {
+            Ok(suffix) => home.join(suffix),
+            Err(_) => path,
+        }
+    };
+    for key in ["IGRIS_HOME", "OPENJARVIS_HOME"] {
+        if let Some(value) = std::env::var_os(key).filter(|value| !value.is_empty()) {
+            return expand_home(value);
+        }
+    }
+    let (preferred, legacy) =
+        if let Some(value) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+            let parent = expand_home(value);
+            (parent.join("igris"), parent.join("openjarvis"))
+        } else {
+            (home.join(".igris"), home.join(".openjarvis"))
+        };
+    if !preferred.exists() && legacy.is_dir() {
+        legacy
+    } else {
+        preferred
+    }
+}
 
 /// Legacy path used by older desktop builds. New saves never write here.
 fn legacy_cloud_keys_path() -> std::path::PathBuf {
@@ -2590,9 +2623,7 @@ fn legacy_config_is_confirmed() -> bool {
 
 /// Path to the inference-source config (~/.openjarvis/inference.json).
 fn inference_config_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(home_dir())
-        .join(".openjarvis")
-        .join("inference.json")
+    igris_state_dir().join("inference.json")
 }
 
 fn remove_inference_config_at(path: &std::path::Path) -> Result<(), String> {
@@ -2919,9 +2950,7 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
 /// The `<ENGINE>_HOST` env var is unreliable — it is shadowed by the engine's
 /// non-empty default host in the Python layer — so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
-    let path = std::path::PathBuf::from(home_dir())
-        .join(".openjarvis")
-        .join("config.toml");
+    let path = igris_state_dir().join("config.toml");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -3008,9 +3037,7 @@ mod native_overlay {
     // ------------------------------------------------------------------
 
     fn conversation_path() -> std::path::PathBuf {
-        std::path::PathBuf::from(super::home_dir())
-            .join(".openjarvis")
-            .join("overlay-conversation.json")
+        super::igris_state_dir().join("overlay-conversation.json")
     }
 
     pub fn load_conversation() -> String {
@@ -3402,7 +3429,7 @@ pub fn run() {
             let health = MenuItemBuilder::with_id("health", "Health: starting...")
                 .enabled(false)
                 .build(app)?;
-            let quit = MenuItemBuilder::with_id("quit", "Quit OpenJarvis").build(app)?;
+            let quit = MenuItemBuilder::with_id("quit", "Quit Igris").build(app)?;
 
             let menu = MenuBuilder::new(app)
                 .item(&show)
@@ -3414,7 +3441,7 @@ pub fn run() {
 
             let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("OpenJarvis")
+                .tooltip("Igris")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => {
@@ -3500,7 +3527,7 @@ pub fn run() {
             get_overlay_conversation,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building OpenJarvis Desktop")
+        .expect("error while building Igris Desktop")
         .run(move |_app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let b = backend.clone();
@@ -3597,7 +3624,7 @@ mod tests {
         std::fs::write(bundled_checkout.join("pyproject.toml"), "[project]\n").unwrap();
         std::fs::write(unrelated_clone.join("pyproject.toml"), "[project]\n").unwrap();
 
-        let exe = install_dir.join("openjarvis-desktop.exe");
+        let exe = install_dir.join("igris-desktop.exe");
         assert_eq!(project_root_near_executable(&exe), Some(bundled_checkout));
 
         std::fs::remove_dir_all(root).unwrap();
@@ -3610,7 +3637,7 @@ mod tests {
         std::fs::create_dir_all(&exe_dir).unwrap();
         std::fs::write(root.join("pyproject.toml"), "[project]\n").unwrap();
 
-        let exe = exe_dir.join("openjarvis-desktop");
+        let exe = exe_dir.join("igris-desktop");
         assert_eq!(project_root_near_executable(&exe), Some(root.clone()));
 
         std::fs::remove_dir_all(root).unwrap();

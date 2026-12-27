@@ -253,8 +253,8 @@ def create_app(
     )
 
     app = FastAPI(
-        title="OpenJarvis API",
-        description="OpenAI-compatible API server for OpenJarvis",
+        title="Igris API",
+        description="OpenAI-compatible API server for Igris",
         version="0.1.0",
     )
 
@@ -520,7 +520,7 @@ def create_app(
     except Exception as exc:
         logger.debug("Security middleware init skipped: %s", exc)
 
-    # Per-request user time zone for prompts (X-OpenJarvis-Timezone)
+    # Per-request user time zone for prompts (X-Igris-Timezone)
     from openjarvis.server.timezone_middleware import TimezoneMiddleware
 
     app.add_middleware(TimezoneMiddleware)

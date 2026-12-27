@@ -18,6 +18,7 @@ from openjarvis.core import paths
 def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Remove every env var that influences home resolution."""
     for var in (
+        "IGRIS_HOME",
         "OPENJARVIS_HOME",
         "XDG_DATA_HOME",
         "XDG_CONFIG_HOME",
@@ -30,12 +31,15 @@ class TestGetConfigDir:
     """Precedence and backward compatibility of get_config_dir()."""
 
     def test_default_when_unset_is_legacy_dir(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Backward-compat: with nothing set, the resolved dir is exactly the
-        # historical ~/.openjarvis so existing installs are untouched.
         _clear_env(monkeypatch)
-        assert paths.get_config_dir() == (Path.home() / ".openjarvis").resolve()
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        assert paths.get_config_dir() == (tmp_path / ".igris").resolve()
+        (tmp_path / ".openjarvis").mkdir()
+        assert paths.get_config_dir() == (tmp_path / ".openjarvis").resolve()
+        (tmp_path / ".igris").mkdir()
+        assert paths.get_config_dir() == (tmp_path / ".igris").resolve()
 
     def test_respects_openjarvis_home(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -51,7 +55,7 @@ class TestGetConfigDir:
         _clear_env(monkeypatch)
         monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
         # Single nested 'openjarvis' dir under XDG_DATA_HOME.
-        assert paths.get_config_dir() == (tmp_path / "openjarvis").resolve()
+        assert paths.get_config_dir() == (tmp_path / "igris").resolve()
 
     def test_openjarvis_home_wins_over_xdg(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -61,6 +65,8 @@ class TestGetConfigDir:
         monkeypatch.setenv("OPENJARVIS_HOME", str(oj))
         monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg_loses"))
         assert paths.get_config_dir() == oj.resolve()
+        monkeypatch.setenv("IGRIS_HOME", str(tmp_path / "igris_override"))
+        assert paths.get_config_dir() == (tmp_path / "igris_override").resolve()
 
     def test_expands_user_in_openjarvis_home(
         self, monkeypatch: pytest.MonkeyPatch
@@ -104,7 +110,7 @@ class TestDerivedDirs:
     ) -> None:
         _clear_env(monkeypatch)
         monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-        assert paths.get_cache_dir() == (tmp_path / "openjarvis" / "cache").resolve()
+        assert paths.get_cache_dir() == (tmp_path / "igris" / "cache").resolve()
 
 
 class TestSourceTreeRejection:
