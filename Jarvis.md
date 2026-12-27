@@ -10,7 +10,7 @@ Igris uses `igris` for the Python package and CLI, `igris_rust` for the native e
 
 For existing data, stop the launcher and local services before running the [Windows migration](deploy/windows/README.md#upgrade-an-existing-installation). The script checks the copy and SQLite databases before putting the data in the new directory. Keep the original private data as a rollback copy until you verify the new installation. Browser settings migrate at the same origin. The desktop copies each previous key into the Igris credential store when the key is first used. Older deep links and timezone headers can still be read.
 
-Verification covered 212 frontend tests, 65 focused Python tests, the Igris CLI help entry point, both web bundles, PowerShell parsing, lockfile metadata, and a migration with synthetic SQLite and connector files. Building the native dependency and running the live Windows cutover remain pending in the restricted development session.
+Verification covered 212 frontend tests, 67 focused Python tests, the Igris CLI help and version entry points, both web bundles, PowerShell parsing, lockfile metadata, and a migration with synthetic SQLite and connector files. Antigravity installed the locked desktop and voice Python dependencies and received HTTP 200 for the API and proxied web smoke tests against synthetic state. The native extension build still fails because the MSVC linker and Windows SDK are unavailable. Install those prerequisites and verify the native build before starting the live cutover.
 
 ## 1. System Architecture
 
