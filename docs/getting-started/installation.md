@@ -92,14 +92,17 @@ cd Igris
 
 **Step 2.** Download and open the desktop app:
 
-| Platform | Download |
-|----------|----------|
-| macOS (Universal) | [:material-download: **Igris.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) |
-| Windows (x64) | [:material-download: **Igris-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) |
-| Windows (ARM64) | [:material-download: **Igris-arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) |
-| Linux (DEB) | [:material-download: **Igris.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) |
-| Linux (RPM) | [:material-download: **Igris.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) |
-| Linux (AppImage) | [:material-download: **Igris.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) |
+!!! note "Igris installers not yet published"
+    Prebuilt Igris desktop binaries will be linked on the [Igris GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page once published. Until then, build Igris from source below. The table below links to **upstream OpenJarvis** installers, not Igris builds.
+
+| Platform | Upstream OpenJarvis Download |
+|----------|------------------------------|
+| macOS (Universal) | [:material-download: **OpenJarvis_universal.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) |
+| Windows (x64) | [:material-download: **OpenJarvis_x64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) |
+| Windows (ARM64) | [:material-download: **OpenJarvis_arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) |
+| Linux (DEB) | [:material-download: **OpenJarvis_amd64.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) |
+| Linux (RPM) | [:material-download: **OpenJarvis_x86_64.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) |
+| Linux (AppImage) | [:material-download: **OpenJarvis_amd64.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) |
 
 The app connects to `http://localhost:8000` automatically.
 
@@ -110,8 +113,8 @@ The app connects to `http://localhost:8000` automatically.
     ```
     This is normal for open-source apps distributed outside the App Store.
 
-!!! tip "All releases"
-    Browse all versions on the [GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page.
+!!! tip "All Igris releases"
+    Check the [Igris GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page for future Igris builds.
 
 ### Build from source
 

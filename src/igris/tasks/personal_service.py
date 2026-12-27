@@ -287,7 +287,7 @@ def _safe_connector_docs(
 
 
 def _is_igris_notification(subject: str) -> bool:
-    return bool(re.match(r"^\s*(?:Igris|Igris):\s*(?:Briefing\b|Reminder:)", subject, re.IGNORECASE))
+    return bool(re.match(r"^\s*(?:Igris|OpenJarvis):\s*(?:Briefing\b|Reminder:)", subject, re.IGNORECASE))
 
 
 def _short_sender(raw_author: str) -> str:

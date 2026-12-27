@@ -23,17 +23,20 @@ processing happens on your local machine — the app connects to the backend you
 
 ### Download
 
-| Platform | Download | Notes |
-|----------|----------|-------|
-| macOS (Universal) | [:material-download: **Igris.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) | Apple Silicon + Intel |
-| Windows (x64) | [:material-download: **Igris-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) | Windows 10+ |
-| Windows (ARM64) | [:material-download: **Igris-arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) | Windows 11 on ARM |
-| Linux (DEB) | [:material-download: **Igris.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) | Ubuntu, Debian |
-| Linux (RPM) | [:material-download: **Igris.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) | Fedora, RHEL |
-| Linux (AppImage) | [:material-download: **Igris.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) | Any distro |
+!!! note "Igris installers not yet published"
+    Prebuilt Igris desktop binaries will be linked on the [Igris GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page once published. Until then, build Igris from source below. The table below links to **upstream OpenJarvis** installers, not Igris builds.
 
-!!! tip "All releases"
-    Browse all versions on the [GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page.
+| Platform | Upstream OpenJarvis Download | Notes |
+|----------|------------------------------|-------|
+| macOS (Universal) | [:material-download: **OpenJarvis_universal.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) | Apple Silicon + Intel |
+| Windows (x64) | [:material-download: **OpenJarvis_x64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) | Windows 10+ |
+| Windows (ARM64) | [:material-download: **OpenJarvis_arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) | Windows 11 on ARM |
+| Linux (DEB) | [:material-download: **OpenJarvis_amd64.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) | Ubuntu, Debian |
+| Linux (RPM) | [:material-download: **OpenJarvis_x86_64.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) | Fedora, RHEL |
+| Linux (AppImage) | [:material-download: **OpenJarvis_amd64.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) | Any distro |
+
+!!! tip "All Igris releases"
+    Check the [Igris GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page for future Igris builds.
 
 ### macOS: "app is damaged" fix
 

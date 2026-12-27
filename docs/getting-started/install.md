@@ -23,13 +23,9 @@ The installer downloads everything for you — including [uv](https://docs.astra
 model. **You don't need to install uv or any other prerequisite first.**
 
 !!! info "Install URL"
-    This script is served straight from the project's own GitHub Pages site,
-    so HTTPS always works. You may also see `https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh`
-    referenced in older docs — that domain is community-operated and has had
-    intermittent TLS issues ([#337](https://github.com/open-jarvis/OpenJarvis/issues/337)).
-    The `open-jarvis.github.io` URL above is the canonical one.
+    This command fetches the Igris installer directly from the `Test` branch on GitHub (`raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh`). Review the downloaded script before running it on a new host.
 
-About 3 minutes on a typical broadband connection. Type `jarvis` to start chatting.
+About 3 minutes on a typical broadband connection. Type `igris` (or `jarvis`) to start chatting.
 
 Before sending any installation analytics, the Bash installer displays a
 dedicated optional-sharing prompt: **Press Enter or Y to consent, or N to

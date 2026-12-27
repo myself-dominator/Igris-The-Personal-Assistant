@@ -34,11 +34,15 @@ class PersonalizationTest(unittest.TestCase):
             self.store, now=now,
             email_fetcher=lambda: ([
                 {"sender": "Example", "subject": "Igris: Reminder: previous notice"},
+                {"sender": "Example", "subject": "OpenJarvis: Reminder: legacy notice"},
+                {"sender": "Example", "subject": "OpenJarvis: Briefing (9:00 PM IST)"},
                 {"sender": "Example", "subject": "<b>Open item</b>"},
             ], "gmail"),
             calendar_fetcher=lambda: ([], "gcalendar:GoogleAuthError"),
         )
         self.assertNotIn("previous notice", summary["body"])
+        self.assertNotIn("legacy notice", summary["body"])
+        self.assertNotIn("OpenJarvis: Briefing", summary["body"])
         self.assertNotIn("GoogleAuthError", summary["body"])
         self.assertIn("Google Calendar unavailable", summary["body"])
         self.assertNotIn("###", summary["body"])
@@ -59,8 +63,9 @@ class PersonalizationTest(unittest.TestCase):
         read = SimpleNamespace(title="Read mail", metadata={"labels": ["INBOX"]})
         unread = SimpleNamespace(title="Unread mail", metadata={"labels": ["INBOX", "UNREAD"]})
         automated = SimpleNamespace(title="Igris: Briefing (1:00 PM IST)", metadata={"labels": ["INBOX", "UNREAD"]})
+        legacy_automated = SimpleNamespace(title="OpenJarvis: Briefing (9:00 PM IST)", metadata={"labels": ["INBOX", "UNREAD"]})
         connector = Mock()
-        connector.sync.return_value = iter([read, automated, unread])
+        connector.sync.return_value = iter([read, automated, legacy_automated, unread])
         with patch("igris.core.registry.ConnectorRegistry.get", return_value=lambda: connector):
             docs, err = _safe_connector_docs("gmail", since=now, limit=1, unread_inbox=True)
         connector.sync.assert_called_once_with(since=now, query_extra="in:inbox is:unread")

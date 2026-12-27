@@ -44,7 +44,7 @@ function Test-Service([string] $Service) {
             }
             'Web app' {
                 $page = Invoke-WebRequest $webUrl -UseBasicParsing -TimeoutSec 3
-                return $page.Content -match '<title>\s*(Igris|Igris)\s*</title>'
+                return $page.Content -match '<title>\s*(Igris|OpenJarvis)\s*</title>'
             }
         }
     } catch { return $false }
