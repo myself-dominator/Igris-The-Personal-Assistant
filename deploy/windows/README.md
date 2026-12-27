@@ -57,8 +57,10 @@ The available env vars: `IGRIS_SKIP_SERVICE`, `IGRIS_SERVICE`,
    ```
 
    The script copies and verifies the state without overwriting an existing destination. It keeps the source for rollback. Set `IGRIS_HOME` to the new path if it is customized, and update any separately configured absolute paths. Use the same browser origin to migrate local preferences and chat history.
-4. Register startup from the new checkout with `.\deploy\windows\igris-startup.ps1 install -RegisterOnly`. A successful registration disables the previous full-stack task. Use the full-stack task or the backend-only service for port 8000.
+4. Register startup from the new checkout with `.\deploy\windows\igris-startup.ps1 install -RegisterOnly`. Add `-OpenBrowser` if the previous registration opened the web app at sign-in or you want that behavior. A successful registration disables the previous full-stack task. Use the full-stack task or the backend-only service for port 8000.
 5. Start Igris. Check the API, web app, connected sources, reminders, and voice. Verify sign-in and both scheduled briefing slots before retiring the old task, folders, and rollback copy.
+
+When preparing the new environment, include `--extra browser` alongside your existing extras if you use Playwright browser automation. Use an npm version supported by `frontend/package.json`. npm 11.19.0 was verified for the Windows source build.
 
 ## Manual scheduled-task setup
 
