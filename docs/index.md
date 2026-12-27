@@ -12,4 +12,4 @@ Igris is a Windows-first personal assistant for local chat, voice commands, remi
 - [Usage examples](showcase/index.md)
 - [Technical documentation](architecture/overview.md)
 
-Igris is a modified distribution of [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). The source repository includes the Apache 2.0 license and upstream copyright notice.
+Igris is maintained by the Igris contributors. See [Credits and license](https://github.com/myself-dominator/Igris-as-Jarvis/tree/Test#credits) for acknowledgments.

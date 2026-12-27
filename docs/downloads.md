@@ -167,7 +167,7 @@ igris chat
 
 ## Python SDK
 
-For programmatic access, the `Jarvis` class provides a high-level sync API.
+For programmatic access, the `Igris` class provides a high-level sync API.
 
 ### Install
 
@@ -180,9 +180,9 @@ uv sync
 ### Quick example
 
 ```python
-from igris import Jarvis
+from igris import Igris
 
-j = Jarvis()
+j = Igris()
 print(j.ask("Explain quicksort in two sentences."))
 j.close()
 ```

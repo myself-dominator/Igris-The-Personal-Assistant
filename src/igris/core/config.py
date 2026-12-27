@@ -34,7 +34,7 @@ from igris.core.paths import (
 )
 
 if TYPE_CHECKING:
-    # Only used by type-checkers (mypy/pyright) for the ``JarvisConfig.mining``
+    # Only used by type-checkers (mypy/pyright) for the ``IgrisConfig.mining``
     # field annotation. The runtime import is deferred inside
     # ``_parse_mining_section()`` to break the import cycle:
     # ``mining/_stubs.py`` imports ``HardwareInfo`` from this module at its
@@ -1778,7 +1778,7 @@ class DigestConfig:
 
 
 @dataclass
-class JarvisConfig:
+class IgrisConfig:
     """Top-level configuration for Igris."""
 
     installed_at: str = ""
@@ -1853,7 +1853,7 @@ class JarvisConfig:
 
 # Sections that users may set via ``igris config set``.
 # ``hardware`` is auto-detected and not user-settable.
-_SETTABLE_SECTIONS = frozenset(JarvisConfig.__dataclass_fields__.keys()) - {
+_SETTABLE_SECTIONS = frozenset(IgrisConfig.__dataclass_fields__.keys()) - {
     "hardware",
     "mining",
 }
@@ -1863,7 +1863,7 @@ def validate_config_key(dotted_key: str) -> type:
     """Validate a dotted config key and return the leaf field's Python type.
 
     Raises :class:`ValueError` when the key does not map to a known field.
-    The function walks the ``JarvisConfig`` dataclass hierarchy using
+    The function walks the ``IgrisConfig`` dataclass hierarchy using
     ``dataclasses.fields()``.
 
     Examples::
@@ -1892,7 +1892,7 @@ def validate_config_key(dotted_key: str) -> type:
         )
 
     # Walk the dataclass tree
-    current_cls = JarvisConfig
+    current_cls = IgrisConfig
     for i, part in enumerate(parts):
         field_map = {f.name: f for f in dc_fields(current_cls)}
         if part not in field_map:
@@ -2006,7 +2006,7 @@ def _apply_toml_section(target: Any, section: Dict[str, Any]) -> None:
                 setattr(target, key, value)
 
 
-def _migrate_toml_data(data: Dict[str, Any], cfg: "JarvisConfig") -> None:
+def _migrate_toml_data(data: Dict[str, Any], cfg: "IgrisConfig") -> None:
     """Migrate old-format TOML keys to new structure in-place.
 
     Handles cross-section moves that can't be solved by backward-compat
@@ -2082,7 +2082,7 @@ def _parse_mining_section(data: dict) -> Optional["MiningConfig"]:
 
 
 @functools.lru_cache(maxsize=1)
-def load_config(path: Optional[Path] = None) -> JarvisConfig:
+def load_config(path: Optional[Path] = None) -> IgrisConfig:
     """Detect hardware, build defaults, overlay TOML overrides.
 
     Parameters
@@ -2093,7 +2093,7 @@ def load_config(path: Optional[Path] = None) -> JarvisConfig:
     """
     _ensure_config_dir()
     hw = detect_hardware()
-    cfg = JarvisConfig(hardware=hw)
+    cfg = IgrisConfig(hardware=hw)
     cfg.engine.default = recommend_engine(hw)
 
     if path is not None:
@@ -2514,7 +2514,12 @@ ssrf_protection = true
     return result
 
 
+# Compatibility for existing integrations importing the previous spelling.
+JarvisConfig = IgrisConfig
+
+
 __all__ = [
+    "JarvisConfig",
     "A2AConfig",
     "AgentConfig",
     "AgentManagerConfig",
@@ -2542,7 +2547,7 @@ __all__ = [
     "IRCChannelConfig",
     "IntelligenceConfig",
     "IntelligenceLearningConfig",
-    "JarvisConfig",
+    "IgrisConfig",
     "LearningConfig",
     "LMStudioEngineConfig",
     "LlamaCppEngineConfig",

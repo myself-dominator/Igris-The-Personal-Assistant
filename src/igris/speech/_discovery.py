@@ -6,7 +6,7 @@ import os
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from igris.core.config import JarvisConfig
+    from igris.core.config import IgrisConfig
     from igris.speech._stubs import SpeechBackend
 
 # Priority order: local first, then cloud
@@ -19,7 +19,7 @@ DISCOVERY_ORDER = [
 
 def _create_backend(
     key: str,
-    config: "JarvisConfig",
+    config: "IgrisConfig",
 ) -> Optional["SpeechBackend"]:
     """Try to instantiate a speech backend by registry key."""
     from igris.core.registry import SpeechRegistry
@@ -52,7 +52,7 @@ def _create_backend(
         return None
 
 
-def get_speech_backend(config: "JarvisConfig") -> Optional["SpeechBackend"]:
+def get_speech_backend(config: "IgrisConfig") -> Optional["SpeechBackend"]:
     """Resolve the speech backend from config.
 
     If ``config.speech.backend`` is ``"auto"``, tries backends in

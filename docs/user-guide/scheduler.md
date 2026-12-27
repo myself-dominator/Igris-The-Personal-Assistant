@@ -3,7 +3,7 @@
 The task scheduler lets you run agent queries automatically on a schedule -- once at a future time, on a recurring interval, or via a cron expression. Scheduled tasks are persisted in SQLite so they survive process restarts, and execution is handled by a background daemon thread that polls for due tasks every 60 seconds.
 
 !!! note "Optional component"
-    The scheduler is a standalone module (`igris.scheduler`). It is not wired into the default `Jarvis` / `JarvisSystem` startup. You enable it explicitly via `SystemBuilder` or by starting the CLI daemon with `igris scheduler start`.
+    The scheduler is a standalone module (`igris.scheduler`). It is not wired into the default `Igris` / `JarvisSystem` startup. You enable it explicitly via `SystemBuilder` or by starting the CLI daemon with `igris scheduler start`.
 
 ---
 
@@ -122,8 +122,8 @@ from igris.scheduler.scheduler import TaskScheduler
 store = SchedulerStore(db_path="~/.igris/scheduler.db")  # (1)!
 
 # Wire in a JarvisSystem for task execution
-from igris import Jarvis
-jarvis = Jarvis()
+from igris import Igris
+jarvis = Igris()
 
 scheduler = TaskScheduler(
     store=store,
@@ -197,9 +197,9 @@ igris ask --agent orchestrator \
 ```
 
 ```python
-from igris import Jarvis
+from igris import Igris
 
-j = Jarvis()
+j = Igris()
 response = j.ask(
     "Schedule a weekly digest of research papers every Monday at 9am",
     agent="orchestrator",

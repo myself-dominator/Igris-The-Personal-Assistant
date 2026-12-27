@@ -27,7 +27,7 @@ from igris.analytics.identity import (
     get_or_create_anon_id,
     is_analytics_enabled,
 )
-from igris.core.config import JarvisConfig, load_config
+from igris.core.config import IgrisConfig, load_config
 
 logger = logging.getLogger(__name__)
 _preference_lock = threading.RLock()
@@ -88,7 +88,7 @@ def stop_analytics(app: FastAPI, *, wait: bool = True) -> None:
         client.shutdown(wait=wait)
 
 
-def configure_analytics(app: FastAPI, cfg: JarvisConfig) -> None:
+def configure_analytics(app: FastAPI, cfg: IgrisConfig) -> None:
     """Apply a sharing choice immediately to this running server."""
     stop_analytics(app, wait=False)
     app.state.config = cfg

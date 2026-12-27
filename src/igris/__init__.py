@@ -7,16 +7,31 @@ from importlib.metadata import version as _pkg_version
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from igris.sdk import Jarvis, JarvisSystem, MemoryHandle, SystemBuilder
+    from igris.sdk import (
+        Igris,
+        IgrisSystem,
+        Jarvis,
+        JarvisSystem,
+        MemoryHandle,
+        SystemBuilder,
+    )
 
 try:
     __version__ = _pkg_version("igris")
 except PackageNotFoundError:  # pragma: no cover — uninstalled source tree
     __version__ = "0.0.0+unknown"
 
-__all__ = ["Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder", "__version__"]
+__all__ = [
+    "Igris",
+    "IgrisSystem",
+    "Jarvis",
+    "JarvisSystem",
+    "MemoryHandle",
+    "SystemBuilder",
+    "__version__",
+]
 
-_SDK_EXPORTS = {"Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder"}
+_SDK_EXPORTS = set(__all__) - {"__version__"}
 
 
 def __getattr__(name: str) -> Any:

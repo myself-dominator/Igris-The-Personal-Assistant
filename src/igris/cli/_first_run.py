@@ -1,12 +1,12 @@
-"""Bare-`jarvis` first-run guard.
+"""Bare-`igris` first-run guard.
 
-When the user types ``jarvis`` with no subcommand, route them to the
+When the user types ``igris`` with no subcommand, route them to the
 chat command if a config exists, otherwise into the init wizard with
 the ``--from-bare-jarvis`` flag (which lets init suppress the
 launch-chat prompt and auto-confirm downstream questions).
 
-On an interactive terminal, bare ``jarvis`` opens the model picker first
-(unless ``JARVIS_SKIP_MODEL_PICK=1``). Use ``jarvis --pick-model`` to
+On an interactive terminal, bare ``igris`` opens the model picker first
+(unless ``IGRIS_SKIP_MODEL_PICK=1``). Use ``igris --pick-model`` to
 force the picker even when that env is set.
 """
 
@@ -37,7 +37,10 @@ def check_and_route(ctx: click.Context) -> None:
 
     if _cfg.DEFAULT_CONFIG_PATH.exists():
         pick_bare = bool(getattr(ctx, "obj", None) and ctx.obj.get("pick_model_bare"))
-        skip = (os.environ.get("JARVIS_SKIP_MODEL_PICK", "") or "").strip().lower() in (
+        skip_setting = os.environ.get(
+            "IGRIS_SKIP_MODEL_PICK", os.environ.get("JARVIS_SKIP_MODEL_PICK", "")
+        )
+        skip = skip_setting.strip().lower() in (
             "1",
             "true",
             "yes",

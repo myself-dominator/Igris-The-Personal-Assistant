@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from igris.speech.elevenlabs_tts import _DEFAULT_VOICE_ID as _ELEVENLABS_VOICE_ID
 
 if TYPE_CHECKING:
-    from igris.core.config import JarvisConfig
+    from igris.core.config import IgrisConfig
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def get_tts_backend(
     return None
 
 
-def voice_preferences(config: "JarvisConfig") -> tuple[str, str, float]:
+def voice_preferences(config: "IgrisConfig") -> tuple[str, str, float]:
     """Resolve ``(tts_backend, voice_id, speed)`` from *config*."""
     speech = getattr(config, "speech", None)
     return (

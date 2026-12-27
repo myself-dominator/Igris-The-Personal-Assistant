@@ -29,6 +29,10 @@ Keep the launcher window open to monitor and recover local services. Use `run -O
 - Uses connected Gmail and Calendar accounts when authorized.
 - Performs supported Windows desktop tasks with approval for sensitive actions.
 
-## Source and license
+## Credits
 
-Igris is a modified distribution of [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). The [Apache 2.0 license and upstream copyright notice](LICENSE) apply to the upstream code.
+Igris is maintained by the Igris contributors.
+
+### Upstream source and license
+
+Igris includes code from the [OpenJarvis project](https://github.com/open-jarvis/OpenJarvis) by its upstream contributors. The [Apache 2.0 license and original copyright notice](LICENSE) accompany that code.

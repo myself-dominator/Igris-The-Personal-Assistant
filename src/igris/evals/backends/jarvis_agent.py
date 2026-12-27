@@ -11,7 +11,7 @@ from igris.evals.core.backend import InferenceBackend
 
 
 class JarvisAgentBackend(InferenceBackend):
-    """Agent-level inference via SystemBuilder + JarvisSystem.ask().
+    """Agent-level inference via SystemBuilder + IgrisSystem.ask().
 
     Supports tool calling via the agent harness. Works for both local
     and cloud models.
@@ -63,7 +63,7 @@ class JarvisAgentBackend(InferenceBackend):
         # creates a GpuMonitor when building the InstrumentedEngine.
         if gpu_metrics:
             builder._config.telemetry.gpu_metrics = True
-        # Override the agent's per-run turn budget. JarvisConfig.agent.max_turns
+        # Override the agent's per-run turn budget. IgrisConfig.agent.max_turns
         # defaults to 10, which is too low for thinking/reasoning models on
         # multi-step agentic benchmarks (Trinity-Large hit the cap on 25/50
         # GAIA tasks before this was configurable per-eval).

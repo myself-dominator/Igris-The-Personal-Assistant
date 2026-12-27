@@ -11,6 +11,16 @@ from igris.core.config import JarvisConfig
 from igris.sdk import Jarvis, MemoryHandle
 
 
+def test_igris_sdk_exports_keep_legacy_imports_working():
+    from igris.core.config import IgrisConfig
+
+    assert igris.Igris.__name__ == "Igris"
+    assert igris.IgrisSystem.__name__ == "IgrisSystem"
+    assert igris.Igris is Jarvis
+    assert igris.IgrisSystem is igris.JarvisSystem
+    assert IgrisConfig is JarvisConfig
+
+
 def _make_engine(content="Hello from SDK"):
     engine = MagicMock()
     engine.engine_id = "mock"

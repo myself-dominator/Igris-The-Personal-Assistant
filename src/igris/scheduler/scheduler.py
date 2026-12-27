@@ -82,7 +82,7 @@ class TaskScheduler:
     store:
         The persistence backend.
     system:
-        Optional ``JarvisSystem`` instance for executing prompts.
+        Optional ``IgrisSystem`` instance for executing prompts.
     poll_interval:
         Seconds between poll cycles (default 60).
     bus:

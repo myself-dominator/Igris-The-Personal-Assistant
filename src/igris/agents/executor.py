@@ -111,7 +111,7 @@ def _tool_calls_for_storage(result: AgentResult) -> list[dict[str, Any]] | None:
 class AgentExecutor:
     """Executes a single tick for a managed agent.
 
-    Constructor receives a JarvisSystem reference for access to engine,
+    Constructor receives a IgrisSystem reference for access to engine,
     tools, config, memory backends, and all other primitives.
     """
 
@@ -131,7 +131,7 @@ class AgentExecutor:
         self._toolkit_local = threading.local()
 
     def set_system(self, system: Any) -> None:
-        """Deferred system injection — called after JarvisSystem is constructed."""
+        """Deferred system injection — called after IgrisSystem is constructed."""
         self._system = system
 
     def _set_activity(self, agent_id: str, activity: str) -> None:
@@ -381,10 +381,10 @@ class AgentExecutor:
             getattr(agent_cls, "supports_managed_tool_fallback", False)
         )
 
-        # Resolve engine + model from JarvisSystem
+        # Resolve engine + model from IgrisSystem
         engine = self._system.engine if self._system else None
         if engine is None:
-            raise FatalError("No engine available in JarvisSystem")
+            raise FatalError("No engine available in IgrisSystem")
         model = _resolve_tick_model(config, self._system)
         if not model:
             raise FatalError("No model configured for agent")

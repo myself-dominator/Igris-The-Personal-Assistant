@@ -1,26 +1,26 @@
-"""Config-driven fluent builder that wires up a JarvisSystem."""
+"""Config-driven fluent builder that wires up a IgrisSystem."""
 
 from __future__ import annotations
 
 import logging
 from typing import Any, List, Optional
 
-from igris.core.config import JarvisConfig, load_config
+from igris.core.config import IgrisConfig, load_config
 from igris.core.events import EventBus, get_event_bus
 from igris.core.paths import get_config_dir
 from igris.engine._stubs import InferenceEngine
-from igris.system.core import JarvisSystem
+from igris.system.core import IgrisSystem
 from igris.tools._stubs import BaseTool, ToolExecutor
 
 logger = logging.getLogger(__name__)
 
 
 class SystemBuilder:
-    """Config-driven fluent builder for JarvisSystem."""
+    """Config-driven fluent builder for IgrisSystem."""
 
     def __init__(
         self,
-        config: Optional[JarvisConfig] = None,
+        config: Optional[IgrisConfig] = None,
         *,
         config_path: Optional[Any] = None,
     ) -> None:
@@ -112,8 +112,8 @@ class SystemBuilder:
         self._bus = bus
         return self
 
-    def build(self) -> JarvisSystem:
-        """Construct a fully wired JarvisSystem."""
+    def build(self) -> IgrisSystem:
+        """Construct a fully wired IgrisSystem."""
         # Discovery state belongs to one build only.  Once a system is
         # returned, that system owns the clients and adapters captured below;
         # retaining them here would make a reused builder hand closed clients
@@ -139,7 +139,7 @@ class SystemBuilder:
         self._mcp_clients = []
         self._mcp_tools = []
 
-    def _build(self) -> JarvisSystem:
+    def _build(self) -> IgrisSystem:
         """Build one system using fresh, build-local MCP discovery state."""
         config = self._config
         bus = self._bus or get_event_bus()
@@ -331,7 +331,7 @@ class SystemBuilder:
             except Exception as exc:
                 logger.warning("Failed to initialize speech backend: %s", exc)
 
-        system = JarvisSystem(
+        system = IgrisSystem(
             config=config,
             bus=bus,
             engine=engine,
@@ -367,7 +367,7 @@ class SystemBuilder:
             system.agent_executor.set_system(system)
         return system
 
-    def _resolve_engine(self, config: JarvisConfig):
+    def _resolve_engine(self, config: IgrisConfig):
         # An explicitly injected engine instance always wins and is never
         # silently replaced: when the caller pinned an endpoint (e.g.
         # ``igris eval --base-url``) and it is down, substituting whatever
@@ -408,7 +408,7 @@ class SystemBuilder:
             )
         return engine, resolved_key
 
-    def _resolve_model(self, config: JarvisConfig, engine: InferenceEngine) -> str:
+    def _resolve_model(self, config: IgrisConfig, engine: InferenceEngine) -> str:
         if self._model:
             return self._model
         if config.intelligence.default_model:
@@ -647,7 +647,7 @@ class SystemBuilder:
             return None
 
     @staticmethod
-    def _setup_learning_orchestrator(config: JarvisConfig):
+    def _setup_learning_orchestrator(config: IgrisConfig):
         if not config.learning.training_enabled:
             return None
         try:

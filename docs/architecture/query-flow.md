@@ -21,7 +21,7 @@ sequenceDiagram
 
     User->>CLI: igris ask "query" / j.ask("query")
     CLI->>CFG: load_config()
-    CFG-->>CLI: JarvisConfig (hardware, engine defaults)
+    CFG-->>CLI: IgrisConfig (hardware, engine defaults)
 
     CLI->>CFG: get_engine(config)
     CFG-->>CLI: (engine_key, engine_instance)
@@ -88,7 +88,7 @@ igris ask --agent "" "What is the capital of France?"
 
 ```python
 # SDK (direct mode is the default)
-j = Jarvis()
+j = Igris()
 response = j.ask("What is the capital of France?")
 ```
 
@@ -126,7 +126,7 @@ This step:
 - Detects system hardware (GPU vendor/model, CPU, RAM)
 - Recommends the best inference engine for the detected hardware
 - Overlays any user overrides from the TOML file
-- Returns a `JarvisConfig` dataclass with all settings
+- Returns a `IgrisConfig` dataclass with all settings
 
 ### Step 2: Engine Discovery
 
@@ -302,9 +302,9 @@ TRACE_COMPLETE      {trace: Trace(...)}
 The `Jarvis` class in `sdk.py` provides the same query flow through a Python API:
 
 ```python
-from igris import Jarvis
+from igris import Igris
 
-j = Jarvis(model="qwen3:8b", engine_key="ollama")
+j = Igris(model="qwen3:8b", engine_key="ollama")
 
 # Direct mode
 response = j.ask("Hello")

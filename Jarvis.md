@@ -18,6 +18,8 @@ The live checks confirmed app load, migrated task and memory state, connected-so
 
 The installation guides use the Igris fork's `Test` branch. If an Igris package is unavailable, build from that source. The optional GitHub issue-reporting recipe targets the Igris repository. Seventy-seven focused briefing and Twitter bot tests passed with synthetic inputs.
 
+The public SDK uses `Igris`, `IgrisSystem`, and `IgrisConfig` as its primary Python names. Existing SDK imports and the older model-picker environment variable remain compatible. Package metadata, the documentation site, and the app's About page identify the Igris contributors. The original upstream copyright and license remain in the repository. The Igris credits were verified in a production web build. All 212 frontend tests and 105 focused Python tests passed. Three SDK streaming tests did not complete in the restricted test session and were excluded from the focused result.
+
 ## 1. System Architecture
 
 Igris runs as a local FastAPI backend paired with a React + Vite frontend (served from `src/igris/server/static` in production or `frontend/` in dev mode via `igris gui`) and an Automation Workbench feed.

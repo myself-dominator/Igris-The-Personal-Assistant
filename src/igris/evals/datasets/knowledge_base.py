@@ -63,7 +63,7 @@ _RECORDS = [
         "answer": "MCPToolAdapter wraps external MCP tools as native BaseTool instances, and MCPToolProvider discovers tools from MCP servers.",
     },
     {
-        "documents": "Workflow Engine Documentation:\nThe workflow engine uses DAG-based WorkflowGraph with cycle detection and topological sort. Parallel stages execute via ThreadPoolExecutor. WorkflowBuilder provides a fluent API for graph construction. WorkflowEngine executes workflows against a JarvisSystem instance. Workflows can be defined in TOML files. Supported node types: agent, tool, condition, parallel, loop, and transform.",
+        "documents": "Workflow Engine Documentation:\nThe workflow engine uses DAG-based WorkflowGraph with cycle detection and topological sort. Parallel stages execute via ThreadPoolExecutor. WorkflowBuilder provides a fluent API for graph construction. WorkflowEngine executes workflows against a IgrisSystem instance. Workflows can be defined in TOML files. Supported node types: agent, tool, condition, parallel, loop, and transform.",
         "question": "What node types does the workflow engine support and how are parallel stages executed?",
         "answer": "The workflow engine supports agent, tool, condition, parallel, loop, and transform node types. Parallel stages are executed via ThreadPoolExecutor.",
     },
@@ -168,9 +168,9 @@ _RECORDS = [
         "answer": "8 MCP server templates are available. Configuration is saved to ~/.igris/mcp/.",
     },
     {
-        "documents": "Composition Layer Documentation:\nSystemBuilder provides a fluent builder pattern that produces JarvisSystem instances. The builder wires together engine, model, agent, tools, telemetry, traces, workflow, sessions, and capability policy. JarvisSystem exposes ask() for queries and close() for resource cleanup. The SDK (Jarvis class) wraps SystemBuilder with a simplified sync API.",
-        "question": "What is the relationship between SystemBuilder, JarvisSystem, and the Jarvis SDK class?",
-        "answer": "SystemBuilder is a fluent builder that produces JarvisSystem instances. The Jarvis SDK class wraps SystemBuilder with a simplified synchronous API.",
+        "documents": "Composition Layer Documentation:\nSystemBuilder provides a fluent builder pattern that produces IgrisSystem instances. The builder wires together engine, model, agent, tools, telemetry, traces, workflow, sessions, and capability policy. IgrisSystem exposes ask() for queries and close() for resource cleanup. The SDK (Jarvis class) wraps SystemBuilder with a simplified sync API.",
+        "question": "What is the relationship between SystemBuilder, IgrisSystem, and the Jarvis SDK class?",
+        "answer": "SystemBuilder is a fluent builder that produces IgrisSystem instances. The Jarvis SDK class wraps SystemBuilder with a simplified synchronous API.",
     },
 ]
 

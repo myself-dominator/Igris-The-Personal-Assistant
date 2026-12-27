@@ -89,9 +89,9 @@ def _get_config() -> Any:
     try:
         return load_config()
     except Exception:
-        from igris.core.config import JarvisConfig
+        from igris.core.config import IgrisConfig
 
-        return JarvisConfig()
+        return IgrisConfig()
 
 
 def _is_local_endpoint(engine: Any) -> bool:

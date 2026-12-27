@@ -48,7 +48,7 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     default=False,
     help=(
         "Bare ``igris``: force interactive model list "
-        "(overrides JARVIS_SKIP_MODEL_PICK)."
+        "(overrides IGRIS_SKIP_MODEL_PICK)."
     ),
 )
 @click.pass_context

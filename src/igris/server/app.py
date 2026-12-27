@@ -202,7 +202,7 @@ def create_app(
     channel_bridge:
         Optional channel bridge for multi-platform messaging.
     config:
-        Optional JarvisConfig for other settings.
+        Optional IgrisConfig for other settings.
     """
     original_engine = engine
     security_enabled = config is not None and getattr(

@@ -527,7 +527,7 @@ def serve(
             channel_backend=channel_bridge,
         )
 
-        from igris.system import JarvisSystem
+        from igris.system import IgrisSystem
 
         channel_agent = config.channel.default_agent or agent_key or "simple"
 
@@ -551,7 +551,7 @@ def serve(
             except Exception as exc:
                 logger.warning("Channel tools failed to load: %s", exc)
 
-        _wire_system = JarvisSystem(
+        _wire_system = IgrisSystem(
             config=config,
             bus=bus,
             engine=engine,
@@ -645,7 +645,7 @@ def serve(
             # session_store/channel_backend from the system (see
             # AgentExecutor), all of which are wired here.
             from igris.sessions.session import SessionStore
-            from igris.system import JarvisSystem
+            from igris.system import IgrisSystem
             from igris.tools._stubs import ToolExecutor
 
             _sched_session_store = None
@@ -675,7 +675,7 @@ def serve(
                 else None
             )
 
-            system = JarvisSystem(
+            system = IgrisSystem(
                 config=config,
                 bus=bus,
                 engine=engine,

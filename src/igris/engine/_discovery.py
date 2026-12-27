@@ -6,7 +6,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Tuple
 
-from igris.core.config import JarvisConfig
+from igris.core.config import IgrisConfig
 from igris.core.registry import EngineRegistry
 from igris.engine._base import InferenceEngine
 
@@ -33,7 +33,7 @@ _HOST_MAP: Dict[str, str | None] = {
 }
 
 
-def _make_engine(key: str, config: JarvisConfig) -> InferenceEngine:
+def _make_engine(key: str, config: IgrisConfig) -> InferenceEngine:
     """Instantiate a registered engine with the appropriate config host."""
     cls = EngineRegistry.get(key)
 
@@ -119,7 +119,7 @@ def _maybe_register_mining_sidecar_engine() -> None:
     EngineRegistry.register_value("vllm-pearl-mining", _cls)
 
 
-def discover_engines(config: JarvisConfig) -> List[Tuple[str, InferenceEngine]]:
+def discover_engines(config: IgrisConfig) -> List[Tuple[str, InferenceEngine]]:
     """Probe registered engines and return ``[(key, instance)]`` for healthy ones.
 
     Results are sorted with the config default engine first.
@@ -174,7 +174,7 @@ def discover_models(
 
 
 def get_engine(
-    config: JarvisConfig,
+    config: IgrisConfig,
     engine_key: str | None = None,
     model: str | None = None,
 ) -> Tuple[str, InferenceEngine] | None:
