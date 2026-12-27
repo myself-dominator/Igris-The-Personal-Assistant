@@ -18,7 +18,7 @@ contribute code to Igris.
 ### Clone and Install
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 uv sync --extra dev
 ```

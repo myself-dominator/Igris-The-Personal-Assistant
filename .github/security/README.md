@@ -44,10 +44,10 @@ review/linear-history rules. An account with repository Administration access
 can apply it once with:
 
 ```sh
-gh api --method POST repos/open-jarvis/Igris/rulesets \
+gh api --method POST repos/myself-dominator/Igris-as-Jarvis/rulesets \
   --input .github/security/required-checks.json
 ```
 
-The current Maintain account could not activate that rule (GitHub returned
-HTTP 404). The workflow itself still fails on rejected findings; mandatory
-merge enforcement needs this separate owner step.
+The sample ruleset targets `main`. Confirm its target branch and the check
+name in the Igris repository before applying it. Applying the sample requires
+repository administration access.

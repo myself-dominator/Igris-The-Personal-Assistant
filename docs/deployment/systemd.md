@@ -15,7 +15,7 @@ Create the user and installation directory:
 ```bash
 sudo useradd --system --create-home --home-dir /opt/igris igris
 sudo -u igris python3 -m venv /opt/igris/.venv
-sudo -u igris git clone https://github.com/myself-dominator/Igris-as-Jarvis.git /opt/igris/Igris
+sudo -u igris git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git /opt/igris/Igris
 cd /opt/igris/Igris && sudo -u igris uv sync --extra server
 ```
 

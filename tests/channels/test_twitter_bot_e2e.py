@@ -297,7 +297,7 @@ class TestPromptBuilders:
 
     def test_bug_prompt_contains_github_url(self):
         prompt = _build_bug_prompt("bob", "456", "crash on startup")
-        assert "api.github.com/repos/open-jarvis/Igris/issues" in prompt
+        assert "api.github.com/repos/myself-dominator/Igris-as-Jarvis/issues" in prompt
         assert "http_request" in prompt
         assert "channel_send" in prompt
         assert "bob" in prompt
@@ -306,7 +306,7 @@ class TestPromptBuilders:
 
     def test_feature_prompt_contains_github_url(self):
         prompt = _build_feature_prompt("carol", "789", "add dark mode")
-        assert "api.github.com/repos/open-jarvis/Igris/issues" in prompt
+        assert "api.github.com/repos/myself-dominator/Igris-as-Jarvis/issues" in prompt
         assert "enhancement" in prompt
         assert "carol" in prompt
         assert "789" in prompt

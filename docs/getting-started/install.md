@@ -23,9 +23,10 @@ The installer downloads everything for you — including [uv](https://docs.astra
 model. **You don't need to install uv or any other prerequisite first.**
 
 !!! info "Install URL"
-    This command fetches the Igris installer directly from the `Test` branch on GitHub (`raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh`). Review the downloaded script before running it on a new host.
+    This URL fetches the installer from the Igris repository's `Test` branch.
+    The installer checks out that branch by default.
 
-About 3 minutes on a typical broadband connection. Type `igris` (or `jarvis`) to start chatting.
+Run `igris` after installation to start chatting.
 
 Before sending any installation analytics, the Bash installer displays a
 dedicated optional-sharing prompt: **Press Enter or Y to consent, or N to

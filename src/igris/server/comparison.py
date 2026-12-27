@@ -281,7 +281,7 @@ COMPARISON_HTML = """\
     <div class="cta-sub">Install Igris and run AI locally
       with zero API costs.</div>
     <div class="code-block">
-      <code>git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+      <code>git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 && cd Igris && uv sync</code>
       <button class="copy-btn" id="copy-btn">Copy</button>
     </div>

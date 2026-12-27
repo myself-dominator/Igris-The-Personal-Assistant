@@ -127,7 +127,7 @@ This guide walks through the core workflows of Igris: the browser app, CLI, Pyth
 The quickest way to experience Igris is the full chat UI running in your browser:
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 ./scripts/quickstart.sh
 ```

@@ -7,7 +7,7 @@ Igris includes a launchd property list (plist) for running the API server as a b
 Before installing the service, ensure that Igris is installed and the `jarvis` command is available at `/usr/local/bin/jarvis`. If you installed via `uv` or `pip` with a different prefix, adjust the path in the plist accordingly.
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git && cd Igris && uv sync --extra server
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris && cd Igris && uv sync --extra server
 which jarvis  # Verify the installation path
 ```
 

@@ -7,7 +7,7 @@ A personalized daily briefing that collects data from your connected services, s
 ### 1. Install and set up Igris
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 uv sync --extra dev
 ```

@@ -12,7 +12,7 @@ The Igris Python SDK provides a high-level interface for interacting with local 
 ## Installation
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 uv sync
 ```

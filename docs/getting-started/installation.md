@@ -19,7 +19,7 @@ your machine and the frontend connects via `localhost`.
 ### One-command setup
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 ./scripts/quickstart.sh
 ```
@@ -39,7 +39,7 @@ If you prefer to run each step yourself:
 === "Step 1: Clone and install"
 
     ```bash
-    git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+    git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
     cd Igris
     uv sync --extra desktop
     uv run maturin develop -m rust/crates/igris-python/Cargo.toml
@@ -85,43 +85,21 @@ processing happens on your local machine — the app connects to the backend you
 **Step 1.** Start the backend (same as Browser App):
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 ./scripts/quickstart.sh
 ```
 
-**Step 2.** Download and open the desktop app:
+### Igris installers
 
-!!! note "Igris installers not yet published"
-    Prebuilt Igris desktop binaries will be linked on the [Igris GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page once published. Until then, build Igris from source below. The table below links to **upstream OpenJarvis** installers, not Igris builds.
-
-| Platform | Upstream OpenJarvis Download |
-|----------|------------------------------|
-| macOS (Universal) | [:material-download: **OpenJarvis_universal.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) |
-| Windows (x64) | [:material-download: **OpenJarvis_x64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) |
-| Windows (ARM64) | [:material-download: **OpenJarvis_arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) |
-| Linux (DEB) | [:material-download: **OpenJarvis_amd64.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) |
-| Linux (RPM) | [:material-download: **OpenJarvis_x86_64.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) |
-| Linux (AppImage) | [:material-download: **OpenJarvis_amd64.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) |
-
-The app connects to `http://localhost:8000` automatically.
-
-!!! warning "macOS: \"app is damaged\""
-    If macOS says the app is damaged, clear the Gatekeeper quarantine flag:
-    ```bash
-    xattr -cr /Applications/Igris.app
-    ```
-    This is normal for open-source apps distributed outside the App Store.
-
-!!! tip "All Igris releases"
-    Check the [Igris GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page for future Igris builds.
+Check [Igris Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) for a verified package for your platform. If one is unavailable, build from the Igris source below. For the Windows browser app, see the [Windows source setup](windows-native.md).
 
 ### Build from source
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
-cd Igris/desktop
-npm install
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
+cd Igris/frontend
+npm ci
 npm run tauri build
 ```
 
@@ -137,7 +115,7 @@ programmatically. Every feature is accessible from the terminal.
 ### Install
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 uv sync
 uv run maturin develop -m rust/crates/igris-python/Cargo.toml
@@ -149,7 +127,7 @@ Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpre
 
 ```bash
 igris --version
-# jarvis, version 0.1.0
+# igris, version <version>
 ```
 
 ### First commands
@@ -181,7 +159,7 @@ For programmatic access, the `Jarvis` class provides a high-level sync API.
 ### Install
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 uv sync
 uv run maturin develop -m rust/crates/igris-python/Cargo.toml

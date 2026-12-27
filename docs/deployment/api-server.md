@@ -7,7 +7,7 @@ Igris includes an OpenAI-compatible API server built on FastAPI and uvicorn. It 
 The server requires the `[server]` extra (FastAPI + uvicorn):
 
 ```bash
-git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
 cd Igris
 uv sync --extra server
 ```
