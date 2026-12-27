@@ -24,15 +24,12 @@ $taskName = 'Igris'
 $legacyTaskName = 'Igris-OpenJarvis'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $igris = Join-Path $projectRoot '.venv\Scripts\igris.exe'
-if (-not (Test-Path -LiteralPath $igris)) {
-    $igris = Join-Path $projectRoot '.venv\Scripts\jarvis.exe'
-}
 $ollamaUrl = 'http://127.0.0.1:11434'
 $apiUrl = 'http://127.0.0.1:8000'
 $webUrl = 'http://127.0.0.1:5173'
 $logDirectory = Join-Path $env:LOCALAPPDATA 'Igris\logs'
 $headers = @{}
-if ($env:OPENJARVIS_API_KEY) { $headers.Authorization = "Bearer $env:OPENJARVIS_API_KEY" }
+if ($env:IGRIS_API_KEY) { $headers.Authorization = "Bearer $env:IGRIS_API_KEY" }
 
 function Test-Service([string] $Service) {
     try {
@@ -47,7 +44,7 @@ function Test-Service([string] $Service) {
             }
             'Web app' {
                 $page = Invoke-WebRequest $webUrl -UseBasicParsing -TimeoutSec 3
-                return $page.Content -match '<title>\s*(OpenJarvis|Igris)\s*</title>'
+                return $page.Content -match '<title>\s*(Igris|Igris)\s*</title>'
             }
         }
     } catch { return $false }
@@ -122,12 +119,11 @@ function Get-StartupTask($Folder, [string] $Name = $taskName) {
     }
 }
 
-function Get-StartupShortcutPath {
+function Get-StartupShortcutPath([switch] $Legacy) {
     $startupDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
     if ($startupDirectory) {
-        $legacy = Join-Path $startupDirectory 'Igris-OpenJarvis.lnk'
-        if (Test-Path -LiteralPath $legacy) { return $legacy }
-        return (Join-Path $startupDirectory 'Igris.lnk')
+        $filename = if ($Legacy) { 'Igris-OpenJarvis.lnk' } else { 'Igris.lnk' }
+        return (Join-Path $startupDirectory $filename)
     }
     return $null
 }
@@ -207,7 +203,7 @@ function Start-IgrisService([string] $Service) {
                 throw 'Install the frontend dependencies once before registering startup.'
             }
             $env:VITE_API_URL = ''
-            $env:OPENJARVIS_VITE_PROXY_TARGET = $apiUrl
+            $env:IGRIS_VITE_PROXY_TARGET = $apiUrl
             $viteArgs = @('node_modules/vite/bin/vite.js')
             if (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\.igris-web\index.html')) {
                 $viteArgs += @('preview', '--outDir', '.igris-web')
@@ -323,6 +319,9 @@ switch ($Command) {
         $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" run"
         if ($OpenBrowser) { $arguments += ' -OpenBrowser' }
+        $existingTask = $null
+        $legacyTask = $null
+        $task = $null
         try {
             $scheduler = Connect-TaskScheduler
             $definition = $scheduler.NewTask(0)
@@ -344,17 +343,20 @@ switch ($Command) {
             $settings.MultipleInstances = 2  # Ignore a duplicate start
             $settings.ExecutionTimeLimit = 'PT0S'
             $folder = $scheduler.GetFolder('\')
-            # Reuse a registration from an older release until it is retired
-            # explicitly. Registering a second logon trigger would start twice.
             $existingTask = Get-StartupTask $folder
-            if (-not $existingTask) {
-                $existingTask = Get-StartupTask $folder $legacyTaskName
-                if ($existingTask) { $taskName = $legacyTaskName }
-            }
+            $legacyTask = Get-StartupTask $folder $legacyTaskName
             $task = $folder.RegisterTaskDefinition($taskName, $definition, 6, $user, $null, 3, $null)
+            if ($legacyTask) {
+                try {
+                    $legacyTask.Enabled = $false
+                } catch {
+                    $task.Enabled = $false
+                    throw 'Could not disable the previous startup task. Disabled the new task to prevent duplicate startup.'
+                }
+            }
         } catch {
             $taskError = $_.Exception.GetBaseException().Message
-            if ($existingTask) { throw "Could not update the existing Igris startup task: $taskError" }
+            if ($existingTask -or $legacyTask -or $task) { throw "Could not update the Igris startup task: $taskError" }
             $shortcutPath = Get-StartupShortcutPath
             if (-not $shortcutPath) { throw "Task Scheduler: $taskError. The Windows Startup folder is unavailable." }
             try {
@@ -366,6 +368,14 @@ switch ($Command) {
                 $shortcut.WorkingDirectory = $projectRoot
                 $shortcut.WindowStyle = 7
                 $shortcut.Save()
+                $legacyShortcut = Get-StartupShortcutPath -Legacy
+                if ($legacyShortcut -and (Test-Path -LiteralPath $legacyShortcut)) {
+                    try { Remove-Item -LiteralPath $legacyShortcut -ErrorAction Stop }
+                    catch {
+                        Remove-Item -LiteralPath $shortcutPath -ErrorAction SilentlyContinue
+                        throw
+                    }
+                }
             } catch {
                 throw "Task Scheduler: $taskError. Startup shortcut: $($_.Exception.GetBaseException().Message)"
             }
@@ -375,8 +385,11 @@ switch ($Command) {
             }
             return
         }
-        $shortcutPath = Get-StartupShortcutPath
-        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) { Remove-Item -LiteralPath $shortcutPath }
+        foreach ($shortcutPath in @((Get-StartupShortcutPath), (Get-StartupShortcutPath -Legacy))) {
+            if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
+                Remove-Item -LiteralPath $shortcutPath
+            }
+        }
         Write-Host "Registered $taskName. Igris starts automatically at sign-in."
         if (-not $RegisterOnly) {
             try { $task.Run($null) | Out-Null } catch { Write-Warning 'The task was registered but could not be started immediately.' }
@@ -419,10 +432,11 @@ switch ($Command) {
         Write-Host "Web app: $webUrl"
     }
     'uninstall' {
-        $shortcutPath = Get-StartupShortcutPath
-        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
-            Remove-Item -LiteralPath $shortcutPath
-            Write-Host 'Removed the Igris Startup shortcut.'
+        foreach ($shortcutPath in @((Get-StartupShortcutPath), (Get-StartupShortcutPath -Legacy))) {
+            if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
+                Remove-Item -LiteralPath $shortcutPath
+                Write-Host 'Removed an Igris Startup shortcut.'
+            }
         }
         try {
             $folder = (Connect-TaskScheduler).GetFolder('\')

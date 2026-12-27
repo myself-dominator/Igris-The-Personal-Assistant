@@ -4,7 +4,7 @@ import subprocess
 import sys
 import unittest
 
-from openjarvis.tools.windows_desktop import _UI_AUTOMATION
+from igris.tools.windows_desktop import _UI_AUTOMATION
 
 
 class TestWindowsWheelEncoding(unittest.TestCase):

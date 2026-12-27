@@ -18,7 +18,7 @@ const model = (id: string): ModelInfo => ({
   id,
   object: 'model',
   created: 0,
-  owned_by: 'openjarvis',
+  owned_by: 'igris',
 });
 
 beforeEach(() => {
@@ -64,7 +64,7 @@ describe('setModels', () => {
 
   it('migrates legacy qwen3.5:4b-q4_K_M and qwen3.5:9b settings defaultModel to qwen3.5:4b', async () => {
     localStorage.setItem(
-      'openjarvis-settings',
+      'igris-settings',
       JSON.stringify({ defaultModel: 'qwen3.5:9b' }),
     );
     const { useAppStore } = await import('./store');

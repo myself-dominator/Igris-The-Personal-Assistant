@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from openjarvis.tools.web_search import (
+from igris.tools.web_search import (
     WebSearchTool,
     _extract_news_topic,
     _is_news_query,

@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from openjarvis.tasks.personal_service import (
+from igris.tasks.personal_service import (
     PersonalService,
     _safe_connector_docs,
     collect_briefing_summary,
@@ -16,8 +16,8 @@ from openjarvis.tasks.personal_service import (
     send_self_email,
     speech_is_quiet,
 )
-from openjarvis.tasks.store import IST, TaskStore
-from openjarvis.tools.task_manage import TaskManageTool
+from igris.tasks.store import IST, TaskStore
+from igris.tools.task_manage import TaskManageTool
 
 
 class PersonalizationTest(unittest.TestCase):
@@ -33,7 +33,7 @@ class PersonalizationTest(unittest.TestCase):
         summary = collect_briefing_summary(
             self.store, now=now,
             email_fetcher=lambda: ([
-                {"sender": "Example", "subject": "OpenJarvis: Reminder: previous notice"},
+                {"sender": "Example", "subject": "Igris: Reminder: previous notice"},
                 {"sender": "Example", "subject": "<b>Open item</b>"},
             ], "gmail"),
             calendar_fetcher=lambda: ([], "gcalendar:GoogleAuthError"),
@@ -42,7 +42,7 @@ class PersonalizationTest(unittest.TestCase):
         self.assertNotIn("GoogleAuthError", summary["body"])
         self.assertIn("Google Calendar unavailable", summary["body"])
         self.assertNotIn("###", summary["body"])
-        with patch("openjarvis.tasks.personal_service.smtplib.SMTP") as smtp:
+        with patch("igris.tasks.personal_service.smtplib.SMTP") as smtp:
             send_self_email(
                 "Igris: " + summary["title"], summary["body"],
                 smtp_cfg={"email": "self@example.test", "password": "synthetic", "host": "example.test"},
@@ -61,18 +61,18 @@ class PersonalizationTest(unittest.TestCase):
         automated = SimpleNamespace(title="Igris: Briefing (1:00 PM IST)", metadata={"labels": ["INBOX", "UNREAD"]})
         connector = Mock()
         connector.sync.return_value = iter([read, automated, unread])
-        with patch("openjarvis.core.registry.ConnectorRegistry.get", return_value=lambda: connector):
+        with patch("igris.core.registry.ConnectorRegistry.get", return_value=lambda: connector):
             docs, err = _safe_connector_docs("gmail", since=now, limit=1, unread_inbox=True)
         connector.sync.assert_called_once_with(since=now, query_extra="in:inbox is:unread")
         self.assertIsNone(err)
         self.assertEqual(docs, [unread])
 
     def test_imap_briefing_searches_unseen_without_changing_sync_default(self):
-        from openjarvis.connectors.gmail_imap import GmailIMAPConnector
+        from igris.connectors.gmail_imap import GmailIMAPConnector
 
         now = datetime(2026, 12, 25, 21, tzinfo=IST)
         conn = GmailIMAPConnector()
-        imap = Mock(_openjarvis_uidvalidity="1")
+        imap = Mock(_igris_uidvalidity="1")
         imap.uid.return_value = ("OK", [b""])
         with (
             patch.object(conn, "_resolve_credentials", return_value=("self@example.test", "synthetic")),
@@ -164,7 +164,7 @@ class PersonalizationTest(unittest.TestCase):
         self.assertNotIn("Project Cedar", briefing["body"])
         self.assertNotIn("Other mail", briefing["body"])
         self.assertIn("Math class", svc.login_briefing()["body"])
-        with patch("openjarvis.tasks.personal_service._load_smtp_config", return_value={}):
+        with patch("igris.tasks.personal_service._load_smtp_config", return_value={}):
             sent = svc.run_due_reminders(now=now)
         self.assertEqual(sent[0]["title"], "Reminder: Project Cedar")
 
@@ -176,7 +176,7 @@ class PersonalizationTest(unittest.TestCase):
         self.store.add_task("Repeat me", remind_at="today 12 PM", now=now)
         self.store.add_task("Already seen", remind_at="today 12 PM", now=now)
         self.store.add_task("Completed", remind_at="today 12 PM", now=now)
-        with patch("openjarvis.tasks.personal_service._load_smtp_config", return_value={}):
+        with patch("igris.tasks.personal_service._load_smtp_config", return_value={}):
             sent = {item["title"]: item for item in svc.run_due_reminders(now=now)}
         self.store.acknowledge_notification(sent["Reminder: Already seen"]["id"])
         self.store.complete_or_delete_task(sent["Reminder: Completed"]["task_id"], completed=True)
@@ -227,7 +227,7 @@ class PersonalizationTest(unittest.TestCase):
         )
         notif = svc.run_briefing(now=now, send_email=False)
         with (
-            patch("openjarvis.tasks.personal_service.windows_playback_is_idle") as idle,
+            patch("igris.tasks.personal_service.windows_playback_is_idle") as idle,
             patch.object(svc, "_play_windows_item") as play,
         ):
             svc._play_pending_windows_voice(now=now + timedelta(seconds=19))
@@ -252,7 +252,7 @@ class PersonalizationTest(unittest.TestCase):
         self.store.set_state("personal_preferences", json.dumps({
             "quiet_start": "22:00", "quiet_end": "07:00", "voice_id": "bf_emma",
         }))
-        with patch("openjarvis.tasks.personal_service.windows_playback_is_idle", return_value=False) as probe:
+        with patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=False) as probe:
             self.assertIsNone(svc.claim_idle_check_in(now=now.replace(hour=23)))
             probe.assert_not_called()
             self.assertIsNone(svc.claim_idle_check_in(now=now))

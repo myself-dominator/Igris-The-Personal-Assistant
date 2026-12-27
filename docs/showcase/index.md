@@ -5,7 +5,7 @@ description: Text examples and setup notes
 
 # Usage examples
 
-These examples document features inherited from OpenJarvis. Follow the text setup guides for each example.
+These examples document features inherited from Igris. Follow the text setup guides for each example.
 
 - [Morning brief](morning-brief.md)
 - [Persistent memory](persistent-memory.md)

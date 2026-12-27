@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from openjarvis.core.registry import ModelRegistry
-from openjarvis.core.types import ModelSpec
-from openjarvis.learning._stubs import RoutingContext
-from openjarvis.learning.routing.router import (
+from igris.core.registry import ModelRegistry
+from igris.core.types import ModelSpec
+from igris.learning._stubs import RoutingContext
+from igris.learning.routing.router import (
     HeuristicRouter,
     build_routing_context,
 )

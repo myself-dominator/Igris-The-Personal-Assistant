@@ -10,7 +10,7 @@ import pytest
 fastapi = pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from openjarvis.server.app import create_app  # noqa: E402
+from igris.server.app import create_app  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -57,7 +57,7 @@ _MODEL_MUTATIONS = (
 @pytest.mark.parametrize(("method", "path", "body"), _MODEL_MUTATIONS)
 @pytest.mark.parametrize("engine_case", ["wrong-name", "wrong-key", "missing-host"])
 def test_model_management_requires_an_ollama_host(method, path, body, engine_case):
-    from openjarvis.engine.multi import MultiEngine
+    from igris.engine.multi import MultiEngine
 
     engine_name = "ollama"
     if engine_case == "missing-host":
@@ -77,8 +77,8 @@ def test_model_management_requires_an_ollama_host(method, path, body, engine_cas
 
 @pytest.mark.parametrize(("method", "path", "body"), _MODEL_MUTATIONS)
 def test_wrapped_model_management_keeps_bearer_auth(method, path, body):
-    from openjarvis.engine.multi import MultiEngine
-    from openjarvis.security.guardrails import GuardrailsEngine
+    from igris.engine.multi import MultiEngine
+    from igris.security.guardrails import GuardrailsEngine
 
     engine = GuardrailsEngine(MultiEngine([("ollama", _make_ollama_engine())]))
     client = TestClient(create_app(engine, "test-model", api_key="fixture-key"))
@@ -158,10 +158,10 @@ class TestModelPull:
         assert resp.status_code == 502
 
     def test_pull_unwraps_multi_engine_and_wrappers(self):
-        from openjarvis.core.events import EventBus
-        from openjarvis.engine.multi import MultiEngine
-        from openjarvis.security.guardrails import GuardrailsEngine
-        from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+        from igris.core.events import EventBus
+        from igris.engine.multi import MultiEngine
+        from igris.security.guardrails import GuardrailsEngine
+        from igris.telemetry.instrumented_engine import InstrumentedEngine
 
         bus = EventBus()
         ollama = _make_ollama_engine(models=["qwen3.5:2b"])
@@ -192,8 +192,8 @@ class TestModelPull:
         )
 
     def test_pull_uses_custom_host_through_instrumented_engine(self):
-        from openjarvis.core.events import EventBus
-        from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+        from igris.core.events import EventBus
+        from igris.telemetry.instrumented_engine import InstrumentedEngine
 
         ollama = _make_ollama_engine(models=["qwen3.5:2b"])
         ollama._host = "http://127.0.0.1:11435"
@@ -216,7 +216,7 @@ class TestModelPull:
         )
 
     def test_pull_rejects_multi_engine_without_ollama(self):
-        from openjarvis.engine.multi import MultiEngine
+        from igris.engine.multi import MultiEngine
 
         vllm = _make_engine(engine_id="vllm", models=["llama"])
         nim = _make_engine(engine_id="nim", models=["meta/llama"])
@@ -264,10 +264,10 @@ class TestModelDelete:
         )
 
     def test_delete_unwraps_multi_engine_and_wrappers(self):
-        from openjarvis.core.events import EventBus
-        from openjarvis.engine.multi import MultiEngine
-        from openjarvis.security.guardrails import GuardrailsEngine
-        from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+        from igris.core.events import EventBus
+        from igris.engine.multi import MultiEngine
+        from igris.security.guardrails import GuardrailsEngine
+        from igris.telemetry.instrumented_engine import InstrumentedEngine
 
         bus = EventBus()
         ollama = _make_ollama_engine(models=["qwen3:0.6b"])
@@ -299,7 +299,7 @@ class TestModelDelete:
         )
 
     def test_delete_rejects_multi_engine_without_ollama(self):
-        from openjarvis.engine.multi import MultiEngine
+        from igris.engine.multi import MultiEngine
 
         vllm = _make_engine(engine_id="vllm", models=["llama"])
         nim = _make_engine(engine_id="nim", models=["meta/llama"])
@@ -310,7 +310,7 @@ class TestModelDelete:
         assert resp.status_code == 501
 
     def test_delete_does_not_target_ollama_when_another_engine_owns_the_model(self):
-        from openjarvis.engine.multi import MultiEngine
+        from igris.engine.multi import MultiEngine
 
         model = "qwen3:0.6b"
         ollama = _make_ollama_engine(models=[model])
@@ -331,7 +331,7 @@ class TestModelDelete:
     def test_delete_uses_only_an_unambiguous_ollama_host(
         self, other_port, owner_known, expected_port
     ):
-        from openjarvis.engine.multi import MultiEngine
+        from igris.engine.multi import MultiEngine
 
         model = "qwen3:0.6b"
         first = _make_ollama_engine(models=["first-model"])
@@ -425,7 +425,7 @@ class TestStreamingResilience:
     def test_stream_without_agent_uses_direct_engine(self):
         """When no tools in request, streaming should use engine.stream directly
         even if an agent is configured (for real token-by-token output)."""
-        from openjarvis.agents._stubs import AgentResult
+        from igris.agents._stubs import AgentResult
 
         engine = _make_engine()
         agent = MagicMock()
@@ -521,7 +521,7 @@ class TestModelsEndpointExtended:
         client = TestClient(app)
 
         with patch(
-            "openjarvis.server.routes.asyncio.to_thread",
+            "igris.server.routes.asyncio.to_thread",
             new_callable=AsyncMock,
         ) as mock_to_thread:
             mock_to_thread.return_value = ["qwen3.5:4b"]

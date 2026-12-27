@@ -6,10 +6,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.channels._stubs import ChannelStatus
-from openjarvis.channels.webhook import WebhookChannel
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.registry import ChannelRegistry
+from igris.channels._stubs import ChannelStatus
+from igris.channels.webhook import WebhookChannel
+from igris.core.events import EventBus, EventType
+from igris.core.registry import ChannelRegistry
 
 
 @pytest.fixture(autouse=True)

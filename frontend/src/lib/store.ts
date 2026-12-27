@@ -45,12 +45,12 @@ export interface AgentEvent {
 
 // �� localStorage persistence ������������������������������������������
 
-const CONVERSATIONS_KEY = 'openjarvis-conversations';
-const SETTINGS_KEY = 'openjarvis-settings';
-const OPTIN_KEY = 'openjarvis-optin';
-const OPTIN_NAME_KEY = 'openjarvis-display-name';
-const OPTIN_EMAIL_KEY = 'openjarvis-email';
-const OPTIN_ANONID_KEY = 'openjarvis-anon-id';
+const CONVERSATIONS_KEY = 'igris-conversations';
+const SETTINGS_KEY = 'igris-settings';
+const OPTIN_KEY = 'igris-optin';
+const OPTIN_NAME_KEY = 'igris-display-name';
+const OPTIN_EMAIL_KEY = 'igris-email';
+const OPTIN_ANONID_KEY = 'igris-anon-id';
 
 interface ConversationStore {
   version: 1;
@@ -106,8 +106,8 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 interface Settings {
   theme: ThemeMode;
   apiUrl: string;
-  // Local server API key (OPENJARVIS_API_KEY). Sent as a Bearer token on
-  // /v1 + /api requests so a key-protected `jarvis serve` doesn't 401 the
+  // Local server API key (IGRIS_API_KEY). Sent as a Bearer token on
+  // /v1 + /api requests so a key-protected `igris serve` doesn't 401 the
   // frontend (#266). Empty = no auth header (keyless local default).
   apiKey: string;
   fontSize: 'small' | 'default' | 'large';

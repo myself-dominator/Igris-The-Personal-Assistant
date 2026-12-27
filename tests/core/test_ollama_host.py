@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from openjarvis.core.ollama_host import normalize_ollama_host, ollama_host_from_env
+from igris.core.ollama_host import normalize_ollama_host, ollama_host_from_env
 
 
 @pytest.mark.parametrize(

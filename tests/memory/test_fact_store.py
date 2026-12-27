@@ -1,4 +1,4 @@
-"""Tests for the persistent fact store (openjarvis.memory.store)."""
+"""Tests for the persistent fact store (igris.memory.store)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import time
 
 import pytest
 
-from openjarvis.core.registry import FactStoreRegistry
-from openjarvis.memory.store import (
+from igris.core.registry import FactStoreRegistry
+from igris.memory.store import (
     TRUST_AUTO,
     TRUST_TRUSTED,
     TRUST_UNTRUSTED,
@@ -475,8 +475,8 @@ def test_create_fact_store_uses_fact_store_registry(tmp_path):
     assert isinstance(store, CustomFactStore)
 
 
-def test_create_fact_store_default_path_uses_openjarvis_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+def test_create_fact_store_default_path_uses_igris_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("IGRIS_HOME", str(tmp_path))
 
     store = create_fact_store("local")
 

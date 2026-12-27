@@ -7,7 +7,7 @@ Run manually::
 
 Or register as a scheduled task::
 
-    jarvis scheduler create "Gym schedule check" --type cron --value "0 6 * * 1,3,5"
+    igris scheduler create "Gym schedule check" --type cron --value "0 6 * * 1,3,5"
 
 This script also demonstrates using the ``TaskScheduler`` API directly to
 register itself as a recurring task.
@@ -68,7 +68,7 @@ def main(
     )
 
     try:
-        from openjarvis import Jarvis
+        from igris import Jarvis
 
         kwargs: dict[str, str | None] = {}
         if model:
@@ -81,7 +81,7 @@ def main(
         click.echo(
             f"Error: Could not initialize Jarvis: {exc}\n\n"
             "Make sure an inference engine is running (e.g. `ollama serve`) "
-            "and the openjarvis package is installed (`uv sync`).",
+            "and the igris package is installed (`uv sync`).",
             err=True,
         )
         raise SystemExit(1) from exc
@@ -109,8 +109,8 @@ def main(
 def _register_task(gym: str) -> None:
     """Register this script as a recurring scheduled task."""
     try:
-        from openjarvis.scheduler import TaskScheduler
-        from openjarvis.scheduler.store import SchedulerStore
+        from igris.scheduler import TaskScheduler
+        from igris.scheduler.store import SchedulerStore
 
         store = SchedulerStore()
         scheduler = TaskScheduler(store)
@@ -126,7 +126,7 @@ def _register_task(gym: str) -> None:
         click.echo(f"  Next run: {task.next_run}")
         click.echo(
             "\nStart the scheduler daemon to execute tasks automatically:\n"
-            "  jarvis scheduler start"
+            "  igris scheduler start"
         )
     except Exception as exc:
         click.echo(f"Error registering task: {exc}", err=True)

@@ -35,7 +35,7 @@ interface TelemetryStats {
   avg_throughput_tok_per_sec?: number;
 }
 
-const SESSION_START_KEY = 'openjarvis-session-start-ms';
+const SESSION_START_KEY = 'igris-session-start-ms';
 
 function getSessionStartMs(): number {
   const fallback = Date.now();

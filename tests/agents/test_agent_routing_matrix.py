@@ -6,12 +6,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.agents._stubs import AgentResult
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.agents.native_react import NativeReActAgent
-from openjarvis.agents.orchestrator import OrchestratorAgent
-from openjarvis.agents.simple import SimpleAgent
-from openjarvis.core.events import EventBus, EventType
+from igris.agents._stubs import AgentResult
+from igris.agents.native_openhands import NativeOpenHandsAgent
+from igris.agents.native_react import NativeReActAgent
+from igris.agents.orchestrator import OrchestratorAgent
+from igris.agents.simple import SimpleAgent
+from igris.core.events import EventBus, EventType
 
 # ---------------------------------------------------------------------------
 # Helpers

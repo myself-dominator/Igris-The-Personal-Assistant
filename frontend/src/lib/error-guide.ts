@@ -85,13 +85,13 @@ export function explainError(
     lower.includes('econnrefused') ||
     lower.includes('connection refused') ||
     lower.includes('load failed') ||
-    lower.includes('could not reach the openjarvis api')
+    lower.includes('could not reach the igris api')
   ) {
     return {
       title: 'Cannot connect to backend server',
       detail: raw,
       cause: 'The Igris API server or local inference runtime is offline, unreachable, or bound to a different port.',
-      fix: 'Start or restart the server (`jarvis serve --host 127.0.0.1 --port 8000`) and verify the API URL in Settings.',
+      fix: 'Start or restart the server (`igris serve --host 127.0.0.1 --port 8000`) and verify the API URL in Settings.',
     };
   }
 
@@ -245,7 +245,7 @@ export function explainError(
       title: 'Server or upstream engine error',
       detail: raw,
       cause: 'An unexpected exception occurred inside the Igris backend or its upstream inference engine.',
-      fix: 'Open System Logs for the exact traceback, ensure Ollama/inference engine is healthy, and restart `jarvis serve`.',
+      fix: 'Open System Logs for the exact traceback, ensure Ollama/inference engine is healthy, and restart `igris serve`.',
     };
   }
 

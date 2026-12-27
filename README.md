@@ -4,7 +4,7 @@ Igris is a Windows-first personal assistant with local model chat, voice command
 
 ## Start on Windows
 
-From the repository root, use the source checkout. The project uses Python, uv, Node.js, npm, and Ollama.
+Clone the `Test` branch of the Igris repository into an `Igris` folder, then run these commands from that checkout. The project uses Python, uv, Node.js, npm, and Ollama.
 
 ```powershell
 uv sync --locked --python 3.12 --extra desktop --extra voice --group desktop-native

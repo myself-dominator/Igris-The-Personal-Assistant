@@ -1,3 +1,4 @@
+import "./lib/migrate-local-storage";
 // Must stay the first import: fills in crypto.randomUUID before any module uses it.
 import './lib/polyfills';
 import { StrictMode } from 'react';
@@ -11,7 +12,7 @@ import './index.css';
 
 function applyTheme() {
   try {
-    const raw = localStorage.getItem('openjarvis-settings');
+    const raw = localStorage.getItem('igris-settings');
     const settings = raw ? JSON.parse(raw) : {};
     const theme = settings.theme || 'system';
     if (theme === 'dark') {

@@ -1,7 +1,7 @@
 """Tests for the browser_assistant scorer."""
 
-from openjarvis.evals.core.types import EvalRecord
-from openjarvis.evals.scorers.browser_assistant import (
+from igris.evals.core.types import EvalRecord
+from igris.evals.scorers.browser_assistant import (
     BrowserAssistantScorer,
 )
 

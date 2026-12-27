@@ -1,13 +1,13 @@
 ---
 title: Installation
-description: Get OpenJarvis running — browser app, desktop app, CLI, or Python SDK
+description: Get Igris running — browser app, desktop app, CLI, or Python SDK
 search:
   boost: 3
 ---
 
 # Installation
 
-OpenJarvis runs entirely on your hardware. Choose the interface that fits your workflow.
+Igris runs entirely on your hardware. Choose the interface that fits your workflow.
 
 ---
 
@@ -19,8 +19,8 @@ your machine and the frontend connects via `localhost`.
 ### One-command setup
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+cd Igris
 ./scripts/quickstart.sh
 ```
 
@@ -39,10 +39,10 @@ If you prefer to run each step yourself:
 === "Step 1: Clone and install"
 
     ```bash
-    git clone https://github.com/open-jarvis/OpenJarvis.git
-    cd OpenJarvis
+    git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+    cd Igris
     uv sync --extra desktop
-    uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml
+    uv run maturin develop -m rust/crates/igris-python/Cargo.toml
     cd frontend && npm install && cd ..
     ```
 
@@ -61,7 +61,7 @@ If you prefer to run each step yourself:
 === "Step 3: Start backend"
 
     ```bash
-    uv run jarvis serve --port 8000
+    uv run igris serve --port 8000
     ```
 
 === "Step 4: Start frontend"
@@ -77,7 +77,7 @@ Then open [http://localhost:5173](http://localhost:5173).
 
 ## Desktop App
 
-The desktop app is a native window for the OpenJarvis chat UI. All inference and backend
+The desktop app is a native window for the Igris chat UI. All inference and backend
 processing happens on your local machine — the app connects to the backend you start locally.
 
 ### Setup
@@ -85,8 +85,8 @@ processing happens on your local machine — the app connects to the backend you
 **Step 1.** Start the backend (same as Browser App):
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+cd Igris
 ./scripts/quickstart.sh
 ```
 
@@ -94,30 +94,30 @@ cd OpenJarvis
 
 | Platform | Download |
 |----------|----------|
-| macOS (Universal) | [:material-download: **OpenJarvis.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) |
-| Windows (x64) | [:material-download: **OpenJarvis-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) |
-| Windows (ARM64) | [:material-download: **OpenJarvis-arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) |
-| Linux (DEB) | [:material-download: **OpenJarvis.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) |
-| Linux (RPM) | [:material-download: **OpenJarvis.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) |
-| Linux (AppImage) | [:material-download: **OpenJarvis.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) |
+| macOS (Universal) | [:material-download: **Igris.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) |
+| Windows (x64) | [:material-download: **Igris-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) |
+| Windows (ARM64) | [:material-download: **Igris-arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) |
+| Linux (DEB) | [:material-download: **Igris.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) |
+| Linux (RPM) | [:material-download: **Igris.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) |
+| Linux (AppImage) | [:material-download: **Igris.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) |
 
 The app connects to `http://localhost:8000` automatically.
 
 !!! warning "macOS: \"app is damaged\""
     If macOS says the app is damaged, clear the Gatekeeper quarantine flag:
     ```bash
-    xattr -cr /Applications/OpenJarvis.app
+    xattr -cr /Applications/Igris.app
     ```
     This is normal for open-source apps distributed outside the App Store.
 
 !!! tip "All releases"
-    Browse all versions on the [GitHub Releases](https://github.com/open-jarvis/OpenJarvis/releases) page.
+    Browse all versions on the [GitHub Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) page.
 
 ### Build from source
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis/desktop
+git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+cd Igris/desktop
 npm install
 npm run tauri build
 ```
@@ -128,16 +128,16 @@ The built installer will be in `frontend/src-tauri/target/release/bundle/`.
 
 ## CLI
 
-The command-line interface is the fastest way to interact with OpenJarvis
+The command-line interface is the fastest way to interact with Igris
 programmatically. Every feature is accessible from the terminal.
 
 ### Install
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+cd Igris
 uv sync
-uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml
+uv run maturin develop -m rust/crates/igris-python/Cargo.toml
 ```
 
 Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpreter for the native extension.
@@ -145,24 +145,24 @@ Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpre
 ### Verify
 
 ```bash
-jarvis --version
+igris --version
 # jarvis, version 0.1.0
 ```
 
 ### First commands
 
 ```bash
-jarvis ask "What is the capital of France?"
+igris ask "What is the capital of France?"
 
-jarvis ask --agent orchestrator --tools calculator "What is 137 * 42?"
+igris ask --agent orchestrator --tools calculator "What is 137 * 42?"
 
-jarvis serve --port 8000
+igris serve --port 8000
 
-jarvis doctor
+igris doctor
 
-jarvis model list
+igris model list
 
-jarvis chat
+igris chat
 ```
 
 !!! info "Inference backend required"
@@ -178,10 +178,10 @@ For programmatic access, the `Jarvis` class provides a high-level sync API.
 ### Install
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+cd Igris
 uv sync
-uv run maturin develop -m rust/crates/openjarvis-python/Cargo.toml
+uv run maturin develop -m rust/crates/igris-python/Cargo.toml
 ```
 
 Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpreter for the native extension.
@@ -189,7 +189,7 @@ Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpre
 ### Quick example
 
 ```python
-from openjarvis import Jarvis
+from igris import Jarvis
 
 j = Jarvis()
 print(j.ask("Explain quicksort in two sentences."))
@@ -214,7 +214,7 @@ print(result["turns"])         # number of agent turns
 For full control, use the `SystemBuilder`:
 
 ```python
-from openjarvis import SystemBuilder
+from igris import SystemBuilder
 
 system = (
     SystemBuilder()
@@ -237,20 +237,20 @@ See the [Python SDK guide](../user-guide/python-sdk.md) for the full API referen
 
 ## Hardware
 
-OpenJarvis has no special hardware requirements of its own — the CLI, server, and
+Igris has no special hardware requirements of its own — the CLI, server, and
 SDK run anywhere the software [Requirements](#requirements) below are met.
-`jarvis init` detects your CPU, RAM, and GPU, then recommends an inference engine
+`igris init` detects your CPU, RAM, and GPU, then recommends an inference engine
 and local model for the generated config. You can choose a different engine during
 setup.
 
 ```bash
-jarvis init          # detect hardware, write a matching config
+igris init          # detect hardware, write a matching config
 ```
 
 ### Recommended configurations
 
 These are the Qwen3.5 recommendations for `llamacpp`, `mlx`, `ollama`, `vllm`, and
-`sglang`. `jarvis init` can offer an already-running engine first, and your engine
+`sglang`. `igris init` can offer an already-running engine first, and your engine
 choice can change the model. The bands use whole-number GB values and assume one
 GPU; the formulas below determine the exact result.
 
@@ -267,7 +267,7 @@ detection reports unified system memory as GPU memory.
 
 ### How the model is chosen
 
-`jarvis init` first computes usable memory:
+`igris init` first computes usable memory:
 
 | Detected | Usable memory |
 |----------|---------------|
@@ -301,12 +301,12 @@ The detected GPU vendor and reported name select the engine:
 | AMD name containing MI300, MI325, MI350, or MI355 | `vllm` |
 | Other AMD (including Radeon) | `lemonade` |
 
-When `lemonade` is selected and usable memory is positive, `jarvis init` instead
+When `lemonade` is selected and usable memory is positive, `igris init` instead
 recommends `Qwen3.6-35B-A3B-GGUF`. The Qwen3.5 tier and download tables above do
 not apply to that default.
 
 See [Setting Up an Inference Backend](#setting-up-an-inference-backend) for
-installing the engine `jarvis init` picks.
+installing the engine `igris init` picks.
 
 ### Minimum
 
@@ -317,7 +317,7 @@ Memory is the real floor. With 4 GB of RAM or less and no GPU, usable memory
 is zero or less and no local model is recommended.
 
 !!! tip "Low-memory and headless machines"
-    You do not need a local model at all. Point OpenJarvis at a hosted API with the
+    You do not need a local model at all. Point Igris at a hosted API with the
     [cloud quick-path](install.md#cloud-quick-path) and the hardware tiers above
     stop applying.
 
@@ -330,8 +330,8 @@ environment and whichever inference engine you install.
 !!! note "Overriding the detected defaults"
     These are defaults, not limits. The generated config records what was detected
     in a comment at the top of the file, and `default_model` under `[intelligence]`
-    in `~/.openjarvis/config.toml` can be set to anything larger or smaller — see
-    the [Configuration guide](configuration.md). Re-run `jarvis init --force` to
+    in `~/.igris/config.toml` can be set to anything larger or smaller — see
+    the [Configuration guide](configuration.md). Re-run `igris init --force` to
     re-detect and overwrite an existing config.
 
 ---
@@ -353,7 +353,7 @@ environment and whichever inference engine you install.
 
 ## Optional Extras
 
-OpenJarvis uses optional extras to keep the base installation lightweight.
+Igris uses optional extras to keep the base installation lightweight.
 
 !!! warning "Two installation extras are temporarily unavailable"
     The `openhands` and `learning-dspy` extras depend on versions of `orjson` with unresolved security advisories.
@@ -367,7 +367,7 @@ OpenJarvis uses optional extras to keep the base installation lightweight.
 | `inference-google` | `uv sync --extra inference-google` | Google Gemini API |
 
 !!! note "Ollama, vLLM, and llama.cpp are HTTP-based"
-    These engines have no additional Python dependencies — OpenJarvis communicates over HTTP. You still need the engine software running on your machine.
+    These engines have no additional Python dependencies — Igris communicates over HTTP. You still need the engine software running on your machine.
 
 ### Memory Backends
 
@@ -385,7 +385,7 @@ OpenJarvis uses optional extras to keep the base installation lightweight.
 | Extra | Install Command | Description |
 |-------|----------------|-------------|
 | `desktop` | `uv sync --extra desktop` | Desktop/API server plus local speech input |
-| `server` | `uv sync --extra server` | OpenAI-compatible API server (`jarvis serve`) |
+| `server` | `uv sync --extra server` | OpenAI-compatible API server (`igris serve`) |
 | `dev` | `uv sync --extra dev` | Development and testing tools |
 | `docs` | `uv sync --extra docs` | Documentation build tools |
 
@@ -397,7 +397,7 @@ uv sync --extra desktop --extra memory-faiss --extra inference-cloud
 
 ## Setting Up an Inference Backend
 
-OpenJarvis requires at least one inference backend. Choose the one that matches your hardware.
+Igris requires at least one inference backend. Choose the one that matches your hardware.
 
 ### Ollama (Recommended)
 
@@ -411,7 +411,7 @@ The easiest way to get started. Handles model downloading and serving automatica
     ollama pull qwen3:0.6b
     ```
 
-3. Verify: `jarvis model list`
+3. Verify: `igris model list`
 
 !!! tip "Best for: Apple Silicon Macs, consumer NVIDIA GPUs, CPU-only systems"
 
@@ -419,7 +419,7 @@ The easiest way to get started. Handles model downloading and serving automatica
 
 High-throughput serving optimized for datacenter GPUs.
 
-The `inference-vllm` install extra is temporarily suspended because vLLM requires an older Setuptools on Python 3.12 and later. Remove that extra from your OpenJarvis install command. If you already run a vLLM server, keep using its HTTP endpoint.
+The `inference-vllm` install extra is temporarily suspended because vLLM requires an older Setuptools on Python 3.12 and later. Remove that extra from your Igris install command. If you already run a vLLM server, keep using its HTTP endpoint.
 
 1. Install vLLM in a separate virtual environment or container following the [official guide](https://docs.vllm.ai).
 2. Start: `vllm serve Qwen/Qwen2.5-7B-Instruct`

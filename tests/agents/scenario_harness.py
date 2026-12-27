@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from openjarvis.agents.executor import AgentExecutor
-from openjarvis.agents.manager import AgentManager
-from openjarvis.agents.scheduler import AgentScheduler
-from openjarvis.core.events import EventBus
+from igris.agents.executor import AgentExecutor
+from igris.agents.manager import AgentManager
+from igris.agents.scheduler import AgentScheduler
+from igris.core.events import EventBus
 from tests.agents.fake_engine import FakeEngine
 
 

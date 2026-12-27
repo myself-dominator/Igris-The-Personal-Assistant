@@ -1,20 +1,20 @@
-# Contributing to OpenJarvis
+# Contributing to Igris
 
-Thank you for your interest in contributing to OpenJarvis! This guide covers everything you need to know — from why to contribute, to how to submit your first pull request.
+Thank you for your interest in contributing to Igris! This guide covers everything you need to know — from why to contribute, to how to submit your first pull request.
 
 ---
 
 ## Why Contribute?
 
-Contributing to OpenJarvis isn't just about code — it's about building the future of on-device AI together. Here's what you get:
+Contributing to Igris isn't just about code — it's about building the future of on-device AI together. Here's what you get:
 
 ### Paper Acknowledgment
 
-All contributors with merged pull requests will be acknowledged as contributors on the OpenJarvis paper release.
+All contributors with merged pull requests will be acknowledged as contributors on the Igris paper release.
 
 ### Mac Mini Giveaway
 
-We're giving away a Mac Mini to one lucky contributor! Install OpenJarvis on your personal machine and opt in via the desktop app to share anonymized savings data (FLOPs, dollar cost, energy) for a chance to win. Your data is fully anonymous — no IP, no hardware info beyond savings metrics. You must share your email via the desktop app to be eligible.
+We're giving away a Mac Mini to one lucky contributor! Install Igris on your personal machine and opt in via the desktop app to share anonymized savings data (FLOPs, dollar cost, energy) for a chance to win. Your data is fully anonymous — no IP, no hardware info beyond savings metrics. You must share your email via the desktop app to be eligible.
 
 See the [Savings Leaderboard](https://open-jarvis.github.io/OpenJarvis/leaderboard/) for details.
 
@@ -43,7 +43,7 @@ These are great starting points for new contributors:
 - New eval datasets and scorers
 - Test coverage improvements
 
-Look for issues labeled [`good-first-issue`](https://github.com/open-jarvis/OpenJarvis/labels/good-first-issue).
+Look for issues labeled [`good-first-issue`](https://github.com/myself-dominator/Igris-as-Jarvis/labels/good-first-issue).
 
 ### Ideal Contributions
 
@@ -83,8 +83,8 @@ To avoid wasted effort, note that PRs in these categories are unlikely to be mer
 ### Setup
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/myself-dominator/Igris-as-Jarvis.git
+cd Igris
 uv sync --locked --extra dev
 ```
 
@@ -94,9 +94,9 @@ run `git worktree repair <destination>` from the main checkout.
 At the destination, set the old `.venv` aside. Console scripts and editable
 installs contain absolute paths. Run `uv sync --locked` with the same extras
 and groups you used before the move, then repeat that command with `--check`.
-Run `uv run --no-sync jarvis --version` to check the installed CLI without
+Run `uv run --no-sync igris --version` to check the installed CLI without
 changing those extras. If you use the `desktop-native` dependency group,
-also run `uv run --no-sync python -c "import openjarvis_rust"`.
+also run `uv run --no-sync python -c "import igris_rust"`.
 
 ### Pre-commit Hooks
 
@@ -115,7 +115,7 @@ For detailed development setup, code conventions, and project structure, see the
 ## Claiming Issues
 
 1. Browse the [Roadmap](https://open-jarvis.github.io/OpenJarvis/development/roadmap/) for an item that interests you
-2. Check if a [GitHub issue](https://github.com/open-jarvis/OpenJarvis/issues) already exists for it — if not, [open one](https://github.com/open-jarvis/OpenJarvis/issues/new/choose) describing what you'd like to work on
+2. Check if a [GitHub issue](https://github.com/myself-dominator/Igris-as-Jarvis/issues) already exists for it — if not, [open one](https://github.com/myself-dominator/Igris-as-Jarvis/issues/new/choose) describing what you'd like to work on
 3. Comment **"take"** on the issue to get auto-assigned
 4. Fork, branch, and start working
 
@@ -133,7 +133,7 @@ For small fixes (typos, doc improvements, simple bug fixes), go ahead and open a
 
 For larger changes — new features, refactors, new dependencies — **open an issue first** to discuss the approach. This saves everyone time by catching design issues early.
 
-Use the appropriate [issue template](https://github.com/open-jarvis/OpenJarvis/issues/new/choose):
+Use the appropriate [issue template](https://github.com/myself-dominator/Igris-as-Jarvis/issues/new/choose):
 - **Bug Report** — for bugs with reproduction steps
 - **Feature Request** — for new functionality
 - **New Eval Dataset** — for contributing benchmarks
@@ -184,7 +184,7 @@ Keep the first line under 72 characters. Reference relevant issues (e.g., `fixes
 
 ## Contribution Areas
 
-OpenJarvis is built on five composable primitives. Here's where you can contribute:
+Igris is built on five composable primitives. Here's where you can contribute:
 
 | Area | What to Build | Guide |
 |---|---|---|
@@ -207,5 +207,5 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 ## Questions?
 
-- Open a [Discussion](https://github.com/open-jarvis/OpenJarvis/discussions) for questions and help
+- Open a [Discussion](https://github.com/myself-dominator/Igris-as-Jarvis/discussions) for questions and help
 - Check the [documentation](https://open-jarvis.github.io/OpenJarvis/) for guides and API reference

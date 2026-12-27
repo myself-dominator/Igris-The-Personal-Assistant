@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from openjarvis.tools.windows_desktop import WindowsDesktopTool, _format_send_keys
+from igris.tools.windows_desktop import WindowsDesktopTool, _format_send_keys
 
 
 class TestWindowsDesktopExtendedActions(unittest.TestCase):
@@ -56,7 +56,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                 )
 
         with patch.object(sys, "platform", "win32"):
-            with patch("openjarvis.tools.windows_desktop.subprocess.Popen", _FakeProc):
+            with patch("igris.tools.windows_desktop.subprocess.Popen", _FakeProc):
                 res = tool.execute(
                     action="open_app",
                     application="notepad",
@@ -74,7 +74,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
         self.assertIn("igris_notes.txt", req["file"])
 
     def test_named_apps_only_fall_back_when_windows_reports_no_match(self):
-        from openjarvis.core.types import ToolResult
+        from igris.core.types import ToolResult
 
         tool = WindowsDesktopTool(enabled=True)
         for status in ("verified", "requested", "paused_for_user", "app_not_found"):
@@ -92,7 +92,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
             )
             with self.subTest(status=status), patch.object(sys, "platform", "win32"):
                 with patch.object(tool, "_run_ps", side_effect=[native, web]) as run:
-                    with patch("openjarvis.security.ssrf.check_ssrf", return_value=None):
+                    with patch("igris.security.ssrf.check_ssrf", return_value=None):
                         result = tool.execute(action="open_app", application="whatsapp")
                 self.assertEqual(run.call_args_list[0].args[0]["action"], "open_app")
                 self.assertTrue(run.call_args_list[0].args[0]["check_installed"])
@@ -104,16 +104,16 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                     self.assertEqual(run.call_count, 1)
                     self.assertIs(result, native)
 
-    def test_blocks_automating_openjarvis_self_window(self):
+    def test_blocks_automating_igris_self_window(self):
         tool = WindowsDesktopTool(enabled=True)
         with patch.object(sys, "platform", "win32"):
             for action in ("focus_window", "inspect", "send_keys"):
-                kwargs = {"action": action, "window": "OpenJarvis - Google Chrome"}
+                kwargs = {"action": action, "window": "Igris - Google Chrome"}
                 if action == "send_keys":
                     kwargs["keys"] = "youtube.com"
                 res = tool.execute(**kwargs)
                 self.assertFalse(res.success)
-                self.assertIn("OpenJarvis interface window", res.content)
+                self.assertIn("Igris interface window", res.content)
 
     def test_click_coordinate_and_validation(self):
         tool = WindowsDesktopTool(enabled=True)
@@ -145,7 +145,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
             self.assertFalse(bad2.success)
             self.assertIn("integers", bad2.content)
 
-            with patch("openjarvis.tools.windows_desktop.subprocess.Popen", _FakeProc):
+            with patch("igris.tools.windows_desktop.subprocess.Popen", _FakeProc):
                 ok = tool.execute(action="click", x=420, y=300)
                 self.assertTrue(ok.success)
                 req = json.loads(captured["stdin"].splitlines()[0])
@@ -181,7 +181,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
         with patch.object(sys, "platform", "win32"):
             with patch.object(tool, "_run_ps", return_value=SimpleNamespace(success=True, content=fake_inspect)):
                 with patch("PIL.ImageGrab.grab", return_value=Image.new("RGB", (640, 480), "black")):
-                    with patch("openjarvis.tools.windows_desktop.urllib.request.urlopen", return_value=_FakeResp()):
+                    with patch("igris.tools.windows_desktop.urllib.request.urlopen", return_value=_FakeResp()):
                         res = tool.execute(action="screenshot", question="where is button 7?")
                         for invalid in ('{"marker": 99}', '{"marker": true}', 'not json'):
                             answer = invalid
@@ -196,7 +196,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
         self.assertEqual((data["visual_target"]["x"], data["visual_target"]["y"]), (180, 320))
 
     def test_smooth_cursor_human_interrupt_and_reuse_present_in_ps_script(self):
-        from openjarvis.tools.windows_desktop import _UI_AUTOMATION
+        from igris.tools.windows_desktop import _UI_AUTOMATION
 
         self.assertIn("MoveCursorSmooth", _UI_AUTOMATION)
         self.assertIn("WaitForHumanIdle", _UI_AUTOMATION)
@@ -223,14 +223,14 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                 )
 
         with patch.object(sys, "platform", "win32"):
-            with patch("openjarvis.tools.windows_desktop.subprocess.Popen", _PauseProc):
+            with patch("igris.tools.windows_desktop.subprocess.Popen", _PauseProc):
                 paused = tool.execute(action="click", x=200, y=300)
                 self.assertTrue(paused.success)
                 self.assertEqual(json.loads(paused.content)["status"], "interrupted_by_user")
 
     def test_open_app_installed_chatgpt_succeeds_without_web_fallback_and_handles_ambiguity(self):
-        from openjarvis.core.types import ToolResult
-        from openjarvis.tools.windows_desktop import _UI_AUTOMATION
+        from igris.core.types import ToolResult
+        from igris.tools.windows_desktop import _UI_AUTOMATION
 
         self.assertIn("ambiguous_app", _UI_AUTOMATION)
         self.assertIn("Get-StartApps", _UI_AUTOMATION)
@@ -271,7 +271,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
         self.assertEqual(json.loads(res_ambig.content)["status"], "ambiguous_app")
 
     def test_ps_script_prefers_control_over_coords_and_handles_calendar_urls(self):
-        from openjarvis.tools.windows_desktop import _UI_AUTOMATION
+        from igris.tools.windows_desktop import _UI_AUTOMATION
 
         self.assertIn(
             "if ($request.action -in 'click','double_click','right_click','move' -and -not $request.control_name -and -not $request.control_id -and $null -ne $request.x -and $null -ne $request.y)",

@@ -241,7 +241,7 @@ function LocalPanel({
         }}
       >
         <strong>System Settings</strong> → Privacy &amp; Security → Full Disk Access →
-        enable OpenJarvis
+        enable Igris
       </div>
       <button
         onClick={() => onConnect({})}

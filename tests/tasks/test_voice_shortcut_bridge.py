@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from fastapi import HTTPException, Request
 
-from openjarvis.server.tasks_routes import create_tasks_router
+from igris.server.tasks_routes import create_tasks_router
 
 
 def _request(*headers):

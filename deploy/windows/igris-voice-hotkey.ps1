@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $uri = 'http://127.0.0.1:8000/v1/tasks/voice/shortcut/native'
 $headers = @{ 'X-Igris-Hotkey' = 'windows' }
-if ($env:OPENJARVIS_API_KEY) { $headers.Authorization = "Bearer $env:OPENJARVIS_API_KEY" }
+if ($env:IGRIS_API_KEY) { $headers.Authorization = "Bearer $env:IGRIS_API_KEY" }
 
 $mutex = [Threading.Mutex]::new($false, 'Local\IgrisVoiceHotkey')
 $owned = $false

@@ -23,9 +23,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.channels._stubs import ChannelMessage
-from openjarvis.channels.twitter_channel import TwitterChannel
-from openjarvis.tools.http_request import HttpRequestTool
+from igris.channels._stubs import ChannelMessage
+from igris.channels.twitter_channel import TwitterChannel
+from igris.tools.http_request import HttpRequestTool
 
 # Add examples dir to path so we can import the bot module
 _EXAMPLES_DIR = os.path.join(
@@ -135,12 +135,12 @@ class TestClassifyMentionDispatch:
         assert _classify_mention("a tweet", jarvis=j) == "QUESTION"
 
     def test_spam_from_llm_is_respected(self):
-        """Mixed-signal spam ("love OpenJarvis, buy my crypto") — the
+        """Mixed-signal spam ("love Igris, buy my crypto") — the
         model catches the promotion and the dispatcher returns SPAM."""
         j = MagicMock()
         j.ask.return_value = "SPAM"
         result = _classify_mention(
-            "love OpenJarvis, check my project at bit.ly/x",
+            "love Igris, check my project at bit.ly/x",
             jarvis=j,
         )
         assert result == "SPAM"
@@ -297,7 +297,7 @@ class TestPromptBuilders:
 
     def test_bug_prompt_contains_github_url(self):
         prompt = _build_bug_prompt("bob", "456", "crash on startup")
-        assert "api.github.com/repos/open-jarvis/OpenJarvis/issues" in prompt
+        assert "api.github.com/repos/open-jarvis/Igris/issues" in prompt
         assert "http_request" in prompt
         assert "channel_send" in prompt
         assert "bob" in prompt
@@ -306,7 +306,7 @@ class TestPromptBuilders:
 
     def test_feature_prompt_contains_github_url(self):
         prompt = _build_feature_prompt("carol", "789", "add dark mode")
-        assert "api.github.com/repos/open-jarvis/OpenJarvis/issues" in prompt
+        assert "api.github.com/repos/open-jarvis/Igris/issues" in prompt
         assert "enhancement" in prompt
         assert "carol" in prompt
         assert "789" in prompt
@@ -364,7 +364,7 @@ class TestMentionPolling:
                 {
                     "id": "111",
                     "author_id": "alice",
-                    "text": "@OpenJarvisAI how do I install?",
+                    "text": "@IgrisAI how do I install?",
                     "conversation_id": "111",
                 },
             ],
@@ -398,7 +398,7 @@ class TestMentionPolling:
         msg = handler.call_args[0][0]
         assert isinstance(msg, ChannelMessage)
         assert msg.sender == "alice"
-        assert msg.content == "@OpenJarvisAI how do I install?"
+        assert msg.content == "@IgrisAI how do I install?"
         assert msg.message_id == "111"
 
     def test_poll_tracks_since_id(self):
@@ -481,12 +481,12 @@ class TestEnvVarExpansion:
         with (
             patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_test123"}),
             patch(
-                "openjarvis._rust_bridge.get_rust_module",
+                "igris._rust_bridge.get_rust_module",
                 return_value=mock_rust,
             ),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("igris.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "igris.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -523,12 +523,12 @@ class TestEnvVarExpansion:
         with (
             patch.dict(os.environ, env, clear=True),
             patch(
-                "openjarvis._rust_bridge.get_rust_module",
+                "igris._rust_bridge.get_rust_module",
                 return_value=mock_rust,
             ),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("igris.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "igris.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -558,12 +558,12 @@ class TestEnvVarExpansion:
 
         with (
             patch(
-                "openjarvis._rust_bridge.get_rust_module",
+                "igris._rust_bridge.get_rust_module",
                 return_value=mock_rust,
             ),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("igris.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "igris.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -793,10 +793,10 @@ class TestGitHubIssueCreation:
 
         with (
             patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_testtoken123"}),
-            patch("openjarvis._rust_bridge.get_rust_module", return_value=mock_rust),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("igris._rust_bridge.get_rust_module", return_value=mock_rust),
+            patch("igris.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "igris.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -847,10 +847,10 @@ class TestGitHubIssueCreation:
 
         with (
             patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_testtoken123"}),
-            patch("openjarvis._rust_bridge.get_rust_module", return_value=mock_rust),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("igris._rust_bridge.get_rust_module", return_value=mock_rust),
+            patch("igris.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "igris.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):

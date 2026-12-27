@@ -114,9 +114,9 @@ struct BootPlan {
     model_to_pull: Option<String>,
     /// Optional `(engine_key, bare_host)` override for a custom endpoint,
     /// e.g. `("lmstudio", "http://localhost:1234")`. Written into
-    /// ~/.openjarvis/config.toml so `jarvis serve` picks it up.
+    /// ~/.igris/config.toml so `igris serve` picks it up.
     engine_host: Option<(String, String)>,
-    /// Args appended after `uv run jarvis serve --port <port>`.
+    /// Args appended after `uv run igris serve --port <port>`.
     serve_args: Vec<String>,
 }
 
@@ -160,7 +160,7 @@ fn boot_plan(cfg: &InferenceConfig, ram_gb: f64) -> BootPlan {
                 .clone()
                 .filter(|h| !h.is_empty())
                 .map(|h| (engine.clone(), h));
-            // `model` may be empty if the config is malformed; `jarvis serve`
+            // `model` may be empty if the config is malformed; `igris serve`
             // surfaces a clear error then (there is no universal default model
             // for an arbitrary endpoint).
             let model = cfg.model.clone().unwrap_or_default();
@@ -284,8 +284,8 @@ fn resolve_bin(name: &str) -> String {
     name.to_string()
 }
 
-/// Find the OpenJarvis project root (contains pyproject.toml).
-/// Checks OPENJARVIS_ROOT env var, the checkout beside the executable,
+/// Find the Igris project root (contains pyproject.toml).
+/// Checks IGRIS_ROOT env var, the checkout beside the executable,
 /// then walks up from the executable before probing common clone locations.
 fn find_project_root() -> Option<std::path::PathBuf> {
     // 1. Explicit env var override
@@ -309,19 +309,19 @@ fn find_project_root() -> Option<std::path::PathBuf> {
     let direct = [
         format!("{home}/Documents/Repos/Igris"),
         format!("{home}/Igris"),
-        format!("{home}/Documents/Repos/OpenJarvis"),
-        format!("{home}/OpenJarvis"),
-        format!("{home}/projects/hazy/OpenJarvis"),
-        format!("{home}/projects/OpenJarvis"),
-        format!("{home}/src/OpenJarvis"),
-        format!("{home}/Documents/OpenJarvis"),
-        format!("{home}/Desktop/OpenJarvis"),
-        format!("{home}/Developer/OpenJarvis"),
-        format!("{home}/dev/OpenJarvis"),
-        format!("{home}/Code/OpenJarvis"),
-        format!("{home}/code/OpenJarvis"),
-        format!("{home}/repos/OpenJarvis"),
-        format!("{home}/github/OpenJarvis"),
+        format!("{home}/Documents/Repos/Igris"),
+        format!("{home}/Igris"),
+        format!("{home}/projects/hazy/Igris"),
+        format!("{home}/projects/Igris"),
+        format!("{home}/src/Igris"),
+        format!("{home}/Documents/Igris"),
+        format!("{home}/Desktop/Igris"),
+        format!("{home}/Developer/Igris"),
+        format!("{home}/dev/Igris"),
+        format!("{home}/Code/Igris"),
+        format!("{home}/code/Igris"),
+        format!("{home}/repos/Igris"),
+        format!("{home}/github/Igris"),
     ];
     for p in &direct {
         let path = std::path::PathBuf::from(p);
@@ -330,8 +330,8 @@ fn find_project_root() -> Option<std::path::PathBuf> {
         }
     }
 
-    // 4. Shallow scan: look for OpenJarvis one level inside common parent dirs.
-    //    This catches clones like ~/Documents/my-stuff/OpenJarvis without
+    // 4. Shallow scan: look for Igris one level inside common parent dirs.
+    //    This catches clones like ~/Documents/my-stuff/Igris without
     //    needing to enumerate every possible intermediate folder.
     let scan_parents = [
         format!("{home}/Documents"),
@@ -349,13 +349,13 @@ fn find_project_root() -> Option<std::path::PathBuf> {
         let parent_path = std::path::PathBuf::from(parent);
         if let Ok(entries) = std::fs::read_dir(&parent_path) {
             for entry in entries.flatten() {
-                let candidate = entry.path().join("OpenJarvis");
+                let candidate = entry.path().join("Igris");
                 if candidate.join("pyproject.toml").exists() {
                     return Some(candidate);
                 }
-                // Also check if the entry itself is OpenJarvis (case-insensitive match)
+                // Also check if the entry itself is Igris (case-insensitive match)
                 if let Some(name) = entry.file_name().to_str() {
-                    if name.eq_ignore_ascii_case("openjarvis")
+                    if name.eq_ignore_ascii_case("igris")
                         && entry.path().join("pyproject.toml").exists()
                     {
                         return Some(entry.path());
@@ -375,8 +375,8 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
         return Some(exe_dir.to_path_buf());
     }
 
-    // The Windows installer places the desktop executable in OpenJarvis/ and
-    // clones the matching Python backend into OpenJarvis/src/.
+    // The Windows installer places the desktop executable in Igris/ and
+    // clones the matching Python backend into Igris/src/.
     let installed_checkout = exe_dir.join("src");
     if installed_checkout.join("pyproject.toml").is_file() {
         return Some(installed_checkout);
@@ -424,7 +424,7 @@ fn spawn_owned_child(cmd: &mut tokio::process::Command) -> std::io::Result<tokio
 /// Rolling buffer holding the most recent ~16 KB of jarvis stderr.
 ///
 /// Populated by a background drainer task spawned at boot so the pipe
-/// never fills and back-pressures `jarvis serve`; consumed by the boot
+/// never fills and back-pressures `igris serve`; consumed by the boot
 /// path when surfacing failure messages.
 type StderrTail = Arc<Mutex<Vec<u8>>>;
 
@@ -579,7 +579,7 @@ async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
     false
 }
 
-/// Outcome of waiting for `jarvis serve` to become healthy.
+/// Outcome of waiting for `igris serve` to become healthy.
 ///
 /// Unlike [`wait_for_url`] this differentiates "server is up but degraded"
 /// (HTTP 503 — usually inference engine failed to load) from "server never
@@ -592,13 +592,13 @@ enum JarvisStartResult {
     /// Server replied 503. The body is the actionable message (typically
     /// "engine not ready" or a model-load error).
     ServiceUnavailable(String),
-    /// The `jarvis serve` child exited before `/health` returned 2xx.
+    /// The `igris serve` child exited before `/health` returned 2xx.
     EarlyExit { code: Option<i32>, stderr: String },
     /// Deadline elapsed without ever seeing 2xx or an early exit.
     Timeout,
 }
 
-/// Spawn a detached task that continuously drains `jarvis serve`'s
+/// Spawn a detached task that continuously drains `igris serve`'s
 /// stderr into a rolling tail buffer.
 ///
 /// We MUST keep reading stderr for as long as the child runs — `jarvis
@@ -642,7 +642,7 @@ async fn read_jarvis_stderr_tail(backend: &SharedBackend) -> String {
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-/// Poll `jarvis serve` health, watching the child process state so we
+/// Poll `igris serve` health, watching the child process state so we
 /// never wait 10 minutes for a process that crashed in the first second.
 async fn wait_for_jarvis_health(
     url: &str,
@@ -861,7 +861,7 @@ fn format_uv_sync_failure(root: &std::path::Path, exit_code: Option<i32>, stderr
 
 /// Strip AppImage-injected environment from a subprocess command (#455).
 ///
-/// When the OpenJarvis desktop binary is shipped as an AppImage, the AppImage
+/// When the Igris desktop binary is shipped as an AppImage, the AppImage
 /// runtime sets `LD_LIBRARY_PATH` (and friends) to the extracted-to-/tmp
 /// bundled lib dir. Any child we spawn inherits that env by default — but the
 /// children we spawn (`uv`, `ollama`, `git`) live outside the AppImage and
@@ -910,7 +910,7 @@ fn rust_toolchain_install_hint() -> &'static str {
             for its x64 Python backend. Install Rust from https://rustup.rs, run \
             `rustup target add --toolchain stable x86_64-pc-windows-msvc`, then relaunch.";
     #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
-    "The desktop app needs the Rust toolchain to build `openjarvis_rust`. \
+    "The desktop app needs the Rust toolchain to build `igris_rust`. \
      Install Rust from https://rustup.rs. On Windows, also install Visual Studio \
      Build Tools with the C++ workload, then relaunch."
 }
@@ -940,8 +940,8 @@ fn prepare_backend_python(cmd: &mut tokio::process::Command) {
 fn looks_like_rust_extension_build_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     [
-        "openjarvis-rust",
-        "openjarvis_rust",
+        "igris-rust",
+        "igris_rust",
         "maturin",
         "cargo",
         "rustc",
@@ -964,11 +964,11 @@ fn format_missing_rust_toolchain() -> String {
 fn format_extension_import_failure(root: &std::path::Path, stderr: &str) -> String {
     let tail = uv_sync_stderr_tail(stderr, 4000);
     format!(
-        "`openjarvis_rust` is still not importable after building. Last output:\n\n{}\n\n\
+        "`igris_rust` is still not importable after building. Last output:\n\n{}\n\n\
          Run these manually for the full build log:\n\n\
            cd {}\n\
            {}\n\
-           uv run python -c \"import openjarvis_rust\"",
+           uv run python -c \"import igris_rust\"",
         if tail.is_empty() {
             "(no stderr output)"
         } else {
@@ -994,12 +994,12 @@ fn add_cargo_bin_to_path(cmd: &mut tokio::process::Command) {
     }
 }
 
-async fn verify_openjarvis_rust_extension(
+async fn verify_igris_rust_extension(
     root: &std::path::Path,
     uv_bin: &str,
 ) -> Result<(), String> {
     let mut cmd = tokio::process::Command::new(uv_bin);
-    cmd.args(["run", "python", "-c", "import openjarvis_rust"])
+    cmd.args(["run", "python", "-c", "import igris_rust"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .current_dir(root);
@@ -1015,7 +1015,7 @@ async fn verify_openjarvis_rust_extension(
             Err(format_extension_import_failure(root, &stderr))
         }
         Err(e) => Err(format!(
-            "Could not verify `openjarvis_rust`: {}. Verify uv is installed at `{}`.",
+            "Could not verify `igris_rust`: {}. Verify uv is installed at `{}`.",
             e, uv_bin
         )),
     }
@@ -1225,8 +1225,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        // Point `jarvis serve` at the user's endpoint by writing the engine
-        // host into ~/.openjarvis/config.toml (the env var alone is shadowed by
+        // Point `igris serve` at the user's endpoint by writing the engine
+        // host into ~/.igris/config.toml (the env var alone is shadowed by
         // the engine's non-empty default host in the Python layer).
         if let Some((engine, host)) = &plan.engine_host {
             if let Err(e) = set_engine_host_in_config(engine, host) {
@@ -1243,7 +1243,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    // Phase 3: Start jarvis serve
+    // Phase 3: Start igris serve
     {
         let mut s = status.lock().await;
         s.phase = "server".into();
@@ -1377,12 +1377,12 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // The OLD behaviour was: any HTTP response (even 404) → `fuser -k 8000/tcp`
     // / `taskkill /PID /F`. That broke the legitimate case where a user had
-    // already started `jarvis serve` in a terminal and then launched the
+    // already started `igris serve` in a terminal and then launched the
     // desktop app — the app killed their server, then raced to spawn its
     // own, sometimes losing the race and hanging.
     //
     // New behaviour, by response shape:
-    //   * 2xx /health        — healthy jarvis serve. Attach to it; skip the
+    //   * 2xx /health        — healthy igris serve. Attach to it; skip the
     //                          uv-sync + spawn dance entirely. Done.
     //   * 503                — server is up but engine isn't ready. Surface
     //                          an actionable message; don't kill (matches
@@ -1470,7 +1470,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "An API server is already running on port {} but its \
                      inference engine isn't ready (HTTP 503). If this is your \
-                     `jarvis serve`, wait for it to finish loading and relaunch. \
+                     `igris serve`, wait for it to finish loading and relaunch. \
                      Otherwise, stop that service or change the port.",
                     JARVIS_PORT,
                 ));
@@ -1517,7 +1517,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // Previously we ran `uv sync` with both stdout AND stderr piped to
     // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
     // failed — Windows path issues, network problems, lockfile conflicts —
-    // the user saw no error, the boot continued, `uv run jarvis serve`
+    // the user saw no error, the boot continued, `uv run igris serve`
     // then ran in an under-provisioned venv, and the user waited the full
     // 600s health-check window before getting "Jarvis server did not
     // become healthy in time" with no actionable detail (issue #331).
@@ -1540,7 +1540,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             "inference-cloud",
             "--extra",
             "inference-google",
-            // openjarvis_rust lives in a uv dependency group (not the published
+            // igris_rust lives in a uv dependency group (not the published
             // `desktop` extra) so pip installs from PyPI don't require it (#584).
             "--group",
             "desktop-native",
@@ -1578,9 +1578,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
     {
         let mut s = status.lock().await;
-        s.detail = "Verifying Rust extension (openjarvis_rust)...".into();
+        s.detail = "Verifying Rust extension (igris_rust)...".into();
     }
-    if let Err(err) = verify_openjarvis_rust_extension(root, &uv_bin).await {
+    if let Err(err) = verify_igris_rust_extension(root, &uv_bin).await {
         let mut s = status.lock().await;
         s.error = Some(err);
         return;
@@ -1664,7 +1664,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             s.error = Some(format!(
                 "Jarvis server is running but the inference engine is not available \
                  (HTTP 503). This usually means the configured model couldn't be loaded.\n\n\
-                 Check the server logs, or run 'uv run jarvis serve --port {}{}' \
+                 Check the server logs, or run 'uv run igris serve --port {}{}' \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
                 JARVIS_PORT,
@@ -1989,7 +1989,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
     cmd.args(&cmd_args);
-    // Run from the project root so `uv run jarvis` resolves the OpenJarvis
+    // Run from the project root so `uv run jarvis` resolves the Igris
     // project regardless of the app's launch cwd. In a packaged install the
     // cwd isn't the checkout, so without this `jarvis` isn't found and the
     // backend never starts — the UI then shows "Failed to get response"
@@ -2014,7 +2014,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         };
     }
 
-    // `jarvis serve` is a long-running server that never exits. The old code
+    // `igris serve` is a long-running server that never exits. The old code
     // used `.output()`, which waits for the process to exit and so hung this
     // command forever — the "Start" button never resolved (#531). Spawn it
     // detached instead, drain stderr (a full 4 KB Windows pipe can otherwise
@@ -2023,7 +2023,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         .stderr(std::process::Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to launch jarvis serve: {}", e))?;
+        .map_err(|e| format!("Failed to launch igris serve: {}", e))?;
 
     let tail: StderrTail = Arc::new(Mutex::new(Vec::new()));
     if let Some(stderr) = child.stderr.take() {
@@ -2043,7 +2043,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         if let Ok(Some(status)) = child.try_wait() {
             let stderr = String::from_utf8_lossy(tail.lock().await.as_slice()).into_owned();
             return Err(format!(
-                "jarvis serve exited (code {:?}) before becoming healthy:\n{}",
+                "igris serve exited (code {:?}) before becoming healthy:\n{}",
                 status.code(),
                 stderr.trim()
             ));
@@ -2053,14 +2053,14 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
                 // Leave the server running (the Child is detached on drop —
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
-                    "jarvis serve is ready on http://127.0.0.1:{}",
+                    "igris serve is ready on http://127.0.0.1:{}",
                     JARVIS_PORT
                 ));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "jarvis serve did not become healthy on port {} within 120s.",
+                "igris serve did not become healthy on port {} within 120s.",
                 JARVIS_PORT
             ));
         }
@@ -2178,11 +2178,12 @@ async fn submit_savings(
 // Cloud API key management
 // ---------------------------------------------------------------------------
 
-const SECURE_KEY_SERVICE: &str = "OpenJarvis Cloud Keys";
+const SECURE_KEY_SERVICE: &str = "Igris Cloud Keys";
+const LEGACY_KEY_SERVICE: &str = "OpenJarvis Cloud Keys";
 // A first-run custom credential is kept in its own secure-storage slot until
 // the managed backend has passed every readiness gate.  In particular, do not
 // overwrite an existing <ENGINE>_API_KEY while setup can still be cancelled.
-const PENDING_INFERENCE_API_KEY: &str = "OPENJARVIS_PENDING_INFERENCE_API_KEY";
+const PENDING_INFERENCE_API_KEY: &str = "IGRIS_PENDING_INFERENCE_API_KEY";
 const MANAGED_CLOUD_KEY_NAMES: &[&str] = &[
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
@@ -2226,7 +2227,7 @@ fn igris_state_dir() -> std::path::PathBuf {
 fn legacy_cloud_keys_path() -> std::path::PathBuf {
     let home = home_dir();
     std::path::PathBuf::from(home)
-        .join(".openjarvis")
+        .join(".igris")
         .join("cloud-keys.env")
 }
 
@@ -2296,7 +2297,21 @@ fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
     })?;
     match entry.get_password() {
         Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(keyring::Error::NoEntry) => {
+            let legacy = keyring::Entry::new(LEGACY_KEY_SERVICE, key_name)
+                .map_err(|err| format!("Could not open previous secure key storage: {err}"))?;
+            match legacy.get_password() {
+                Ok(value) => {
+                    entry.set_password(&value)
+                        .map_err(|err| format!("Could not migrate the saved key: {err}"))?;
+                    legacy.delete_credential()
+                        .map_err(|err| format!("Could not retire the previous key: {err}"))?;
+                    Ok(Some(value))
+                }
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(err) => Err(format!("Could not read the previous key: {err}")),
+            }
+        },
         Err(err) => Err(format!(
             "Failed to read {} from secure key storage: {}",
             key_name, err
@@ -2313,6 +2328,13 @@ fn secure_store_set(key_name: &str, key_value: &str) -> Result<(), String> {
         )
     })?;
     if key_value.is_empty() {
+        // Remove the former entry first so clearing a key cannot restore it later.
+        let legacy = keyring::Entry::new(LEGACY_KEY_SERVICE, key_name)
+            .map_err(|err| format!("Could not open previous secure key storage: {err}"))?;
+        match legacy.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(err) => return Err(format!("Could not clear the previous key: {err}")),
+        }
         return match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(keyring::Error::NoEntry) => Ok(()),
@@ -2583,7 +2605,7 @@ async fn delete_ollama_model(model_name: String) -> Result<serde_json::Value, St
 }
 
 // ---------------------------------------------------------------------------
-// Inference-source selection (~/.openjarvis/inference.json)
+// Inference-source selection (~/.igris/inference.json)
 // ---------------------------------------------------------------------------
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -2621,7 +2643,7 @@ fn legacy_config_is_confirmed() -> bool {
     true
 }
 
-/// Path to the inference-source config (~/.openjarvis/inference.json).
+/// Path to the inference-source config (~/.igris/inference.json).
 fn inference_config_path() -> std::path::PathBuf {
     igris_state_dir().join("inference.json")
 }
@@ -2945,8 +2967,8 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
     Ok(doc.to_string())
 }
 
-/// Write the custom-endpoint host into ~/.openjarvis/config.toml so
-/// `jarvis serve` (which reads that file via load_config) points at it.
+/// Write the custom-endpoint host into ~/.igris/config.toml so
+/// `igris serve` (which reads that file via load_config) points at it.
 /// The `<ENGINE>_HOST` env var is unreliable — it is shadowed by the engine's
 /// non-empty default host in the Python layer — so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
@@ -3606,7 +3628,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "openjarvis-{}-{}-{}",
+            "igris-{}-{}-{}",
             label,
             std::process::id(),
             nonce
@@ -3616,9 +3638,9 @@ mod tests {
     #[test]
     fn project_root_installed_desktop_finds_checkout_beside_executable() {
         let root = unique_test_root("installed-desktop-root");
-        let install_dir = root.join("localappdata").join("OpenJarvis");
+        let install_dir = root.join("localappdata").join("Igris");
         let bundled_checkout = install_dir.join("src");
-        let unrelated_clone = root.join("home").join("OpenJarvis");
+        let unrelated_clone = root.join("home").join("Igris");
         std::fs::create_dir_all(&bundled_checkout).unwrap();
         std::fs::create_dir_all(&unrelated_clone).unwrap();
         std::fs::write(bundled_checkout.join("pyproject.toml"), "[project]\n").unwrap();
@@ -3676,12 +3698,12 @@ mod tests {
     #[test]
     fn failure_message_includes_exit_code_and_tail_and_hint() {
         let msg = format_uv_sync_failure(
-            Path::new("/home/u/.openjarvis/src"),
+            Path::new("/home/u/.igris/src"),
             Some(2),
             "error: failed to resolve numpy==2.1.3",
         );
         assert!(msg.contains("exit 2"));
-        assert!(msg.contains("/home/u/.openjarvis/src"));
+        assert!(msg.contains("/home/u/.igris/src"));
         assert!(msg.contains("failed to resolve numpy==2.1.3"));
         assert!(msg.contains(DESKTOP_UV_SYNC_COMMAND)); // actionable next step
     }
@@ -3711,16 +3733,16 @@ mod tests {
         let msg = format_missing_rust_toolchain();
         assert!(msg.contains("cargo"));
         assert!(msg.contains("https://rustup.rs"));
-        assert!(msg.contains("openjarvis_rust"));
+        assert!(msg.contains("igris_rust"));
         assert!(msg.contains("Visual Studio Build Tools"));
     }
 
     #[test]
     fn uv_sync_rust_failure_mentions_toolchain() {
         let msg = format_uv_sync_failure(
-            Path::new("C:\\Users\\me\\OpenJarvis"),
+            Path::new("C:\\Users\\me\\Igris"),
             Some(1),
-            "maturin failed: linker `link.exe` not found while building openjarvis-rust",
+            "maturin failed: linker `link.exe` not found while building igris-rust",
         );
         assert!(msg.contains("exit 1"));
         assert!(msg.contains("link.exe"));
@@ -3731,12 +3753,12 @@ mod tests {
     #[test]
     fn extension_import_failure_names_verification_command() {
         let msg = format_extension_import_failure(
-            Path::new("C:\\Users\\me\\OpenJarvis"),
-            "ModuleNotFoundError: No module named 'openjarvis_rust'",
+            Path::new("C:\\Users\\me\\Igris"),
+            "ModuleNotFoundError: No module named 'igris_rust'",
         );
-        assert!(msg.contains("openjarvis_rust"));
+        assert!(msg.contains("igris_rust"));
         assert!(msg.contains(DESKTOP_UV_SYNC_COMMAND));
-        assert!(msg.contains("uv run python -c \"import openjarvis_rust\""));
+        assert!(msg.contains("uv run python -c \"import igris_rust\""));
         assert!(msg.contains("ModuleNotFoundError"));
     }
 
@@ -4036,7 +4058,7 @@ mod tests {
     #[test]
     fn pending_config_rolls_back_unless_boot_confirms_it() {
         let root = std::env::temp_dir().join(format!(
-            "openjarvis-pending-inference-{}",
+            "igris-pending-inference-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).unwrap();
@@ -4336,10 +4358,10 @@ mod tests {
 
     #[test]
     fn owned_child_process_helper() {
-        let Some(started) = std::env::var_os("OPENJARVIS_OWNED_CHILD_STARTED") else {
+        let Some(started) = std::env::var_os("IGRIS_OWNED_CHILD_STARTED") else {
             return;
         };
-        let completed = std::env::var_os("OPENJARVIS_OWNED_CHILD_COMPLETED").unwrap();
+        let completed = std::env::var_os("IGRIS_OWNED_CHILD_COMPLETED").unwrap();
         std::fs::write(started, "started").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(500));
         std::fs::write(completed, "completed").unwrap();
@@ -4352,7 +4374,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let root = std::env::temp_dir().join(format!(
-            "openjarvis-owned-child-{}-{unique}",
+            "igris-owned-child-{}-{unique}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).unwrap();
@@ -4369,8 +4391,8 @@ mod tests {
                 "tests::owned_child_process_helper",
                 "--nocapture",
             ])
-            .env("OPENJARVIS_OWNED_CHILD_STARTED", started_for_child)
-            .env("OPENJARVIS_OWNED_CHILD_COMPLETED", completed_for_child)
+            .env("IGRIS_OWNED_CHILD_STARTED", started_for_child)
+            .env("IGRIS_OWNED_CHILD_COMPLETED", completed_for_child)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
             let child = spawn_owned_child(&mut cmd).unwrap();

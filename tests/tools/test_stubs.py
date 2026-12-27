@@ -6,13 +6,13 @@ import json
 
 import pytest
 
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.security.audit import AuditLogger
-from openjarvis.security.capabilities import DEFAULT_TOOL_CAPABILITIES
-from openjarvis.security.types import ThreatLevel
-from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
-from openjarvis.tools.code_interpreter import CodeInterpreterTool
+from igris.core.events import EventBus, EventType
+from igris.core.types import ToolCall, ToolResult
+from igris.security.audit import AuditLogger
+from igris.security.capabilities import DEFAULT_TOOL_CAPABILITIES
+from igris.security.types import ThreatLevel
+from igris.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from igris.tools.code_interpreter import CodeInterpreterTool
 
 # ---------------------------------------------------------------------------
 # Helpers

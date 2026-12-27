@@ -35,7 +35,7 @@ export function resolveTimeZone(setting: string | undefined): string {
 export function timeZoneHeaders(): Record<string, string> {
   let setting = '';
   try {
-    const raw = localStorage.getItem('openjarvis-settings');
+    const raw = localStorage.getItem('igris-settings');
     if (raw) setting = String(JSON.parse(raw).timeZone || '');
   } catch {
     setting = '';

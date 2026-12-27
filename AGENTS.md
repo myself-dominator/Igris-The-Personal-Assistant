@@ -19,7 +19,7 @@ Preserve interruption, stop, and resume behavior when changing the audio pipelin
 
 # Git commits
 
-Commit every completed OpenJarvis update to the local Git branch `Test`.
+Commit every completed Igris update to the local Git branch `Test`.
 Create `Test` if it does not exist. Include only changes made for the current task.
 Write every commit subject as a short, specific description of the actual change.
 Start with an action verb and name the affected feature or behavior. Use a body

@@ -11,16 +11,16 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.mcp.protocol import MCPRequest
-from openjarvis.mcp.server import MCPServer
-from openjarvis.mcp.transport import (
+from igris.mcp.protocol import MCPRequest
+from igris.mcp.server import MCPServer
+from igris.mcp.transport import (
     InProcessTransport,
     SSETransport,
     StdioTransport,
     StreamableHTTPTransport,
 )
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.think import ThinkTool
+from igris.tools.calculator import CalculatorTool
+from igris.tools.think import ThinkTool
 
 
 @pytest.fixture
@@ -549,7 +549,7 @@ class TestStdioTransport:
                 kwargs["encoding"] = "cp1252"
             return real_popen(*args, **kwargs)
 
-        monkeypatch.setattr("openjarvis.mcp.transport.subprocess.Popen", popen)
+        monkeypatch.setattr("igris.mcp.transport.subprocess.Popen", popen)
 
         script = tmp_path / "utf8_server.py"
         script.write_text(

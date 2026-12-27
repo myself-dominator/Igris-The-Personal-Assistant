@@ -9,7 +9,7 @@ import threading
 import time
 import unittest
 
-from openjarvis.server.agent_manager_routes import (
+from igris.server.agent_manager_routes import (
     _await_tool_approval,
     _bounded_desktop_context,
     _build_desktop_guardrail,
@@ -27,8 +27,8 @@ from openjarvis.server.agent_manager_routes import (
     _stream_managed_agent,
     _youtube_search_url,
 )
-from openjarvis.core.types import Message, Role, ToolCall
-from openjarvis.tools.approval_store import (
+from igris.core.types import Message, Role, ToolCall
+from igris.tools.approval_store import (
     STATUS_APPROVED,
     STATUS_DENIED,
     STATUS_EXECUTED,
@@ -413,9 +413,9 @@ class TestDesktopOrchestration(unittest.TestCase):
         import asyncio
         import sys
         from unittest.mock import patch
-        from openjarvis.agents.manager import AgentManager
-        from openjarvis.core.events import EventBus
-        from openjarvis.engine._stubs import StreamChunk
+        from igris.agents.manager import AgentManager
+        from igris.core.events import EventBus
+        from igris.engine._stubs import StreamChunk
 
         class _ScriptedEngine:
             def __init__(self, turns):
@@ -449,11 +449,11 @@ class TestDesktopOrchestration(unittest.TestCase):
                     return "".join(chunks)
 
                 # 1) Plain "open ChatGPT" verifies window directly via open_app without extra hints
-                from openjarvis.core.types import ToolResult
+                from igris.core.types import ToolResult
 
                 with patch.object(sys, "platform", "win32"):
                     with patch(
-                        "openjarvis.tools.windows_desktop.WindowsDesktopTool._run_ps",
+                        "igris.tools.windows_desktop.WindowsDesktopTool._run_ps",
                         return_value=ToolResult(
                             tool_name="windows_desktop",
                             content='{"action":"open_app","status":"verified","application":"chatgpt","window":"ChatGPT"}',
@@ -477,7 +477,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                 # 2) Missing non-web app fails honestly instead of claiming opened
                 with patch.object(sys, "platform", "win32"):
                     with patch(
-                        "openjarvis.tools.windows_desktop.WindowsDesktopTool._run_ps",
+                        "igris.tools.windows_desktop.WindowsDesktopTool._run_ps",
                         return_value=ToolResult(
                             tool_name="windows_desktop",
                             content='{"action":"open_app","status":"app_not_found","application":"nonexistentapp","message":"No matching installed app \'nonexistentapp\'."}',
@@ -510,7 +510,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                 ps_iter = iter(ps_outputs)
 
                 def _fake_ps(self, params):
-                    from openjarvis.core.types import ToolResult
+                    from igris.core.types import ToolResult
                     return ToolResult(tool_name="windows_desktop", content=next(ps_iter), success=True)
 
                 scripted = _ScriptedEngine([
@@ -522,7 +522,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(content="Opened ChatGPT and sent hello.", finish_reason="stop"),
                 ])
                 with patch.object(sys, "platform", "win32"):
-                    with patch("openjarvis.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps):
+                    with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps):
                         msg3 = mgr.send_message(agent["id"], "open ChatGPT and ask hello", mode="immediate")
                         resp3 = asyncio.run(
                             _stream_managed_agent(
@@ -545,10 +545,10 @@ class TestDesktopOrchestration(unittest.TestCase):
         import asyncio
         import sys
         from unittest.mock import patch
-        from openjarvis.agents.manager import AgentManager
-        from openjarvis.core.events import EventBus
-        from openjarvis.core.types import ToolResult
-        from openjarvis.engine._stubs import StreamChunk
+        from igris.agents.manager import AgentManager
+        from igris.core.events import EventBus
+        from igris.core.types import ToolResult
+        from igris.engine._stubs import StreamChunk
 
         prompt = "can you make reminder in google calander at 5 jan 2027 for chatgpt done"
         self.assertEqual(_extract_calendar_date(prompt), (2027, 1, 5))
@@ -625,7 +625,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(content="Reached Event title.", finish_reason="stop"),
                 ])
                 with patch.object(sys, "platform", "win32"):
-                    with patch("openjarvis.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_unsaved):
+                    with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_unsaved):
                         msg_a = mgr.send_message(agent["id"], prompt, mode="immediate")
                         resp_a = asyncio.run(
                             _stream_managed_agent(
@@ -672,7 +672,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(content="Saved reminder chatgpt done on 5 Jan 2027.", finish_reason="stop"),
                 ])
                 with patch.object(sys, "platform", "win32"):
-                    with patch("openjarvis.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_saved):
+                    with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_saved):
                         msg_b = mgr.send_message(agent["id"], prompt, mode="immediate")
                         resp_b = asyncio.run(
                             _stream_managed_agent(
