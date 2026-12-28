@@ -91,7 +91,25 @@ _ERROR_MESSAGES: dict[str, str] = {
     "rpc_error": "Telegram API rejected the request.",
     "login_failed": "Interactive Telegram login did not complete.",
     "login_cancelled": "Interactive Telegram login was cancelled.",
+    "invalid_login_phone": "Enter the phone number on your Telegram account in international format, including the country code.",
+    "login_phone_unavailable": "Telegram could not use that phone number. Check that it belongs to an existing Telegram account.",
+    "login_code_not_sent": "Telegram did not issue a login code. Check the account number and try the login command again.",
+    "login_code_invalid": "Telegram rejected the login code. Run the login command again and use the newest code.",
+    "login_code_expired": "The Telegram login code expired. Run the login command again for a fresh code.",
+    "login_password_invalid": "Telegram rejected the two-step verification password. Run the login command again.",
+    "login_redirect_failed": "Telegram redirected sign-in repeatedly. Wait briefly and run the login command again.",
     "unexpected_error": "Unexpected Telegram account error.",
+}
+
+_LOGIN_RPC_ERRORS = {
+    "invalid_credentials": ("ApiIdInvalidError",),
+    "invalid_login_phone": ("PhoneNumberInvalidError",),
+    "login_phone_unavailable": ("PhoneNumberUnoccupiedError", "PhoneNumberBannedError"),
+    "login_code_invalid": ("PhoneCodeInvalidError", "PhoneCodeEmptyError"),
+    "login_code_expired": ("PhoneCodeExpiredError", "PhoneCodeHashEmptyError", "AuthRestartError"),
+    "login_password_invalid": ("PasswordHashInvalidError",),
+    "rate_limited": ("PhoneNumberFloodError", "PhonePasswordFloodError"),
+    "login_redirect_failed": ("PhoneMigrateError", "NetworkMigrateError", "UserMigrateError"),
 }
 
 
@@ -410,7 +428,9 @@ def _error_types(errors_mod: Any, *names: str) -> tuple[type[BaseException], ...
     return tuple(found)
 
 
-def _sanitize_exception(exc: BaseException, errors_mod: Any) -> TelegramAccountError:
+def _sanitize_exception(
+    exc: BaseException, errors_mod: Any, *, login_step: str | None = None
+) -> TelegramAccountError:
     if isinstance(exc, TelegramAccountError):
         return exc
 
@@ -440,7 +460,20 @@ def _sanitize_exception(exc: BaseException, errors_mod: Any) -> TelegramAccountE
         "PeerIdInvalidError",
         "UserIdInvalidError",
     )
-    if isinstance(exc, ValueError) or (not_found_types and isinstance(exc, not_found_types)):
+    if login_step is not None:
+        for code, names in _LOGIN_RPC_ERRORS.items():
+            if isinstance(exc, _error_types(errors_mod, *names)):
+                return TelegramAccountError(code)
+        if isinstance(exc, ValueError):
+            return TelegramAccountError(
+                {
+                    "connect": "network_error",
+                    "send_code": "login_code_not_sent",
+                    "verify_code": "login_code_invalid",
+                    "verify_password": "login_password_invalid",
+                }.get(login_step, "login_failed")
+            )
+    elif isinstance(exc, ValueError) or isinstance(exc, not_found_types):
         return TelegramAccountError("target_not_found")
 
     auth_types = _error_types(
@@ -473,13 +506,17 @@ def _sanitize_exception(exc: BaseException, errors_mod: Any) -> TelegramAccountE
     return TelegramAccountError("unexpected_error")
 
 
-def _build_client(api: _TelethonAPI, session_path: Path, api_id: int, api_hash: str) -> Any:
+def _build_client(
+    api: _TelethonAPI, session_path: Path, api_id: int, api_hash: str, *, login: bool = False
+) -> Any:
     return api.client_cls(
         str(session_path),
         api_id,
         api_hash,
         connection_retries=0,
-        request_retries=0,
+        # The sign-in RPC may need to be sent again after Telegram moves it to another DC.
+        request_retries=2 if login else 0,
+        raise_last_call_error=login,
         retry_delay=0,
         auto_reconnect=False,
         flood_sleep_threshold=0,
@@ -837,6 +874,13 @@ def _prompt_non_empty(
     return value
 
 
+def _login_phone(value: str) -> str:
+    phone = re.sub(r"[\s()-]", "", value)
+    if not re.fullmatch(r"\+?[1-9][0-9]{4,14}", phone):
+        raise TelegramAccountError("invalid_login_phone")
+    return "+" + phone.lstrip("+")
+
+
 async def interactive_login(
     *,
     input_fn: Callable[[str], str] | None = None,
@@ -884,7 +928,9 @@ async def interactive_login(
             api_id = _parse_api_id(_prompt_non_empty(prompt_plain, "Telegram API ID: ", max_len=32))
             api_hash = _parse_api_hash(_prompt_non_empty(prompt_secret, "Telegram API hash: ", max_len=64))
 
-        phone = _prompt_non_empty(prompt_plain, "Telegram phone number (international format): ", max_len=32)
+        phone = _login_phone(
+            _prompt_non_empty(prompt_plain, "Telegram phone number (e.g. +91 followed by your number): ", max_len=32)
+        )
     except (KeyboardInterrupt, EOFError):
         raise TelegramAccountError("login_cancelled") from None
 
@@ -892,17 +938,24 @@ async def interactive_login(
     client: Any = None
     committed = False
     password_needed_types = _error_types(api.errors, "SessionPasswordNeededError")
+    login_step = "connect"
 
     try:
-        client = _build_client(api, tmp_session, api_id, api_hash)
+        client = _build_client(api, tmp_session, api_id, api_hash, login=True)
         await client.connect()
-        await client.send_code_request(phone)
+        login_step = "send_code"
+        sent_code = await client.send_code_request(phone)
+        phone_code_hash = getattr(sent_code, "phone_code_hash", None)
+        if not phone_code_hash:
+            raise TelegramAccountError("login_code_not_sent")
         code = _prompt_non_empty(prompt_secret, "Telegram login code: ", max_len=32)
 
+        login_step = "verify_code"
         try:
-            await client.sign_in(phone=phone, code=code)
+            await client.sign_in(phone=phone, code=code, phone_code_hash=phone_code_hash)
         except Exception as exc:
             if password_needed_types and isinstance(exc, password_needed_types):
+                login_step = "verify_password"
                 password = _prompt_non_empty(
                     prompt_secret,
                     "Telegram 2FA password: ",
@@ -913,6 +966,7 @@ async def interactive_login(
             else:
                 raise
 
+        login_step = "finish"
         if not await client.is_user_authorized():
             raise TelegramAccountError("login_failed")
 
@@ -933,7 +987,7 @@ async def interactive_login(
     except TelegramAccountError:
         raise
     except Exception as exc:
-        raise _sanitize_exception(exc, api.errors) from None
+        raise _sanitize_exception(exc, api.errors, login_step=login_step) from None
     finally:
         await _safe_disconnect(client)
         if not committed:

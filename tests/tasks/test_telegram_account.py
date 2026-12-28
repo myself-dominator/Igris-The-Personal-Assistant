@@ -304,14 +304,22 @@ class _FakeClient:
             raise err
         return list(self.behavior.get("messages", []))
 
-    async def send_code_request(self, phone: str) -> None:
+    async def send_code_request(self, phone: str) -> object:
         self.calls.append(("send_code_request", phone))
         err = self.behavior.get("send_code_error")
         if err is not None:
             raise err
+        if self.behavior.get("redirect_on_send") and not self.kwargs["request_retries"]:
+            raise ValueError("Request was unsuccessful 1 time(s)")
+        return types.SimpleNamespace(phone_code_hash="synthetic-code-hash")
 
-    async def sign_in(self, *, phone: str | None = None, code: str | None = None, password: str | None = None) -> None:
+    async def sign_in(
+        self, *, phone: str | None = None, code: str | None = None, password: str | None = None,
+        phone_code_hash: str | None = None,
+    ) -> None:
         self.calls.append(("sign_in", (phone, code, password)))
+        if code is not None and phone_code_hash != "synthetic-code-hash":
+            raise AssertionError("Sign-in must use the code challenge returned by Telegram")
         if password is None and self.behavior.get("require_2fa"):
             raise _FakeSessionPasswordNeededError("2fa required")
         err = self.behavior.get("sign_in_error")
@@ -847,8 +855,8 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
 
     async def test_interactive_login_2fa_saves_session_and_credentials_without_leaking_secrets(self) -> None:
         config_dir = self._setup_isolated_dir()
-        modules, instances = _build_fake_telethon_modules({"require_2fa": True})
-        plain_answers = iter([_SYNTHETIC_API_ID, "+15550000001"])
+        modules, instances = _build_fake_telethon_modules({"require_2fa": True, "redirect_on_send": True})
+        plain_answers = iter([_SYNTHETIC_API_ID, "+1 (555) 000-0001"])
         secret_answers = iter([_SYNTHETIC_API_HASH, "12345", "correct horse battery staple"])
 
         with patch.dict(sys.modules, modules):
@@ -870,8 +878,35 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
         self.assertEqual(instances[0].disconnect_calls, 1)
         self.assertTrue(instances[0].session.closed)
         self.assertEqual(instances[0].kwargs["connection_retries"], 0)
-        self.assertEqual(instances[0].kwargs["request_retries"], 0)
+        self.assertEqual(instances[0].kwargs["request_retries"], 2)
+        self.assertTrue(instances[0].kwargs["raise_last_call_error"])
         self.assertEqual(instances[0].kwargs["flood_sleep_threshold"], 0)
+        self.assertIn(("send_code_request", "+15550000001"), instances[0].calls)
+
+    async def test_login_code_request_failures_use_stage_specific_safe_messages(self) -> None:
+        config_dir = self._setup_isolated_dir()
+        for phone, expected_error in [
+            ("not-a-number", "invalid_login_phone"),
+            ("+15550000001", "login_code_not_sent"),
+        ]:
+            with self.subTest(expected_error):
+                modules, instances = _build_fake_telethon_modules(
+                    {"send_code_error": ValueError("sensitive provider details")}
+                )
+                answers = iter([_SYNTHETIC_API_ID, phone])
+                with patch.dict(sys.modules, modules):
+                    with self.assertRaises(tg.TelegramAccountError) as ctx:
+                        await tg.interactive_login(
+                            input_fn=lambda _prompt: next(answers),
+                            secret_input_fn=lambda _prompt: _SYNTHETIC_API_HASH,
+                        )
+                self.assertEqual(ctx.exception.code, expected_error)
+                self.assertNotIn("sensitive provider details", str(ctx.exception))
+                storage = config_dir / tg.SESSION_DIR_NAME
+                self.assertFalse((storage / tg.SESSION_FILE_NAME).exists())
+                self.assertEqual(list(storage.glob(".telegram_account.*.session")), [])
+                if instances:
+                    self.assertEqual(instances[0].disconnect_calls, 1)
 
     async def test_failed_login_cleans_temp_session_and_preserves_existing_session(self) -> None:
         config_dir = self._setup_isolated_dir()
