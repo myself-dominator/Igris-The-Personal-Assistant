@@ -1055,7 +1055,7 @@ export function SettingsPage() {
                   Igris repository
                 </a>
                 <a
-                  href="https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/Jarvis.md"
+                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}

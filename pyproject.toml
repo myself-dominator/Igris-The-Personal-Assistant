@@ -228,7 +228,7 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/myself-dominator/Igris-as-Jarvis"
-Documentation = "https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/Jarvis.md"
+Documentation = "https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
 Repository = "https://github.com/myself-dominator/Igris-as-Jarvis"
 Issues = "https://github.com/myself-dominator/Igris-as-Jarvis/issues"
 

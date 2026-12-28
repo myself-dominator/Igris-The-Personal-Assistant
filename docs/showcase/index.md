@@ -12,5 +12,3 @@ These examples document features inherited from Igris. Follow the text setup gui
 - [Track local inference savings](cost-savings.md)
 - [Discord companion](discord-companion.md)
 - [Offline code reviewer](coding-assistant.md)
-
-See [Contributing a usage example](CONTRIBUTING.md) for the text format.

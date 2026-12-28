@@ -20,6 +20,8 @@ The installation guides use the Igris fork's `Test` branch. If an Igris package 
 
 The public SDK uses `Igris`, `IgrisSystem`, and `IgrisConfig` as its primary Python names. Existing SDK imports and the older model-picker environment variable remain compatible. Package metadata, the documentation site, and the app's About page identify the Igris contributors. The original upstream copyright and license remain in the repository. The Igris credits were verified in a production web build. All 212 frontend tests and 105 focused Python tests passed. Three SDK streaming tests did not complete in the restricted test session and were excluded from the focused result.
 
+Repository documentation now uses `Igris.md` for setup and troubleshooting. Public contribution forms, their instructions, and the issue self-assignment workflow were retired. The Apache 2.0 license, upstream attribution, development instructions, and build and test workflows remain available.
+
 ## 1. System Architecture
 
 Igris runs as a local FastAPI backend paired with a React + Vite frontend (served from `src/igris/server/static` in production or `frontend/` in dev mode via `igris gui`) and an Automation Workbench feed.
@@ -33,7 +35,7 @@ Igris runs as a local FastAPI backend paired with a React + Vite frontend (serve
 | Speech & API Routes | [api_routes.py](src/igris/server/api_routes.py) | `/v1/speech/synthesize`, `/v1/speech/tts/health`, connectors, research |
 | Ollama Engine Adapter | [ollama.py](src/igris/engine/ollama.py) | `/api/chat` client, streaming tool-call parsing, malformed tool arg sanitization |
 | Frontend Web App | [frontend/src](frontend/src) | React UI, task router, queued input, early-start TTS, system panel, approvals |
-| Automation Workbench Sync | [sync_workbench.py](scripts/sync_workbench.py), [workbench_sync.py](src/igris/server/workbench_sync.py) | Exports live state to `C:\Users\yashv\Documents\automation-workbench-feed.js` |
+| Automation Workbench Sync | [sync_workbench.py](scripts/sync_workbench.py), [workbench_sync.py](src/igris/server/workbench_sync.py) | Exports live state to `%USERPROFILE%\Documents\automation-workbench-feed.js` |
 
 ---
 
@@ -49,7 +51,7 @@ Igris runs as a local FastAPI backend paired with a React + Vite frontend (serve
 - **`[security]`**: `enabled = true`, `mode = "warn"`, `scan_input = true`, `scan_output = true`, `secret_scanner = true`, `pii_scanner = true`, `enforce_tool_confirmation = true`, `ssrf_protection = true`, `allowed_dirs = []`.
 - **`[speech]`**: STT `faster-whisper` (`base`, `float16`), TTS `kokoro` (`voice_id = "bm_george"`).
 
-### Persistent Databases & Files (`C:\Users\yashv\.igris\`)
+### Persistent Databases & Files (`~/.igris/`)
 - `agents.db` — Managed agents, message history, checkpoints, and `agent_learning_log` (`AgentManager` in [manager.py](src/igris/agents/manager.py)).
 - `approvals.db` — Pending/approved/denied command confirmations (`ApprovalStore` in [approval_store.py](src/igris/tools/approval_store.py)).
 - `memory_facts.jsonl` & `memory.db` — Persistent user facts and memory storage.
@@ -73,7 +75,7 @@ When **Auto Switch** is enabled (and Action Target is set to `Auto`), `planChatT
 | Task Type | Trigger Examples | Routed Target | Model Selection |
 |---|---|---|---|
 | Data Sources Status | `"Which connectors are attached?"` | Instant connector summary (`describeConnectedSources`) | N/A |
-| Laptop Files & Share | `"See files on Desktop"`, `"how many folders in C:\..."`, `"Send report.pdf to name@gmail.com"` | **Files & Share Agent** (`laptop_files_agent`) | Tool-tuned model |
+| Laptop Files & Share | `"See files on Desktop"`, `"how many folders in C:\..."`, `"Send report.pdf to reader@example.com"` | **Files & Share Agent** (`laptop_files_agent`) | Tool-tuned model |
 | Desktop & Browser Actions | `"Open Notepad and make igris_notes.txt"`, `"Open YouTube and search..."`, `"make it full screen"`, `"pause the video"` | **Windows Operator** (`desktop_actions: true`) | Tool-tuned model |
 | Personal Data Research | `"What is on my calendar today?"`, `"Deep research on..."` | **Deep Research** (`/api/research`) | Thinking / larger model |
 | Coding / Reasoning / Quick Chat | Code snippets, trade-off analysis, short questions, `"whats latest news"` | `/v1/chat/completions` (`OrchestratorAgent`) | Best match (`coder`, `thinking`, or `fast`) |

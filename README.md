@@ -18,7 +18,7 @@ Pop-Location
 .\deploy\windows\igris-startup.ps1 run
 ```
 
-Open [Igris in your browser](http://127.0.0.1:5173/). For start-up, troubleshooting, and configuration details, see the [Windows setup notes](deploy/windows/README.md) and [Igris system guide](Jarvis.md).
+Open [Igris in your browser](http://127.0.0.1:5173/). For start-up, troubleshooting, and configuration details, see the [Windows setup notes](deploy/windows/README.md) and [Igris system guide](Igris.md).
 
 Keep the launcher window open to monitor and recover local services. Use `run -Once` for a one-time launch or `install` to register monitoring at Windows sign-in.
 

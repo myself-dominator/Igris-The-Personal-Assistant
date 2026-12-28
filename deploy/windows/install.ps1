@@ -622,5 +622,5 @@ if ($shouldInstallService) {
     Write-Host "           powershell -File `"$serviceScript`" uninstall    (remove)"
 }
 Write-Host ""
-Write-Host "  Docs:    https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/Jarvis.md"
+Write-Host "  Docs:    https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
 Write-Host ""
