@@ -5,6 +5,8 @@ type UpdateState = 'idle' | 'available' | 'downloading' | 'ready' | 'error';
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const DISABLED_KEY = 'oj-auto-update-disabled';
 
+export const igrisUpdaterConfigured = import.meta.env.VITE_IGRIS_UPDATER_ENABLED === '1';
+
 export function isAutoUpdateDisabled(): boolean {
   try {
     return localStorage.getItem(DISABLED_KEY) === '1';
@@ -48,7 +50,7 @@ export function UpdateChecker() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !(window as any).__TAURI_INTERNALS__) {
+    if (!igrisUpdaterConfigured || typeof window === 'undefined' || !(window as any).__TAURI_INTERNALS__) {
       return;
     }
     if (isAutoUpdateDisabled()) return;
@@ -56,9 +58,9 @@ export function UpdateChecker() {
     // Local dev escape hatch: skip the auto-update poll if explicitly
     // disabled. Vite exposes any ``VITE_``-prefixed env var on
     // ``import.meta.env``, so a frontend dev can ``export
-    // VITE_OPENJARVIS_NO_UPDATER=1`` before ``npm run tauri dev`` to
+    // VITE_IGRIS_NO_UPDATER=1`` before ``npm run tauri dev`` to
     // silence the 30-min poll. See docs/desktop-auto-update.md.
-    const noUpdater = (import.meta as any).env?.VITE_OPENJARVIS_NO_UPDATER;
+    const noUpdater = (import.meta as any).env?.VITE_IGRIS_NO_UPDATER;
     if (noUpdater === '1' || noUpdater === 'true') {
       return;
     }

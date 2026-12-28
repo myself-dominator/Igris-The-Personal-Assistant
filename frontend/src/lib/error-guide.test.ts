@@ -6,7 +6,7 @@ describe('error-guide', () => {
     const info = explainError(new Error('Failed to fetch'), { area: 'chat' });
     expect(info.title).toContain('Cannot connect');
     expect(info.cause.length).toBeGreaterThan(10);
-    expect(info.fix).toContain('jarvis serve');
+    expect(info.fix).toContain('igris serve');
   });
 
   it('explains embedding-model selection errors clearly', () => {

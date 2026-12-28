@@ -20,15 +20,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'Igris-OpenJarvis'
+$taskName = 'Igris'
+$legacyTaskName = 'Igris-OpenJarvis'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$jarvis = Join-Path $projectRoot '.venv\Scripts\jarvis.exe'
+$igris = Join-Path $projectRoot '.venv\Scripts\igris.exe'
 $ollamaUrl = 'http://127.0.0.1:11434'
 $apiUrl = 'http://127.0.0.1:8000'
 $webUrl = 'http://127.0.0.1:5173'
 $logDirectory = Join-Path $env:LOCALAPPDATA 'Igris\logs'
 $headers = @{}
-if ($env:OPENJARVIS_API_KEY) { $headers.Authorization = "Bearer $env:OPENJARVIS_API_KEY" }
+if ($env:IGRIS_API_KEY) { $headers.Authorization = "Bearer $env:IGRIS_API_KEY" }
 
 function Test-Service([string] $Service) {
     try {
@@ -43,7 +44,7 @@ function Test-Service([string] $Service) {
             }
             'Web app' {
                 $page = Invoke-WebRequest $webUrl -UseBasicParsing -TimeoutSec 3
-                return $page.Content -match '<title>\s*(OpenJarvis|Igris)\s*</title>'
+                return $page.Content -match '<title>\s*(Igris|OpenJarvis)\s*</title>'
             }
         }
     } catch { return $false }
@@ -55,11 +56,11 @@ function Wait-Service([string] $Service, [System.Diagnostics.Process] $Process, 
     do {
         if (Test-Service $Service) { return }
         if ($Process -and $Process.HasExited) {
-            throw "$Service exited with code $($Process.ExitCode). See $logDirectory and the OpenJarvis server log."
+            throw "$Service exited with code $($Process.ExitCode). See $logDirectory and the Igris server log."
         }
         Start-Sleep -Seconds 2
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "$Service did not become ready. See $logDirectory and the OpenJarvis server log."
+    throw "$Service did not become ready. See $logDirectory and the Igris server log."
 }
 
 function Start-HiddenProcess([string] $Executable, [string[]] $Arguments, [string] $LogName, [string] $WorkingDirectory = $projectRoot) {
@@ -109,8 +110,8 @@ function Connect-TaskScheduler {
     return $scheduler
 }
 
-function Get-StartupTask($Folder) {
-    try { return $Folder.GetTask($taskName) }
+function Get-StartupTask($Folder, [string] $Name = $taskName) {
+    try { return $Folder.GetTask($Name) }
     catch {
         # Task Scheduler returns HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND).
         if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
@@ -118,9 +119,12 @@ function Get-StartupTask($Folder) {
     }
 }
 
-function Get-StartupShortcutPath {
+function Get-StartupShortcutPath([switch] $Legacy) {
     $startupDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
-    if ($startupDirectory) { return (Join-Path $startupDirectory 'Igris-OpenJarvis.lnk') }
+    if ($startupDirectory) {
+        $filename = if ($Legacy) { 'Igris-OpenJarvis.lnk' } else { 'Igris.lnk' }
+        return (Join-Path $startupDirectory $filename)
+    }
     return $null
 }
 
@@ -171,14 +175,9 @@ function Play-IgrisSignInBriefing {
     }
 }
 
-function Start-Igris {
-    $mutex = [System.Threading.Mutex]::new($false, 'Local\IgrisOpenJarvisStartup')
-    $locked = $false
-    try {
-        try { $locked = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
-        if (-not $locked) { return }
-
-        if (-not (Test-Service 'Ollama')) {
+function Start-IgrisService([string] $Service) {
+    switch ($Service) {
+        'Ollama' {
             $ollama = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
             if (-not (Test-Path -LiteralPath $ollama)) {
                 $commandInfo = Get-Command ollama.exe -ErrorAction SilentlyContinue
@@ -189,22 +188,22 @@ function Start-Igris {
             Wait-Service 'Ollama' $process
         }
 
-        if (-not (Test-Service 'Igris API')) {
-            $process = Start-HiddenProcess $jarvis @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
+        'Igris API' {
+            $process = Start-HiddenProcess $igris @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
             $process.WaitForExit(30000) | Out-Null
             if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
-                throw "OpenJarvis could not start. See $logDirectory\backend-launch.err.log."
+                throw "Igris could not start. See $logDirectory\backend-launch.err.log."
             }
             Wait-Service 'Igris API' $null
         }
 
-        if (-not (Test-Service 'Web app')) {
+        'Web app' {
             $node = Get-IgrisNode
             if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\node_modules\vite\bin\vite.js'))) {
                 throw 'Install the frontend dependencies once before registering startup.'
             }
             $env:VITE_API_URL = ''
-            $env:OPENJARVIS_VITE_PROXY_TARGET = $apiUrl
+            $env:IGRIS_VITE_PROXY_TARGET = $apiUrl
             $viteArgs = @('node_modules/vite/bin/vite.js')
             if (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\.igris-web\index.html')) {
                 $viteArgs += @('preview', '--outDir', '.igris-web')
@@ -212,6 +211,70 @@ function Start-Igris {
             $viteArgs += @('--host', '127.0.0.1', '--port', '5173', '--strictPort')
             $process = Start-HiddenProcess $node $viteArgs 'frontend' (Join-Path $projectRoot 'frontend')
             Wait-Service 'Web app' $process
+        }
+    }
+}
+
+function Test-IgrisPortInUse([int] $Port) {
+    $listeners = & netstat.exe -ano -p TCP
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check whether the service port is in use.' }
+    return [bool]($listeners -match "^\s*TCP\s+\S+:${Port}\s+\S+\s+LISTENING\s+\d+\s*$")
+}
+
+function Write-IgrisRecoveryLog([string] $Message) {
+    Write-Host $Message
+    try {
+        New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+        Add-Content -LiteralPath (Join-Path $logDirectory 'startup.log') -Value "$(Get-Date -Format s) $Message"
+    } catch { Write-Warning 'Could not write the Igris recovery log.' }
+}
+
+function Repair-IgrisServices([System.Collections.IDictionary] $Services) {
+    foreach ($serviceName in $Services.Keys) {
+        $serviceState = $Services[$serviceName]
+        if (Test-Service $serviceName) {
+            $serviceState.Misses = 0
+            $serviceState.RetryAfter = [DateTime]::MinValue
+            continue
+        }
+        $serviceState.Misses++
+        if ($serviceState.Misses -lt 2 -or [DateTime]::UtcNow -lt $serviceState.RetryAfter) { continue }
+        try {
+            if (Test-IgrisPortInUse $serviceState.Port) {
+                Write-IgrisRecoveryLog "$serviceName is unhealthy but port $($serviceState.Port) is occupied. Waiting for it to become available."
+                continue
+            }
+            if (Test-Service $serviceName) { continue }
+            Write-IgrisRecoveryLog "Recovering $serviceName."
+            Start-IgrisService $serviceName
+            Write-IgrisRecoveryLog "$serviceName is ready again."
+            $serviceState.Misses = 0
+        } catch {
+            Write-IgrisRecoveryLog "$serviceName recovery failed: $($_.Exception.Message)"
+        } finally {
+            $serviceState.RetryAfter = [DateTime]::UtcNow.AddMinutes(2)
+        }
+    }
+}
+
+function Start-Igris {
+    $mutex = [System.Threading.Mutex]::new($false, 'Local\IgrisOpenJarvisStartup')
+    $locked = $false
+    try {
+        try { $locked = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+        if (-not $locked) { return }
+
+        $services = [ordered]@{
+            'Ollama' = @{ Port = 11434; Misses = 1; RetryAfter = [DateTime]::MinValue }
+            'Igris API' = @{ Port = 8000; Misses = 1; RetryAfter = [DateTime]::MinValue }
+            'Web app' = @{ Port = 5173; Misses = 1; RetryAfter = [DateTime]::MinValue }
+        }
+        if ($Once) {
+            foreach ($serviceName in $services.Keys) {
+                if (-not (Test-Service $serviceName)) { Start-IgrisService $serviceName }
+            }
+        } else {
+            Repair-IgrisServices $services
         }
 
         try {
@@ -223,7 +286,7 @@ function Start-Igris {
         }
 
         if ($OpenBrowser) { Start-Process $webUrl }
-        Write-Host "Igris is ready at $webUrl"
+        if (Test-Service 'Web app') { Write-Host "Igris is ready at $webUrl" }
         if (-not $Once) {
             try {
                 $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
@@ -232,6 +295,11 @@ function Start-Igris {
                 ) 'login-briefing' | Out-Null
             } catch {
                 Write-Warning 'Igris could not start the sign-in briefing player.'
+            }
+            Write-Host 'Igris is monitoring its local services. Press Ctrl+C to stop monitoring in this window.'
+            while ($true) {
+                Start-Sleep -Seconds 30
+                Repair-IgrisServices $services
             }
         }
     } finally {
@@ -246,11 +314,14 @@ switch ($Command) {
         if (Test-Service 'Web app') { Play-IgrisSignInBriefing }
     }
     'install' {
-        if (-not (Test-Path -LiteralPath $jarvis)) { throw "OpenJarvis is not installed in $projectRoot\.venv." }
+        if (-not (Test-Path -LiteralPath $igris)) { throw "Igris is not installed in $projectRoot\.venv." }
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" run"
         if ($OpenBrowser) { $arguments += ' -OpenBrowser' }
+        $existingTask = $null
+        $legacyTask = $null
+        $task = $null
         try {
             $scheduler = Connect-TaskScheduler
             $definition = $scheduler.NewTask(0)
@@ -271,9 +342,21 @@ switch ($Command) {
             $settings.StartWhenAvailable = $true
             $settings.MultipleInstances = 2  # Ignore a duplicate start
             $settings.ExecutionTimeLimit = 'PT0S'
-            $task = $scheduler.GetFolder('\').RegisterTaskDefinition($taskName, $definition, 6, $user, $null, 3, $null)
+            $folder = $scheduler.GetFolder('\')
+            $existingTask = Get-StartupTask $folder
+            $legacyTask = Get-StartupTask $folder $legacyTaskName
+            $task = $folder.RegisterTaskDefinition($taskName, $definition, 6, $user, $null, 3, $null)
+            if ($legacyTask) {
+                try {
+                    $legacyTask.Enabled = $false
+                } catch {
+                    $task.Enabled = $false
+                    throw 'Could not disable the previous startup task. Disabled the new task to prevent duplicate startup.'
+                }
+            }
         } catch {
             $taskError = $_.Exception.GetBaseException().Message
+            if ($existingTask -or $legacyTask -or $task) { throw "Could not update the Igris startup task: $taskError" }
             $shortcutPath = Get-StartupShortcutPath
             if (-not $shortcutPath) { throw "Task Scheduler: $taskError. The Windows Startup folder is unavailable." }
             try {
@@ -285,6 +368,14 @@ switch ($Command) {
                 $shortcut.WorkingDirectory = $projectRoot
                 $shortcut.WindowStyle = 7
                 $shortcut.Save()
+                $legacyShortcut = Get-StartupShortcutPath -Legacy
+                if ($legacyShortcut -and (Test-Path -LiteralPath $legacyShortcut)) {
+                    try { Remove-Item -LiteralPath $legacyShortcut -ErrorAction Stop }
+                    catch {
+                        Remove-Item -LiteralPath $shortcutPath -ErrorAction SilentlyContinue
+                        throw
+                    }
+                }
             } catch {
                 throw "Task Scheduler: $taskError. Startup shortcut: $($_.Exception.GetBaseException().Message)"
             }
@@ -294,8 +385,11 @@ switch ($Command) {
             }
             return
         }
-        $shortcutPath = Get-StartupShortcutPath
-        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) { Remove-Item -LiteralPath $shortcutPath }
+        foreach ($shortcutPath in @((Get-StartupShortcutPath), (Get-StartupShortcutPath -Legacy))) {
+            if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
+                Remove-Item -LiteralPath $shortcutPath
+            }
+        }
         Write-Host "Registered $taskName. Igris starts automatically at sign-in."
         if (-not $RegisterOnly) {
             try { $task.Run($null) | Out-Null } catch { Write-Warning 'The task was registered but could not be started immediately.' }
@@ -316,7 +410,9 @@ switch ($Command) {
     }
     'status' {
         try {
-            $task = Get-StartupTask ((Connect-TaskScheduler).GetFolder('\'))
+            $folder = (Connect-TaskScheduler).GetFolder('\')
+            $task = Get-StartupTask $folder
+            if (-not $task) { $task = Get-StartupTask $folder $legacyTaskName }
             if ($task) {
                 $state = @('unknown', 'disabled', 'queued', 'ready', 'running')[[int]$task.State]
                 Write-Host "Startup task: $state (last result $($task.LastTaskResult))"
@@ -336,18 +432,21 @@ switch ($Command) {
         Write-Host "Web app: $webUrl"
     }
     'uninstall' {
-        $shortcutPath = Get-StartupShortcutPath
-        if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
-            Remove-Item -LiteralPath $shortcutPath
-            Write-Host 'Removed the Igris Startup shortcut.'
+        foreach ($shortcutPath in @((Get-StartupShortcutPath), (Get-StartupShortcutPath -Legacy))) {
+            if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) {
+                Remove-Item -LiteralPath $shortcutPath
+                Write-Host 'Removed an Igris Startup shortcut.'
+            }
         }
         try {
             $folder = (Connect-TaskScheduler).GetFolder('\')
-            $task = Get-StartupTask $folder
-            if ($task) {
-                if ($task.State -eq 4) { $task.Stop(0) }
-                $folder.DeleteTask($taskName, 0)
-                Write-Host "Removed $taskName."
+            foreach ($name in @($taskName, $legacyTaskName)) {
+                $task = Get-StartupTask $folder $name
+                if ($task) {
+                    if ($task.State -eq 4) { $task.Stop(0) }
+                    $folder.DeleteTask($name, 0)
+                    Write-Host "Removed $name."
+                }
             }
         } catch { Write-Warning "Could not check Task Scheduler: $($_.Exception.GetBaseException().Message)" }
     }

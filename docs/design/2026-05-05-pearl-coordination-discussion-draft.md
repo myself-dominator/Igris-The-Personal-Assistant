@@ -1,7 +1,7 @@
 # Pearl coordination thread — draft
 
 **For:** Posting on `pearl-research-labs/pearl` GitHub Discussions (Category: General / Q&A).
-**By:** OpenJarvis team (Stanford Hazy Research); contact: [user fills in].
+**By:** Igris team (Stanford Hazy Research); contact: [user fills in].
 **Status:** Draft — review and edit before posting.
 
 ---
@@ -66,13 +66,13 @@ If you're already building Apple Silicon support internally (or have someone pla
 
 ### Logistics
 
-- License compatibility: Pearl is ISC; OpenJarvis is Apache-2.0. We don't see any conflict for either consumption (v1) or contribution (v3), but please flag if you do.
+- License compatibility: Pearl is ISC; Igris is Apache-2.0. We don't see any conflict for either consumption (v1) or contribution (v3), but please flag if you do.
 - CLA: do you require one for upstream contributions? Not blocking v1 — just want to know for v3.
 - Preferred coordination channel: this Discussion thread, a Discord, an email? We're happy to use whatever works for you.
 
 Thanks for building this — Proof-of-Useful-Work via matmul is genuinely interesting and we're excited to bring more (slower!) hardware to the network.
 
-— [user name], on behalf of OpenJarvis
+— [user name], on behalf of Igris
 
 ---
 

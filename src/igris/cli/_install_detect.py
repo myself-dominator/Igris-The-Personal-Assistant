@@ -1,0 +1,92 @@
+"""Detect how Igris was installed so we can show the right upgrade
+command (and run the right upgrade command for ``igris self-update``).
+
+Three install paths are supported today:
+
+- **PyPI** (``pip install igris``). The package lives somewhere
+  inside ``site-packages``. Upgrade with ``pip install --upgrade git+https://github.com/myself-dominator/Igris-as-Jarvis.git@Test``.
+- **uv tool** (``uv tool install igris``). Lives in a uv-managed
+  isolated venv under ``~/.local/share/uv/tools/``. Upgrade with
+  ``uv tool install --force git+https://github.com/myself-dominator/Igris-as-Jarvis.git@Test``.
+- **Editable git checkout** (``uv sync`` / ``pip install -e .`` from a
+  cloned repo). The package's ``__file__`` is inside a working tree
+  with a ``.git`` directory at the repo root. ``igris self-update`` repairs
+  shallow Git history, fast-forwards the checkout, and rebuilds package metadata
+  in the running environment without removing extras.
+
+We detect by inspecting ``igris.__file__``. If we can't tell with
+confidence we fall back to the project source command — that's the most common
+case and the worst outcome is a no-op for a user who has nothing to
+pull from PyPI.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+PROJECT_REPOSITORY = "https://github.com/myself-dominator/Igris-as-Jarvis.git"
+PROJECT_BRANCH = "Test"
+_SOURCE_SPEC = f"git+{PROJECT_REPOSITORY}@{PROJECT_BRANCH}"
+
+
+@dataclass(frozen=True)
+class InstallInfo:
+    """How Igris was installed."""
+
+    kind: str  # "pypi" | "uv-tool" | "editable-git" | "unknown"
+    upgrade_command: str
+    repo_root: Optional[Path] = None  # only set for editable-git
+
+
+def detect_install() -> InstallInfo:
+    """Return an :class:`InstallInfo` for the running interpreter.
+
+    Cheap: just walks the parent directories of ``igris.__file__``
+    once and checks for marker directories. No subprocess calls.
+    """
+    try:
+        import igris
+
+        pkg_file = Path(igris.__file__).resolve()
+    except Exception:
+        return InstallInfo(
+            kind="unknown",
+            upgrade_command=f"pip install --upgrade {_SOURCE_SPEC}",
+        )
+
+    parts = [p.lower() for p in pkg_file.parts]
+
+    if "uv" in parts and "tools" in parts:
+        return InstallInfo(
+            kind="uv-tool",
+            upgrade_command=f"uv tool install --force {_SOURCE_SPEC}",
+        )
+
+    # Editable install: a ``.git`` dir within a few parents of the
+    # package source. Walk up at most ~8 levels — enough for typical
+    # ``<repo>/src/igris/__init__.py`` layouts plus headroom, but
+    # not so deep we wander into home or root.
+    candidate = pkg_file.parent
+    for _ in range(8):
+        if (candidate / ".git").exists() and (candidate / "pyproject.toml").exists():
+            return InstallInfo(
+                kind="editable-git",
+                upgrade_command="igris self-update",
+                repo_root=candidate,
+            )
+        if candidate.parent == candidate:
+            break
+        candidate = candidate.parent
+
+    if "site-packages" in parts:
+        return InstallInfo(
+            kind="pypi",
+            upgrade_command=f"pip install --upgrade {_SOURCE_SPEC}",
+        )
+
+    return InstallInfo(
+        kind="unknown",
+        upgrade_command=f"pip install --upgrade {_SOURCE_SPEC}",
+    )

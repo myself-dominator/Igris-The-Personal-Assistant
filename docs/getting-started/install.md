@@ -4,18 +4,18 @@
 
 | Platform | One-liner | Detailed guide |
 |---|---|---|
-| **macOS** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` | [macOS install](macos.md) |
-| **Linux** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` | [Linux install](linux.md) |
-| **WSL2 on Windows** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` (run inside Ubuntu) | [WSL2 install](wsl2.md) |
-| **Native Windows** | `irm https://open-jarvis.github.io/OpenJarvis/install.ps1 \| iex` | [Native Windows install](windows-native.md) |
-| **Desktop GUI** | Download from the [latest release](https://github.com/open-jarvis/OpenJarvis/releases) | — |
+| **macOS** | `curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh \| bash` | [macOS install](macos.md) |
+| **Linux** | `curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh \| bash` | [Linux install](linux.md) |
+| **WSL2 on Windows** | `curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh \| bash` (run inside Ubuntu) | [WSL2 install](wsl2.md) |
+| **Native Windows** | `irm https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1 \| iex` | [Native Windows install](windows-native.md) |
+| **Desktop GUI** | Download from the [latest release](https://github.com/myself-dominator/Igris-as-Jarvis/releases) | — |
 
 The bash and PowerShell installers do the same thing on their respective hosts. The rest of this page documents the bash installer in detail; the [native Windows guide](windows-native.md) is the equivalent reference for PowerShell.
 
 ## Bash installer
 
 ```bash
-curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh | bash
 ```
 
 The installer downloads everything for you — including [uv](https://docs.astral.sh/uv/)
@@ -23,13 +23,10 @@ The installer downloads everything for you — including [uv](https://docs.astra
 model. **You don't need to install uv or any other prerequisite first.**
 
 !!! info "Install URL"
-    This script is served straight from the project's own GitHub Pages site,
-    so HTTPS always works. You may also see `https://openjarvis.ai/install.sh`
-    referenced in older docs — that domain is community-operated and has had
-    intermittent TLS issues ([#337](https://github.com/open-jarvis/OpenJarvis/issues/337)).
-    The `open-jarvis.github.io` URL above is the canonical one.
+    This URL fetches the installer from the Igris repository's `Test` branch.
+    The installer checks out that branch by default.
 
-About 3 minutes on a typical broadband connection. Type `jarvis` to start chatting.
+Run `igris` after installation to start chatting.
 
 Before sending any installation analytics, the Bash installer displays a
 dedicated optional-sharing prompt: **Press Enter or Y to consent, or N to
@@ -41,7 +38,7 @@ cancelled input leaves sharing off. See [Telemetry](../telemetry.md) for details
 Use a new, empty directory to download and review the installer. If the download fails, stop there.
 
 ```bash
-curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh -o install.sh && less install.sh
+curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh -o install.sh && less install.sh
 ```
 
 After reviewing the saved script, run it from the same directory:
@@ -53,7 +50,7 @@ bash install.sh
 On native Windows, download and open the script in Notepad:
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing -Uri 'https://open-jarvis.github.io/OpenJarvis/install.ps1' -OutFile '.\install.ps1' -ErrorAction Stop
+Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1' -OutFile '.\install.ps1' -ErrorAction Stop
 notepad '.\install.ps1'
 ```
 
@@ -64,7 +61,7 @@ flag applies to the new PowerShell process. Group Policy still takes precedence.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Both scripts fetch OpenJarvis source at install time. If tools are missing,
+Both scripts fetch Igris source at install time. If tools are missing,
 the Bash script can download uv, Ollama, and Rust installers. On Windows, the
 script can download the uv installer and `OllamaSetup.exe`, and use `winget` to
 install Python or Git. Reviewing the saved script only covers the initial
@@ -76,13 +73,13 @@ download. See [What the installer does](#what-the-installer-does) and the
 | Phase | Step | Where |
 |---|---|---|
 | Foreground | Install `uv` (Python package manager) | `~/.cargo/bin/` or `~/.local/bin/` |
-| Foreground | Clone OpenJarvis repo | `~/.openjarvis/src/` |
-| Foreground | Create Python 3.11 venv | `~/.openjarvis/.venv/` |
+| Foreground | Clone Igris repo | `~/.igris/src/` |
+| Foreground | Create Python 3.11 venv | `~/.igris/.venv/` |
 | Foreground | `uv pip install -e .` (editable install) | venv |
 | Foreground | Install Ollama | system default |
 | Foreground | Start `ollama serve` | systemd-user / launchd / nohup |
 | Foreground | Pull `qwen3.5:2b` (~1.5 GB) | Ollama's model store |
-| Foreground | Write `config.toml` (auto-detected hardware + engine + model) | `~/.openjarvis/config.toml` |
+| Foreground | Write `config.toml` (auto-detected hardware + engine + model) | `~/.igris/config.toml` |
 | Foreground | Symlink `jarvis` and `jarvis-uninstall` | `~/.local/bin/` |
 | Foreground | Add `~/.local/bin` to PATH if missing (with on-screen notice) | `~/.bashrc` or `~/.zshrc` |
 | Background | Install Rust toolchain via rustup | `~/.cargo/` |
@@ -98,11 +95,11 @@ download. See [What the installer does](#what-the-installer-does) and the
 
 ## Idempotent re-runs
 
-Re-running the curl line is safe. The installer reads `~/.openjarvis/.state/install-state.json` and skips completed steps. If your venv got nuked, re-running heals it.
+Re-running the curl line is safe. The installer reads `~/.igris/.state/install-state.json` and skips completed steps. If your venv got nuked, re-running heals it.
 
 ## Cloud quick-path
 
-If any of these env vars are set when you install or run `jarvis init`, the installer/init proposes cloud as the default and writes the matching provider into `config.toml`:
+If any of these env vars are set when you install or run `igris init`, the installer/init proposes cloud as the default and writes the matching provider into `config.toml`:
 
 - `OPENROUTER_API_KEY`
 - `ANTHROPIC_API_KEY`
@@ -125,8 +122,8 @@ Local-first remains the default when no key is in env. Precedence is OpenRouter 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENJARVIS_HOME` | `$HOME/.openjarvis` | Install location. |
-| `OPENJARVIS_REPO_URL` | `https://github.com/open-jarvis/OpenJarvis.git` | Source repo for the clone step. |
+| `IGRIS_HOME` | `$HOME/.igris` | Install location. |
+| `IGRIS_REPO_URL` | `https://github.com/myself-dominator/Igris-as-Jarvis.git` | Source repo for the clone step. |
 
 ## Uninstall
 
@@ -134,20 +131,20 @@ Local-first remains the default when no key is in env. Precedence is OpenRouter 
 jarvis-uninstall
 ```
 
-Removes `~/.openjarvis/`, `~/.local/bin/jarvis`, and `~/.local/bin/jarvis-uninstall`. Leaves Ollama, uv, and the Rust toolchain in place (they may be used by other tools); the script prints removal hints.
+Removes `~/.igris/`, `~/.local/bin/igris`, and `~/.local/bin/igris-uninstall`. Leaves Ollama, uv, and the Rust toolchain in place (they may be used by other tools); the script prints removal hints.
 
 ## Updating
 
 ```bash
-jarvis self-update
+igris self-update
 ```
 
 Fetches release-tag history, pulls the latest source with a fast-forward-only
-update, and rebuilds OpenJarvis in the Python environment that launched Jarvis.
+update, and rebuilds Igris in the Python environment that launched Jarvis.
 Previously installed extras are preserved. Older shallow installs are repaired
-automatically so `jarvis --version` reports a version derived from release tags.
+automatically so `igris --version` reports a version derived from release tags.
 
-Use `jarvis self-update --check` to preview the update plan, or `--yes` to skip
+Use `igris self-update --check` to preview the update plan, or `--yes` to skip
 the confirmation prompt. If Git reports a conflict or diverged branch, resolve
 it before retrying; self-update does not reset local changes.
 
@@ -162,13 +159,13 @@ it before retrying; self-update does not reset local changes.
 Rust extension hasn't finished building yet (or failed). Check status:
 
 ```bash
-jarvis doctor
+igris doctor
 ```
 
 Manually retry:
 
 ```bash
-~/.openjarvis/.scripts/install-rust.sh && ~/.openjarvis/.scripts/build-extension.sh
+~/.igris/.scripts/install-rust.sh && ~/.igris/.scripts/build-extension.sh
 ```
 
 ### A bigger model failed to download
@@ -176,8 +173,8 @@ Manually retry:
 Check status and retry:
 
 ```bash
-jarvis doctor
-~/.openjarvis/.scripts/pull-model.sh qwen3.5:9b
+igris doctor
+~/.igris/.scripts/pull-model.sh qwen3.5:9b
 ```
 
 ### Behind a corporate proxy

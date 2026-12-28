@@ -1,60 +1,29 @@
 ---
 title: Downloads
-description: Download the OpenJarvis desktop app, browser app, CLI, or Python SDK
+description: Download the Igris desktop app, browser app, CLI, or Python SDK
 ---
 
 # Downloads
 
-OpenJarvis runs entirely on your hardware. Choose the interface that fits your workflow.
+Igris runs entirely on your hardware. Choose the interface that fits your workflow.
 
 ---
 
 ## Desktop App
 
-The desktop app is a native window for the OpenJarvis chat UI. All inference and backend
+The desktop app is a native window for the Igris chat UI. All inference and backend
 processing happens on your local machine — the app connects to the backend you start locally.
 
 !!! info "Backend required"
     Start the backend before opening the desktop app. The quickstart script handles everything:
     ```bash
-    git clone https://github.com/open-jarvis/OpenJarvis.git && cd OpenJarvis
+    git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris && cd Igris
     ./scripts/quickstart.sh
     ```
 
-### Download
+### Igris installers
 
-| Platform | Download | Notes |
-|----------|----------|-------|
-| macOS (Universal) | [:material-download: **OpenJarvis.dmg**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_universal.dmg) | Apple Silicon + Intel |
-| Windows (x64) | [:material-download: **OpenJarvis-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x64-setup.exe) | Windows 10+ |
-| Windows (ARM64) | [:material-download: **OpenJarvis-arm64-setup.exe**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_arm64-setup.exe) | Windows 11 on ARM |
-| Linux (DEB) | [:material-download: **OpenJarvis.deb**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.deb) | Ubuntu, Debian |
-| Linux (RPM) | [:material-download: **OpenJarvis.rpm**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_x86_64.rpm) | Fedora, RHEL |
-| Linux (AppImage) | [:material-download: **OpenJarvis.AppImage**](https://github.com/open-jarvis/OpenJarvis/releases/latest/download/OpenJarvis_amd64.AppImage) | Any distro |
-
-!!! tip "All releases"
-    Browse all versions on the [GitHub Releases](https://github.com/open-jarvis/OpenJarvis/releases) page.
-
-### macOS: "app is damaged" fix
-
-macOS Gatekeeper quarantines apps downloaded from the internet that aren't notarized
-by Apple. If you see **"OpenJarvis is damaged and can't be opened"**, run this in
-Terminal to clear the quarantine flag:
-
-```bash
-xattr -cr /Applications/OpenJarvis.app
-```
-
-Then open the app normally. If you installed from the DMG but haven't moved it to
-`/Applications` yet, point the command at wherever the `.app` bundle is:
-
-```bash
-xattr -cr ~/Downloads/OpenJarvis.app
-```
-
-!!! note
-    This is standard for open-source macOS apps distributed outside the App Store.
-    The command removes the quarantine extended attribute — it does not modify the app.
+Check [Igris Releases](https://github.com/myself-dominator/Igris-as-Jarvis/releases) for a verified package for your platform. If one is unavailable, build from the Igris source below. For the Windows browser app, see the [Windows source setup](getting-started/windows-native.md).
 
 ### What's included
 
@@ -70,9 +39,9 @@ The backend (Ollama, Python API server, inference) runs separately on your machi
 ### Build from source
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis/desktop
-npm install
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
+cd Igris/frontend
+npm ci
 npm run tauri build
 ```
 
@@ -88,8 +57,8 @@ your machine and the frontend connects via `localhost`.
 ### One-command setup
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
+cd Igris
 ./scripts/quickstart.sh
 ```
 
@@ -108,8 +77,8 @@ If you prefer to run each step yourself:
 === "Step 1: Clone and install"
 
     ```bash
-    git clone https://github.com/open-jarvis/OpenJarvis.git
-    cd OpenJarvis
+    git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
+    cd Igris
     uv sync --extra desktop
     cd frontend && npm install && cd ..
     ```
@@ -125,7 +94,7 @@ If you prefer to run each step yourself:
 === "Step 3: Start backend"
 
     ```bash
-    uv run jarvis serve --port 8000
+    uv run igris serve --port 8000
     ```
 
 === "Step 4: Start frontend"
@@ -149,44 +118,44 @@ Then open [http://localhost:5173](http://localhost:5173).
 
 ## CLI
 
-The command-line interface is the fastest way to interact with OpenJarvis
+The command-line interface is the fastest way to interact with Igris
 programmatically. Every feature is accessible from the terminal.
 
 ### Install
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
+cd Igris
 uv sync
 ```
 
 ### Verify
 
 ```bash
-jarvis --version
-# jarvis, version 0.1.0
+igris --version
+# igris, version <version>
 ```
 
 ### First commands
 
 ```bash
 # Ask a question
-jarvis ask "What is the capital of France?"
+igris ask "What is the capital of France?"
 
 # Use an agent with tools
-jarvis ask --agent orchestrator --tools calculator "What is 137 * 42?"
+igris ask --agent orchestrator --tools calculator "What is 137 * 42?"
 
 # Start the API server
-jarvis serve --port 8000
+igris serve --port 8000
 
 # Run diagnostics
-jarvis doctor
+igris doctor
 
 # List available models
-jarvis model list
+igris model list
 
 # Interactive chat
-jarvis chat
+igris chat
 ```
 
 !!! info "Inference backend required"
@@ -198,22 +167,22 @@ jarvis chat
 
 ## Python SDK
 
-For programmatic access, the `Jarvis` class provides a high-level sync API.
+For programmatic access, the `Igris` class provides a high-level sync API.
 
 ### Install
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
+cd Igris
 uv sync
 ```
 
 ### Quick example
 
 ```python
-from openjarvis import Jarvis
+from igris import Igris
 
-j = Jarvis()
+j = Igris()
 print(j.ask("Explain quicksort in two sentences."))
 j.close()
 ```
@@ -236,7 +205,7 @@ print(result["turns"])         # number of agent turns
 For full control, use the `SystemBuilder`:
 
 ```python
-from openjarvis import SystemBuilder
+from igris import SystemBuilder
 
 system = (
     SystemBuilder()

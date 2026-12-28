@@ -6,10 +6,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.cli._first_run import check_and_route
-from openjarvis.cli.chat_cmd import chat as chat_cmd
-from openjarvis.cli.init_cmd import init as init_cmd
-from openjarvis.core import config as _cfg
+from igris.cli._first_run import check_and_route
+from igris.cli.chat_cmd import chat as chat_cmd
+from igris.cli.init_cmd import init as init_cmd
+from igris.core import config as _cfg
 
 
 @pytest.fixture()
@@ -29,10 +29,12 @@ def test_check_and_route_enables_picker_on_tty(config_path) -> None:
     ctx.invoke.assert_called_once_with(chat_cmd, pick_model=True)
 
 
+@pytest.mark.parametrize("variable", ["IGRIS_SKIP_MODEL_PICK", "JARVIS_SKIP_MODEL_PICK"])
 def test_check_and_route_skips_picker_with_env(
-    config_path, monkeypatch: pytest.MonkeyPatch
+    config_path, monkeypatch: pytest.MonkeyPatch, variable: str
 ) -> None:
-    monkeypatch.setenv("JARVIS_SKIP_MODEL_PICK", "1")
+    monkeypatch.delenv("IGRIS_SKIP_MODEL_PICK", raising=False)
+    monkeypatch.setenv(variable, "1")
     ctx = MagicMock()
     ctx.invoked_subcommand = None
     ctx.obj = {}

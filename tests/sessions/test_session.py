@@ -9,7 +9,7 @@ from threading import Barrier
 
 import pytest
 
-from openjarvis.sessions.session import (
+from igris.sessions.session import (
     Session,
     SessionIdentity,
     SessionStore,
@@ -113,7 +113,7 @@ class TestSessionStore:
         from unittest.mock import patch
 
         now = time.time()
-        with patch("openjarvis.sessions.session.time.time", return_value=now):
+        with patch("igris.sessions.session.time.time", return_value=now):
             store = self._make_store(tmp_path, consolidation_threshold=5)
             session = store.get_or_create("user1")
             for i in range(6):
@@ -139,7 +139,7 @@ class TestSessionStore:
         base = time.time() - 100.0
         ts = iter([base + i for i in range(30)])
         with patch(
-            "openjarvis.sessions.session.time.time", side_effect=lambda: next(ts)
+            "igris.sessions.session.time.time", side_effect=lambda: next(ts)
         ):
             store = self._make_store(tmp_path, consolidation_threshold=4)
             session = store.get_or_create("user1")

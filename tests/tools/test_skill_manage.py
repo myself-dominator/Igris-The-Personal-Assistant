@@ -14,7 +14,7 @@ def skills_dir(tmp_path: Path) -> Path:
 
 @pytest.mark.parametrize("name", [None, 42, "CON", "draft."])
 def test_invalid_or_nonportable_name_is_a_tool_error(skills_dir: Path, name):
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     tool = SkillManageTool(skills_dir=skills_dir)
     result = tool.execute(action="create", name=name)
@@ -23,7 +23,7 @@ def test_invalid_or_nonportable_name_is_a_tool_error(skills_dir: Path, name):
 
 
 def test_skill_alias_never_deletes_the_named_target(skills_dir: Path):
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     tool = SkillManageTool(skills_dir=skills_dir)
     assert tool.execute(action="create", name="résumé.daily").success
@@ -37,7 +37,7 @@ def test_skill_alias_never_deletes_the_named_target(skills_dir: Path):
 
 
 def test_skill_create(skills_dir: Path):
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     tool = SkillManageTool(skills_dir=skills_dir)
     result = tool.execute(
@@ -56,7 +56,7 @@ def test_skill_create(skills_dir: Path):
 
 
 def test_skill_list(skills_dir: Path):
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     tool = SkillManageTool(skills_dir=skills_dir)
     tool.execute(
@@ -77,7 +77,7 @@ def test_skill_list(skills_dir: Path):
 
 
 def test_skill_delete(skills_dir: Path):
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     tool = SkillManageTool(skills_dir=skills_dir)
     tool.execute(
@@ -93,7 +93,7 @@ def test_skill_delete(skills_dir: Path):
 
 
 def test_skill_load(skills_dir: Path):
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     tool = SkillManageTool(skills_dir=skills_dir)
     tool.execute(
@@ -117,7 +117,7 @@ def test_skill_load(skills_dir: Path):
 def test_rejects_skill_names_that_escape_the_skills_directory(
     skills_dir: Path, tmp_path: Path, action: str, name: str
 ) -> None:
-    from openjarvis.tools.skill_manage import SkillManageTool
+    from igris.tools.skill_manage import SkillManageTool
 
     outside = tmp_path / "outside.toml"
     outside.write_text("keep me", encoding="utf-8")

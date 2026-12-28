@@ -14,7 +14,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from openjarvis.server.workbench_sync import (  # noqa: E402
+from igris.server.workbench_sync import (  # noqa: E402
     build_workbench_feed,
     discover_artemis_state,
     get_or_create_workbench_token,
@@ -25,7 +25,7 @@ from openjarvis.server.workbench_sync import (  # noqa: E402
     workbench_router,
     write_workbench_feed_js,
 )
-from openjarvis.tools.approval_store import (  # noqa: E402
+from igris.tools.approval_store import (  # noqa: E402
     STATUS_APPROVED,
     STATUS_DENIED,
     ApprovalStore,
@@ -141,7 +141,7 @@ class TestWorkbenchSync:
             task="Add AnalogClock",
             outcome="Successful",
             seconds="1.3",
-            project_id="openjarvis",
+            project_id="igris",
             run_id="sess-1",
             session_log_path=log_path,
         )
@@ -162,7 +162,7 @@ class TestWorkbenchSync:
         )
 
         feed = build_workbench_feed(
-            openjarvis_home=home,
+            igris_home=home,
             session_log_path=log_path,
             artemis_dir=artemis_dir,
             check_adb=False,
@@ -170,10 +170,10 @@ class TestWorkbenchSync:
         )
         assert feed["version"] == 1
         by_id = {p["id"]: p for p in feed["projects"]}
-        assert {"openjarvis", "python", "adb", "artemis"} <= set(by_id.keys())
-        assert len(feed["openjarvis"]["agents"]) == 1
-        assert len(feed["openjarvis"]["approvals"]) == 1
-        assert feed["openjarvis"]["approvals"][0]["id"] == queued.id
+        assert {"igris", "python", "adb", "artemis"} <= set(by_id.keys())
+        assert len(feed["igris"]["agents"]) == 1
+        assert len(feed["igris"]["approvals"]) == 1
+        assert feed["igris"]["approvals"][0]["id"] == queued.id
 
     def test_write_workbench_feed_js_embeds_action_token(self, tmp_path: Path):
         home = tmp_path / "oj_home"
@@ -183,7 +183,7 @@ class TestWorkbenchSync:
 
         written = write_workbench_feed_js(
             feed_path=out_js,
-            openjarvis_home=home,
+            igris_home=home,
             session_log_path=log_path,
             check_adb=False,
             source="unit-test",
@@ -210,9 +210,9 @@ class TestWorkbenchSync:
         finally:
             astore.close()
 
-        monkeypatch.setenv("OPENJARVIS_HOME", str(home))
-        monkeypatch.setenv("OPENJARVIS_WORKBENCH_SESSION_LOG", str(tmp_path / "runs.json"))
-        monkeypatch.setenv("OPENJARVIS_WORKBENCH_HTML", str(tmp_path / "missing.html"))
+        monkeypatch.setenv("IGRIS_HOME", str(home))
+        monkeypatch.setenv("IGRIS_WORKBENCH_SESSION_LOG", str(tmp_path / "runs.json"))
+        monkeypatch.setenv("IGRIS_WORKBENCH_HTML", str(tmp_path / "missing.html"))
         token = get_or_create_workbench_token(home)
 
         app = FastAPI()

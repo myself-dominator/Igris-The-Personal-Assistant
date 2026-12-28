@@ -1,7 +1,7 @@
 import subprocess
 from unittest.mock import Mock
 
-from openjarvis.tools.windows_desktop import WindowsDesktopTool, _powershell_error
+from igris.tools.windows_desktop import WindowsDesktopTool, _powershell_error
 
 
 def test_clixml_error_extracts_error_and_ignores_progress():

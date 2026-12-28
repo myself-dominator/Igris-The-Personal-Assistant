@@ -7,12 +7,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.agents._stubs import AgentContext
-from openjarvis.agents.native_react import NativeReActAgent
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.registry import AgentRegistry
-from openjarvis.core.types import Conversation, Message, Role, ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from igris.agents._stubs import AgentContext
+from igris.agents.native_react import NativeReActAgent
+from igris.core.events import EventBus, EventType
+from igris.core.registry import AgentRegistry
+from igris.core.types import Conversation, Message, Role, ToolResult
+from igris.tools._stubs import BaseTool, ToolSpec
 
 # ---------------------------------------------------------------------------
 # Helpers

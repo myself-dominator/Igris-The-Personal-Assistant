@@ -13,8 +13,8 @@ import pytest
 
 pytest.importorskip("fastapi")  # agent_manager_routes imports FastAPI at module load
 
-from openjarvis.core.types import Role  # noqa: E402
-from openjarvis.server.agent_manager_routes import (  # noqa: E402
+from igris.core.types import Role  # noqa: E402
+from igris.server.agent_manager_routes import (  # noqa: E402
     _build_managed_system_prompt,
     _instantiate_managed_tool,
     _replay_history_messages,
@@ -182,7 +182,7 @@ class TestBuildManagedSystemPrompt:
     """
 
     def _config_with_soul(self, tmp_path):
-        from openjarvis.core.config import (
+        from igris.core.config import (
             MemoryFilesConfig,
             SystemPromptConfig,
         )
@@ -207,7 +207,7 @@ class TestBuildManagedSystemPrompt:
         assert "You are a helpful assistant." in result
 
     def test_agent_template_is_preserved(self, tmp_path):
-        from openjarvis.core.config import MemoryFilesConfig, SystemPromptConfig
+        from igris.core.config import MemoryFilesConfig, SystemPromptConfig
 
         # No persona files configured (all default paths).
         app_config = SimpleNamespace(
@@ -224,10 +224,10 @@ class TestBuildManagedSystemPrompt:
     def test_matches_cli_builder_output(self, tmp_path):
         """Parity check: the helper produces exactly what a directly-
         constructed SystemPromptBuilder produces (same path the CLI uses),
-        so streaming chat and `jarvis ask` assemble the prompt identically.
+        so streaming chat and `igris ask` assemble the prompt identically.
         """
-        from openjarvis.core.config import MemoryFilesConfig, SystemPromptConfig
-        from openjarvis.prompt.builder import SystemPromptBuilder
+        from igris.core.config import MemoryFilesConfig, SystemPromptConfig
+        from igris.prompt.builder import SystemPromptBuilder
 
         app_config = SimpleNamespace(
             memory_files=MemoryFilesConfig(),

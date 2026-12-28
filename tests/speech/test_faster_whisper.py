@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.core.registry import SpeechRegistry
-from openjarvis.speech.faster_whisper import FasterWhisperBackend
+from igris.core.registry import SpeechRegistry
+from igris.speech.faster_whisper import FasterWhisperBackend
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +22,7 @@ def test_faster_whisper_backend_registers():
 
 def test_faster_whisper_transcribe():
     """Transcribe returns a TranscriptionResult."""
-    from openjarvis.speech._stubs import TranscriptionResult
+    from igris.speech._stubs import TranscriptionResult
 
     mock_model = MagicMock()
     mock_segment = MagicMock()
@@ -39,10 +39,10 @@ def test_faster_whisper_transcribe():
     mock_model.transcribe.return_value = ([mock_segment], mock_info)
 
     with patch(
-        "openjarvis.speech.faster_whisper.WhisperModel",
+        "igris.speech.faster_whisper.WhisperModel",
         return_value=mock_model,
     ):
-        from openjarvis.speech.faster_whisper import FasterWhisperBackend
+        from igris.speech.faster_whisper import FasterWhisperBackend
 
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         result = backend.transcribe(b"fake audio bytes")
@@ -53,15 +53,8 @@ def test_faster_whisper_transcribe():
         assert result.duration_seconds == 1.5
 
 
-def test_faster_whisper_transcribe_temp_file_reopenable_and_removed():
-    """The temp file must be closed before the model reads it, and gone after.
-
-    On Windows, an open NamedTemporaryFile holds an exclusive handle, so
-    PyAV's reopen of the path inside model.transcribe() fails with EACCES
-    unless the file is closed first. Opening the path inside the mocked
-    transcribe reproduces that failure mode on Windows.
-    """
-    import os
+def test_faster_whisper_keeps_memory_stream_open_for_lazy_decode():
+    """The decoder may first read the stream while iterating over segments."""
 
     mock_info = MagicMock()
     mock_info.language = "en"
@@ -70,49 +63,48 @@ def test_faster_whisper_transcribe_temp_file_reopenable_and_removed():
 
     seen = {}
 
-    def fake_transcribe(path, **kwargs):
-        seen["path"] = path
-        with open(path, "rb") as fh:
-            seen["content"] = fh.read()
-        return iter(()), mock_info
+    def fake_transcribe(stream, **kwargs):
+        seen["stream"] = stream
+
+        def read_segments():
+            seen["content"] = stream.read()
+            yield from ()
+
+        return read_segments(), mock_info
 
     mock_model = MagicMock()
     mock_model.transcribe.side_effect = fake_transcribe
 
     with patch(
-        "openjarvis.speech.faster_whisper.WhisperModel",
+        "igris.speech.faster_whisper.WhisperModel",
         return_value=mock_model,
     ):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         backend.transcribe(b"fake audio bytes")
 
     assert seen["content"] == b"fake audio bytes"
-    assert not os.path.exists(seen["path"])
+    assert seen["stream"].closed
 
 
-def test_faster_whisper_transcribe_removes_temp_file_on_error():
-    """The temp file is cleaned up even when transcription fails."""
-    import os
-
+def test_faster_whisper_closes_memory_stream_on_error():
     seen = {}
 
-    def fake_transcribe(path, **kwargs):
-        seen["path"] = path
+    def fake_transcribe(stream, **kwargs):
+        seen["stream"] = stream
         raise RuntimeError("decode failed")
 
     mock_model = MagicMock()
     mock_model.transcribe.side_effect = fake_transcribe
 
     with patch(
-        "openjarvis.speech.faster_whisper.WhisperModel",
+        "igris.speech.faster_whisper.WhisperModel",
         return_value=mock_model,
     ):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         with pytest.raises(RuntimeError, match="decode failed"):
             backend.transcribe(b"fake audio bytes")
 
-    assert "path" in seen
-    assert not os.path.exists(seen["path"])
+    assert seen["stream"].closed
     assert "decode failed" in (backend.last_error() or "")
 
 
@@ -121,11 +113,11 @@ def test_faster_whisper_falls_back_from_unsupported_float16():
 
     with (
         patch(
-            "openjarvis.speech.faster_whisper.WhisperModel",
+            "igris.speech.faster_whisper.WhisperModel",
             return_value=mock_model,
         ) as mock_whisper,
         patch(
-            "openjarvis.speech.faster_whisper.ctranslate2",
+            "igris.speech.faster_whisper.ctranslate2",
             MagicMock(
                 get_supported_compute_types=MagicMock(return_value={"float32", "int8"})
             ),
@@ -142,7 +134,7 @@ def test_faster_whisper_falls_back_from_unsupported_float16():
 
 
 def test_faster_whisper_missing_dependency_hint_uses_desktop_extra():
-    with patch("openjarvis.speech.faster_whisper.WhisperModel", new=None):
+    with patch("igris.speech.faster_whisper.WhisperModel", new=None):
         backend = FasterWhisperBackend()
 
         with pytest.raises(ImportError) as excinfo:
@@ -155,7 +147,7 @@ def test_faster_whisper_missing_dependency_hint_uses_desktop_extra():
 def test_faster_whisper_health_no_model():
     """Health returns False before model is loaded."""
     with patch(
-        "openjarvis.speech.faster_whisper.WhisperModel",
+        "igris.speech.faster_whisper.WhisperModel",
         new=None,
     ):
         backend = FasterWhisperBackend()
@@ -165,7 +157,7 @@ def test_faster_whisper_health_no_model():
 
 def test_faster_whisper_health_captures_load_error():
     with patch(
-        "openjarvis.speech.faster_whisper.WhisperModel",
+        "igris.speech.faster_whisper.WhisperModel",
         side_effect=RuntimeError("missing cublas64_12.dll"),
     ):
         backend = FasterWhisperBackend()
@@ -175,8 +167,8 @@ def test_faster_whisper_health_captures_load_error():
 
 def test_faster_whisper_supported_formats():
     """Backend supports standard audio formats."""
-    with patch("openjarvis.speech.faster_whisper.WhisperModel"):
-        from openjarvis.speech.faster_whisper import FasterWhisperBackend
+    with patch("igris.speech.faster_whisper.WhisperModel"):
+        from igris.speech.faster_whisper import FasterWhisperBackend
 
         backend = FasterWhisperBackend.__new__(FasterWhisperBackend)
         formats = backend.supported_formats()
@@ -206,7 +198,7 @@ def test_faster_whisper_hotwords_enable_vad_filter():
         return response
 
     model.transcribe = transcribe
-    with patch("openjarvis.speech.faster_whisper.WhisperModel", return_value=model):
+    with patch("igris.speech.faster_whisper.WhisperModel", return_value=model):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         backend.transcribe(b"audio", hotwords="Jarvis")
 
@@ -223,7 +215,7 @@ def test_faster_whisper_older_model_accepts_audio_without_unsupported_hint():
         return response
 
     model.transcribe = transcribe
-    with patch("openjarvis.speech.faster_whisper.WhisperModel", return_value=model):
+    with patch("igris.speech.faster_whisper.WhisperModel", return_value=model):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         result = backend.transcribe(b"audio", language="en", hotwords="Jarvis")
 
@@ -233,11 +225,29 @@ def test_faster_whisper_older_model_accepts_audio_without_unsupported_hint():
 
 def test_faster_whisper_without_hotwords_keeps_defaults():
     model = _mock_model()
-    with patch("openjarvis.speech.faster_whisper.WhisperModel", return_value=model):
+    with patch("igris.speech.faster_whisper.WhisperModel", return_value=model):
         backend = FasterWhisperBackend(model_size="base", device="cpu")
         backend.transcribe(b"audio", language="en")
 
     assert model.transcribe.call_args.kwargs == {"language": "en"}
+
+
+def test_app_fast_profile_preserves_silence_filter():
+    model = _mock_model()
+    result = model.transcribe.return_value
+    calls = []
+
+    def transcribe(audio, *, beam_size=5, best_of=5, temperature=0.0, vad_filter=False):
+        calls.append((audio.read(), beam_size, best_of, temperature, vad_filter))
+        return result
+
+    model.transcribe = transcribe
+    with patch("igris.speech.faster_whisper.WhisperModel", return_value=model):
+        backend = FasterWhisperBackend(device="cpu")
+        backend.transcribe(b"audio", fast=True)
+        backend.transcribe(b"audio")
+
+    assert calls == [(b"audio", 1, 1, (0.0, 0.4), True), (b"audio", 5, 5, 0.0, True)]
 
 
 def test_faster_whisper_filters_silence_even_without_hotwords():
@@ -250,7 +260,7 @@ def test_faster_whisper_filters_silence_even_without_hotwords():
         return response
 
     model.transcribe = transcribe
-    with patch("openjarvis.speech.faster_whisper.WhisperModel", return_value=model):
+    with patch("igris.speech.faster_whisper.WhisperModel", return_value=model):
         result = FasterWhisperBackend(device="cpu").transcribe(b"audio")
 
     assert vad_values == [True]
@@ -265,7 +275,7 @@ def test_missing_cuda_runtime_during_decode_falls_back_to_cpu_once():
         yield
 
     gpu.transcribe.return_value = (broken_segments(), None)
-    with patch("openjarvis.speech.faster_whisper.WhisperModel", side_effect=[gpu, cpu]) as factory:
+    with patch("igris.speech.faster_whisper.WhisperModel", side_effect=[gpu, cpu]) as factory:
         backend = FasterWhisperBackend(device="cuda")
         backend.transcribe(b"audio")
         backend.transcribe(b"audio")

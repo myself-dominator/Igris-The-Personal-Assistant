@@ -91,7 +91,7 @@ export function InputArea() {
   const [actionMode, setActionMode] = useState<'windows' | 'files' | 'auto'>('auto');
   const [autoSwitch, setAutoSwitch] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('openjarvis-auto-switch') !== 'false';
+      return localStorage.getItem('igris-auto-switch') !== 'false';
     } catch {
       return true;
     }
@@ -887,7 +887,7 @@ export function InputArea() {
               const next = !autoSwitch;
               setAutoSwitch(next);
               try {
-                localStorage.setItem('openjarvis-auto-switch', String(next));
+                localStorage.setItem('igris-auto-switch', String(next));
               } catch {}
             }}
             disabled={modelLoading}

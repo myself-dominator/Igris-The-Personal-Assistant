@@ -3117,7 +3117,7 @@ wheels = [
 ]
 
 [[package]]
-name = "openjarvis"
+name = "igris"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -3359,7 +3359,7 @@ voice = [
 
 [package.dev-dependencies]
 desktop-native = [
-    { name = "openjarvis-rust" },
+    { name = "igris-rust" },
 ]
 dev = [
     { name = "maturin" },
@@ -3500,13 +3500,13 @@ requires-dist = [
 provides-extras = ["afm", "browser", "channel-discord", "channel-gmail", "channel-line", "channel-mastodon", "channel-messenger", "channel-nostr", "channel-reddit", "channel-rocketchat", "channel-slack", "channel-telegram", "channel-twilio", "channel-twitch", "channel-twitter", "channel-viber", "channel-xmpp", "channel-zulip", "dashboard", "desktop", "dev", "docs", "energy-all", "energy-amd", "energy-apple", "eval-sheets", "eval-wandb", "framework-comparison", "gpu-metrics", "inference-cloud", "inference-gemma", "inference-google", "inference-litellm", "inference-mlx", "learning-gepa", "media", "memory-bm25", "memory-colbert", "memory-faiss", "memory-pdf", "mining-pearl-cpu", "mining-pearl-vllm", "orchestrator-training", "pdf", "sandbox-docker", "sandbox-wasm", "scheduler", "security-signing", "server", "speech", "speech-deepgram", "tools-search", "voice"]
 
 [package.metadata.requires-dev]
-desktop-native = [{ name = "openjarvis-rust", directory = "rust/crates/openjarvis-python" }]
+desktop-native = [{ name = "igris-rust", directory = "rust/crates/igris-python" }]
 dev = [{ name = "maturin", specifier = ">=1.12.6" }]
 
 [[package]]
-name = "openjarvis-rust"
+name = "igris-rust"
 version = "0.1.0"
-source = { directory = "rust/crates/openjarvis-python" }
+source = { directory = "rust/crates/igris-python" }
 
 [[package]]
 name = "opentelemetry-api"

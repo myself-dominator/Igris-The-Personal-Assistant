@@ -11,20 +11,20 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from openjarvis.tasks.personal_service import (
+from igris.tasks.personal_service import (
     PersonalService,
     assess_outbound_sensitivity,
     latest_due_briefing_slot,
     next_briefing_ist,
 )
-from openjarvis.tasks.store import IST, TaskStore, parse_ist_datetime
-from openjarvis.tools.approval_store import (
+from igris.tasks.store import IST, TaskStore, parse_ist_datetime
+from igris.tools.approval_store import (
     STATUS_APPROVED,
     STATUS_DENIED,
     STATUS_EXECUTED,
     ApprovalStore,
 )
-from openjarvis.tools.task_manage import TaskManageTool
+from igris.tools.task_manage import TaskManageTool
 
 
 class TestTaskStoreAndReminders(unittest.TestCase):
@@ -162,7 +162,7 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
         svc = self._make_service()
         t_1pm = datetime(2026, 12, 21, 13, 1, tzinfo=IST)
         with patch(
-            "openjarvis.tasks.personal_service._load_smtp_config",
+            "igris.tasks.personal_service._load_smtp_config",
             return_value={"email": "self@example.test", "password": "app-pw", "host": "smtp.gmail.com", "port": 587, "source": "gmail_imap"},
         ):
             res1 = svc.tick(now=t_1pm)
@@ -192,7 +192,7 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
         svc = self._make_service()
 
         with patch(
-            "openjarvis.tasks.personal_service._load_smtp_config",
+            "igris.tasks.personal_service._load_smtp_config",
             return_value={"email": "self@example.test", "password": "app-pw", "host": "smtp.gmail.com", "port": 587, "source": "gmail_imap"},
         ):
             # Before 3:00 PM IST: nothing fires
@@ -217,7 +217,7 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
     def test_outbound_email_skips_when_unconfigured_and_blocks_sensitive_content(self) -> None:
         svc = self._make_service()
         # 1) Unconfigured email: never guesses
-        with patch("openjarvis.tasks.personal_service._load_smtp_config", return_value={}):
+        with patch("igris.tasks.personal_service._load_smtp_config", return_value={}):
             n1 = svc.deliver(kind="reminder", title="Water plants", body="Scheduled now")
             self.assertEqual(n1["channels"]["email"]["status"], "not_configured")
             self.assertEqual(len(self.emails), 0)
@@ -228,7 +228,7 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
         self.assertTrue(len(reasons) >= 1)
 
         with patch(
-            "openjarvis.tasks.personal_service._load_smtp_config",
+            "igris.tasks.personal_service._load_smtp_config",
             return_value={"email": "self@example.test", "password": "app-pw", "host": "smtp.gmail.com", "port": 587, "source": "gmail_imap"},
         ):
             n2 = svc.deliver(
@@ -278,7 +278,7 @@ class TestTaskToolAndRoutes(unittest.TestCase):
         self.assertTrue(perm2.metadata["purged"])
 
     def test_routes_end_to_end_with_approval_bell(self) -> None:
-        from openjarvis.server.app import create_app
+        from igris.server.app import create_app
 
         store = TaskStore(db_path=self.db_path)
         approvals = ApprovalStore(db_path=self.approval_db_path)
@@ -292,7 +292,7 @@ class TestTaskToolAndRoutes(unittest.TestCase):
         class _DummyEngine:
             pass
 
-        with patch.dict(os.environ, {"OPENJARVIS_DISABLE_ANALYTICS": "1"}):
+        with patch.dict(os.environ, {"IGRIS_DISABLE_ANALYTICS": "1"}):
             app = create_app(_DummyEngine(), "qwen3.5:4b", personal_service=svc)
 
         client = TestClient(app)

@@ -1,8 +1,8 @@
 # NVIDIA Pearl Mining Validation Runbook
 
 This runbook is the release gate for the v1 `vllm-pearl` provider. Unit tests
-prove OpenJarvis wiring; this validates that a real H100/H200 host can mine
-through Pearl and serve inference through OpenJarvis.
+prove Igris wiring; this validates that a real H100/H200 host can mine
+through Pearl and serve inference through Igris.
 
 ## Required Host
 
@@ -161,16 +161,16 @@ uv run jarvis mine start
 
 Expected:
 
-- Docker container `openjarvis-pearl-miner` starts.
-- `~/.openjarvis/runtime/mining.json` is written.
+- Docker container `igris-pearl-miner` starts.
+- `~/.igris/runtime/mining.json` is written.
 - Sidecar contains `vllm_endpoint`, `gateway_url`, `gateway_metrics_url`, and
   `container_id`.
 
 Inspect:
 
 ```bash
-docker ps --filter name=openjarvis-pearl-miner
-cat ~/.openjarvis/runtime/mining.json
+docker ps --filter name=igris-pearl-miner
+cat ~/.igris/runtime/mining.json
 uv run jarvis mine logs --tail 200
 uv run jarvis mine status
 ```
@@ -183,13 +183,13 @@ Expected:
   `8339`.
 - `mine status` exits 0 and prints `provider: vllm-pearl`.
 
-## Verify OpenJarvis Inference Uses Mining Endpoint
+## Verify Igris Inference Uses Mining Endpoint
 
 Run:
 
 ```bash
 uv run jarvis mine doctor
-uv run jarvis ask "Say hello in one sentence."
+uv run igris ask "Say hello in one sentence."
 ```
 
 Expected:
@@ -216,7 +216,7 @@ Expected:
 - Metrics endpoint returns Prometheus text.
 - If Pearl exposes share counters, `mine status` maps them correctly.
 - If metric names differ, attach `/tmp/pearl-gateway-metrics.txt` to the PR and
-  update `src/openjarvis/mining/_metrics.py`.
+  update `src/igris/mining/_metrics.py`.
 
 Check `pearld` connectivity using the same RPC configuration used by mining:
 
@@ -246,15 +246,15 @@ smoke test window. Record:
 
 ```bash
 uv run jarvis mine stop
-docker ps --filter name=openjarvis-pearl-miner
-test ! -e ~/.openjarvis/runtime/mining.json
+docker ps --filter name=igris-pearl-miner
+test ! -e ~/.igris/runtime/mining.json
 ```
 
 Expected:
 
 - Container stops.
 - Sidecar is removed.
-- `jarvis ask` no longer routes through `vllm-pearl-mining` unless another
+- `igris ask` no longer routes through `vllm-pearl-mining` unless another
   mining sidecar is attached.
 
 ## Pass Criteria
@@ -264,7 +264,7 @@ The NVIDIA provider is considered proven when all are true:
 - `mine doctor` reports supported on H100/H200.
 - `mine init` resolves/builds the Pearl image.
 - `mine start` launches the container and writes the sidecar.
-- OpenJarvis inference succeeds through `vllm-pearl-mining`.
+- Igris inference succeeds through `vllm-pearl-mining`.
 - Pearl gateway metrics are reachable and `mine status` parses them.
 - `pearld` accepts the miner's network path.
 - At least one accepted share/block is observed, or a documented Pearl
@@ -279,7 +279,7 @@ For any failure, collect:
 uv run jarvis mine doctor
 uv run jarvis mine status || true
 uv run jarvis mine logs --tail 300 || true
-docker inspect openjarvis-pearl-miner || true
+docker inspect igris-pearl-miner || true
 curl -fsS http://127.0.0.1:8339/metrics || true
 nvidia-smi
 docker info

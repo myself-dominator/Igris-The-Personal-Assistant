@@ -6,11 +6,11 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from openjarvis.connectors.apple_calendar import (
+from igris.connectors.apple_calendar import (
     AppleCalendarConnector,
     _to_apple_ts,
 )
-from openjarvis.core.registry import ToolRegistry
+from igris.core.registry import ToolRegistry
 
 
 def _make_calendar_db(path):
@@ -61,8 +61,8 @@ def test_unreadable_calendar_preserves_sync_checkpoint(tmp_path, monkeypatch):
 
     import pytest
 
-    import openjarvis.connectors.apple_calendar as calendar_module
-    from openjarvis.connectors.sync_engine import SyncEngine
+    import igris.connectors.apple_calendar as calendar_module
+    from igris.connectors.sync_engine import SyncEngine
 
     db = tmp_path / "calendar.sqlite"
     _make_calendar_db(db).close()
@@ -83,8 +83,8 @@ def test_unreadable_calendar_preserves_sync_checkpoint(tmp_path, monkeypatch):
 
 
 def test_upcoming_distinguishes_unavailable_from_empty(tmp_path, monkeypatch):
-    import openjarvis.connectors.apple_calendar as calendar_module
-    from openjarvis.tools.apple_calendar import CalendarUpcomingTool
+    import igris.connectors.apple_calendar as calendar_module
+    from igris.tools.apple_calendar import CalendarUpcomingTool
 
     db = tmp_path / "calendar.sqlite"
     monkeypatch.setattr(calendar_module, "_CAL_DB", db)
@@ -286,8 +286,8 @@ def test_recurring_occurrences_with_only_occurrence_date_column(tmp_path):
 
 
 def test_calendar_tools_are_registered_and_executable(tmp_path, monkeypatch):
-    import openjarvis.connectors.apple_calendar as calendar_module
-    from openjarvis.tools.apple_calendar import (
+    import igris.connectors.apple_calendar as calendar_module
+    from igris.tools.apple_calendar import (
         CalendarSearchTool,
         CalendarUpcomingTool,
     )

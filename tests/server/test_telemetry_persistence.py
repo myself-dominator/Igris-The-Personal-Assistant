@@ -10,9 +10,9 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from openjarvis.core.types import TelemetryRecord
-from openjarvis.server.app import create_app
-from openjarvis.telemetry.store import TelemetryStore
+from igris.core.types import TelemetryRecord
+from igris.server.app import create_app
+from igris.telemetry.store import TelemetryStore
 
 
 class TestTelemetryPersistenceAcrossRestarts(unittest.TestCase):
@@ -46,8 +46,8 @@ class TestTelemetryPersistenceAcrossRestarts(unittest.TestCase):
             engine = MagicMock()
             engine.list_models.return_value = ["qwen3.5:9b"]
             with (
-                patch("openjarvis.core.config.DEFAULT_CONFIG_DIR", tmp_dir),
-                patch("openjarvis.server.api_routes._telemetry_db_path", return_value=db_path),
+                patch("igris.core.config.DEFAULT_CONFIG_DIR", tmp_dir),
+                patch("igris.server.api_routes._telemetry_db_path", return_value=db_path),
             ):
                 app = create_app(engine, "qwen3.5:9b")
                 app.state.session_start = time.time()

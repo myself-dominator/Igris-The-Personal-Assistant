@@ -1,12 +1,12 @@
-"""Tests for openjarvis.optimize.feedback.collector module."""
+"""Tests for igris.optimize.feedback.collector module."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from openjarvis.core.types import Trace
-from openjarvis.learning.optimize.feedback.collector import FeedbackCollector
-from openjarvis.learning.optimize.feedback.judge import TraceJudge
+from igris.core.types import Trace
+from igris.learning.optimize.feedback.collector import FeedbackCollector
+from igris.learning.optimize.feedback.judge import TraceJudge
 
 
 def _make_trace(trace_id: str = "trace-001") -> Trace:

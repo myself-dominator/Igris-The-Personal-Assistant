@@ -5,9 +5,9 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.types import ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from igris.agents.native_openhands import NativeOpenHandsAgent
+from igris.core.types import ToolResult
+from igris.tools._stubs import BaseTool, ToolSpec
 
 
 @pytest.fixture

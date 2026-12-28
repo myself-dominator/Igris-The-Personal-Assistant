@@ -1,4 +1,4 @@
-"""Sync OpenJarvis, ADB, Artemis, and coding-session runs into Automation Workbench."""
+"""Sync Igris, ADB, Artemis, and coding-session runs into Automation Workbench."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ _SRC_ROOT = _REPO_ROOT / "src"
 if str(_SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(_SRC_ROOT))
 
-from openjarvis.server.workbench_sync import (  # noqa: E402
+from igris.server.workbench_sync import (  # noqa: E402
     record_session_run,
     write_workbench_feed_js,
 )
@@ -45,7 +45,7 @@ def _run_and_record_frontend_tests() -> None:
         task="Frontend vitest run",
         outcome="Successful" if proc.returncode == 0 else "Failed",
         seconds=f"{elapsed:.2f}",
-        project_id="openjarvis",
+        project_id="igris",
         inputs="frontend/ (vitest run)",
         steps="npm test",
         notes=summary,
@@ -77,7 +77,7 @@ def _run_and_record_python_tests() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Update Automation Workbench feed with OpenJarvis, ADB, Artemis & session runs.",
+        description="Update Automation Workbench feed with Igris, ADB, Artemis & session runs.",
     )
     parser.add_argument("--task", help="Task name to log in the Workbench run history.")
     parser.add_argument(
@@ -89,8 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seconds", default="", help="Duration in seconds.")
     parser.add_argument(
         "--project",
-        default="openjarvis",
-        help="Target project ID (openjarvis, python, adb, artemis).",
+        default="igris",
+        help="Target project ID (igris, python, adb, artemis).",
     )
     parser.add_argument("--inputs", default="", help="Inputs or prompt summary.")
     parser.add_argument("--steps", default="", help="Commands or steps executed.")

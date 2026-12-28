@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from openjarvis.connectors._stubs import Document
-from openjarvis.connectors.pipeline import IngestionPipeline
-from openjarvis.connectors.store import KnowledgeStore
+from igris.connectors._stubs import Document
+from igris.connectors.pipeline import IngestionPipeline
+from igris.connectors.store import KnowledgeStore
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -473,7 +473,7 @@ def test_reingest_edited_document_replaces_stale_chunks(
     """
     doc_id = "obsidian:notes/setup.md"
     IngestionPipeline(store).ingest(
-        [_make_doc(doc_id=doc_id, content="Use jarvis connect obsidian --path.")]
+        [_make_doc(doc_id=doc_id, content="Use igris connect obsidian --path.")]
     )
     assert store.count() == 1
 

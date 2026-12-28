@@ -40,7 +40,9 @@ it('transcribes and dispatches a spoken command once the speaker pauses', async 
   await vi.advanceTimersByTimeAsync(500);
   expect(submit).not.toHaveBeenCalled();
   state.level = 0;
-  await vi.advanceTimersByTimeAsync(1600);
+  await vi.advanceTimersByTimeAsync(900);
+  expect(stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(100);
   expect(stop).toHaveBeenCalledWith(false);
   expect(submit).toHaveBeenCalledExactlyOnceWith('What is seven times six?');
 });
@@ -48,7 +50,7 @@ it('transcribes and dispatches a spoken command once the speaker pauses', async 
 it('offers a draft for a quiet recording the level meter missed without submitting it', async () => {
   const { command, stop, submit, draft } = mountCommand();
   await command.toggle();
-  await vi.advanceTimersByTimeAsync(8100);
+  await vi.advanceTimersByTimeAsync(6000);
   expect(stop).toHaveBeenCalledWith(false);
   expect(draft).toHaveBeenCalledExactlyOnceWith('What is seven times six?');
   expect(submit).not.toHaveBeenCalled();

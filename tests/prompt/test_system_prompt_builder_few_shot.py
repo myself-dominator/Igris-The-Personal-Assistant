@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from openjarvis.prompt.builder import SystemPromptBuilder
+from igris.prompt.builder import SystemPromptBuilder
 
 
 class TestSystemPromptBuilderFewShot:

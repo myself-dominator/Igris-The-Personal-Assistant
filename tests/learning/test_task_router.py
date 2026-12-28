@@ -1,6 +1,6 @@
 """Tests for task- and application-aware model & agent routing."""
 
-from openjarvis.learning.routing.task_router import (
+from igris.learning.routing.task_router import (
     classify_task,
     is_embedding_model,
     plan_task_route,
@@ -20,7 +20,7 @@ def test_classify_browser_web_applications():
     assert classify_task("Open https://example.com")[:2] == ("browser", "browser")
     assert classify_task("Open YouTube and play music") == ("browser", "browser", "YouTube")
     assert classify_task("Check my Gmail inbox in the browser")[:2] == ("browser", "browser")
-    assert classify_task("Open github.com/openjarvis")[:2] == ("browser", "browser")
+    assert classify_task("Open github.com/igris")[:2] == ("browser", "browser")
 
 
 def test_classify_research_and_questions():

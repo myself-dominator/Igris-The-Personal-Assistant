@@ -5,11 +5,6 @@ description: Slack, email, GitHub, and calendar — summarized into a 5-bullet b
 
 # ☕ Morning Brief — Jarvis reads everything overnight so I don't have to
 
-<figure markdown>
-  ![Morning brief in Discord](../assets/showcase/morning-brief.png){ .showcase-screenshot loading=lazy }
-  <figcaption>The 7am brief that arrives in my private Discord — 5 bullets, two minutes to read, written by an agent that ran on my desk while I slept.</figcaption>
-</figure>
-
 Every morning at 7am, before my first coffee, a message appears in my private Discord with five bullets:
 
 - what shipped at work overnight (GitHub releases + merged PRs)

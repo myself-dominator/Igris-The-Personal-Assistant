@@ -8,11 +8,11 @@ from typing import Iterator, Optional
 
 import pytest
 
-from openjarvis.connectors._stubs import BaseConnector, Document, SyncStatus
-from openjarvis.connectors.pipeline import IngestionPipeline
-from openjarvis.connectors.scheduler import SyncScheduler
-from openjarvis.connectors.store import KnowledgeStore
-from openjarvis.connectors.sync_engine import SyncEngine
+from igris.connectors._stubs import BaseConnector, Document, SyncStatus
+from igris.connectors.pipeline import IngestionPipeline
+from igris.connectors.scheduler import SyncScheduler
+from igris.connectors.store import KnowledgeStore
+from igris.connectors.sync_engine import SyncEngine
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers

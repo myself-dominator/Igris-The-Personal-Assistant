@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from openjarvis.agents.manager import AgentManager
-from openjarvis.tools.file_explore import FileExploreTool
-from openjarvis.tools.file_write import FileWriteTool
-from openjarvis.tools.send_message_tool import SendMessageTool
+from igris.agents.manager import AgentManager
+from igris.tools.file_explore import FileExploreTool
+from igris.tools.file_write import FileWriteTool
+from igris.tools.send_message_tool import SendMessageTool
 
 
 class TestFileExploreTool(unittest.TestCase):
@@ -102,7 +102,7 @@ class TestSendMessageTool(unittest.TestCase):
             secret = Path(tmp) / ".env"
             secret.write_text("SECRET=1\n", encoding="utf-8")
 
-            with patch("openjarvis.tools.send_message_tool.DEFAULT_CONFIG_DIR", cfg_dir):
+            with patch("igris.tools.send_message_tool.DEFAULT_CONFIG_DIR", cfg_dir):
                 tool = SendMessageTool(allowed_dirs=[tmp])
                 status = tool.execute(action="status")
                 self.assertTrue(status.success)
@@ -134,8 +134,8 @@ class TestSendMessageTool(unittest.TestCase):
             smtp_cm.__enter__.return_value = smtp_instance
             smtp_cm.__exit__.return_value = False
 
-            with patch("openjarvis.tools.send_message_tool.DEFAULT_CONFIG_DIR", cfg_dir):
-                with patch("openjarvis.tools.send_message_tool.smtplib.SMTP", return_value=smtp_cm):
+            with patch("igris.tools.send_message_tool.DEFAULT_CONFIG_DIR", cfg_dir):
+                with patch("igris.tools.send_message_tool.smtplib.SMTP", return_value=smtp_cm):
                     tool = SendMessageTool(allowed_dirs=[tmp])
                     res = tool.execute(
                         action="send",

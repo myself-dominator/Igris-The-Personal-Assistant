@@ -12,8 +12,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.connectors._stubs import Document
-from openjarvis.core.registry import ConnectorRegistry
+from igris.connectors._stubs import Document
+from igris.core.registry import ConnectorRegistry
 
 # ---------------------------------------------------------------------------
 # Sample AppleScript output
@@ -34,7 +34,7 @@ _SAMPLE_OUTPUT = (
 @pytest.fixture()
 def connector():
     """Return a fresh AppleMusicConnector."""
-    from openjarvis.connectors.apple_music import AppleMusicConnector
+    from igris.connectors.apple_music import AppleMusicConnector
 
     return AppleMusicConnector()
 
@@ -46,7 +46,7 @@ def connector():
 
 def test_apple_music_registered():
     """AppleMusicConnector is discoverable via ConnectorRegistry."""
-    from openjarvis.connectors.apple_music import AppleMusicConnector
+    from igris.connectors.apple_music import AppleMusicConnector
 
     ConnectorRegistry.register_value("apple_music", AppleMusicConnector)
     assert ConnectorRegistry.contains("apple_music")
@@ -68,8 +68,8 @@ def test_is_connected_on_macos(connector):
     mock_result.stdout = "Library"
 
     with (
-        patch("openjarvis.connectors.apple_music.sys") as mock_sys,
-        patch("openjarvis.connectors.apple_music.subprocess") as mock_subprocess,
+        patch("igris.connectors.apple_music.sys") as mock_sys,
+        patch("igris.connectors.apple_music.subprocess") as mock_subprocess,
     ):
         mock_sys.platform = "darwin"
         mock_subprocess.run.return_value = mock_result
@@ -84,7 +84,7 @@ def test_is_connected_on_macos(connector):
 
 def test_is_connected_on_linux(connector):
     """is_connected() returns False on non-macOS platforms."""
-    with patch("openjarvis.connectors.apple_music.sys") as mock_sys:
+    with patch("igris.connectors.apple_music.sys") as mock_sys:
         mock_sys.platform = "linux"
         assert connector.is_connected() is False
 
@@ -101,7 +101,7 @@ def test_sync_yields_tracks(connector):
     mock_result.stdout = _SAMPLE_OUTPUT
 
     with patch(
-        "openjarvis.connectors.apple_music._run_osascript",
+        "igris.connectors.apple_music._run_osascript",
         return_value=_SAMPLE_OUTPUT,
     ):
         docs: List[Document] = list(connector.sync())
@@ -136,7 +136,7 @@ def test_sync_yields_tracks(connector):
 def test_sync_filters_by_since(connector):
     """sync(since=...) skips tracks with played_date before the threshold."""
     with patch(
-        "openjarvis.connectors.apple_music._run_osascript",
+        "igris.connectors.apple_music._run_osascript",
         return_value=_SAMPLE_OUTPUT,
     ):
         # The first track was played 2026-03-15; filter after that
@@ -158,7 +158,7 @@ def test_sync_filters_by_since(connector):
 def test_sync_handles_failure(connector):
     """sync() returns empty when AppleScript fails."""
     with patch(
-        "openjarvis.connectors.apple_music._run_osascript",
+        "igris.connectors.apple_music._run_osascript",
         return_value=None,
     ):
         docs = list(connector.sync())
@@ -184,7 +184,7 @@ def test_disconnect_is_noop(connector):
 
 def test_scripts_are_locale_independent():
     """No localized names or dates, and no per-track loop."""
-    from openjarvis.connectors import apple_music as am
+    from igris.connectors import apple_music as am
 
     assert 'playlist "Library"' not in am._LIBRARY_CHECK_SCRIPT + am._TRACKS_SCRIPT
     assert "played date of t as string" not in am._TRACKS_SCRIPT
@@ -200,7 +200,7 @@ def test_sync_since_accepts_timezone_aware_checkpoint(connector):
         "New|||A|||X|||100|||Rock|||1|||2024-11-03T06:30:00Z\n"
     )
     since = datetime(2024, 11, 3, 6, 0, tzinfo=timezone.utc)
-    with patch("openjarvis.connectors.apple_music._run_osascript", return_value=rows):
+    with patch("igris.connectors.apple_music._run_osascript", return_value=rows):
         docs = list(connector.sync(since=since))
     assert len(docs) == 1
     assert docs[0].title.startswith("New")
@@ -224,7 +224,7 @@ def test_sync_retains_ambiguous_local_times(connector, monkeypatch):
             time.tzset()
             since = datetime(2024, 11, 3, 6, 0, tzinfo=timezone.utc)
             with patch(
-                "openjarvis.connectors.apple_music._run_osascript", return_value=rows
+                "igris.connectors.apple_music._run_osascript", return_value=rows
             ):
                 docs = list(connector.sync(since=since))
     finally:
