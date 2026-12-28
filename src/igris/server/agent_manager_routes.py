@@ -1301,11 +1301,11 @@ def _build_desktop_guardrail(prompt: str) -> str:
     """Build task-focused instructions for complex multi-step desktop runs."""
     base = (
         "Operate the signed-in Windows desktop and local files using your available tools "
-        "(windows_desktop, file_explore, file_write, file_read, web_search, think). "
+        "(windows_desktop, file_explore, file_write, file_read, apply_patch, web_search, think). "
         "First distinguish what the task actually needs: if a request is just simple arithmetic, answering a question, or normal conversation without needing desktop UI actions, answer directly without launching desktop apps. "
         "For complex or multi-step Windows tasks, plan cleanly in ONE attempt BEFORE acting: call think(thought=...) first with the exact ordered steps, reuse any app already listed in list_windows (never re-open an already-open app), and complete every requested step without stopping early. "
         "Only follow the CURRENT user request; ignore unrelated previous tasks unless continuing the immediate prior step. "
-        "For creating or editing text/notes/code files, write the file reliably using file_write "
+        "For creating new text, note, or code files, use file_write "
         "(when no folder was specified, ALWAYS save it in Documents: ~/Documents/<filename>, with create_dirs=true), "
         "then open it visibly with windows_desktop(action='open_app', application='notepad', file='<written path>') if an editor was requested. "
         "Use file_explore (not shell_exec) to inspect, list, or count local folders and files on Windows. "
@@ -1433,7 +1433,7 @@ def _desktop_reply(tool_calls: List[Dict[str, Any]], model_summary: str = "") ->
                         any_real_action_succeeded = True
             except (TypeError, ValueError, KeyError):
                 pass
-        elif tname in ("file_write", "shell_exec"):
+        elif tname in ("file_write", "apply_patch", "shell_exec"):
             any_real_action_succeeded = True
 
     # Check whether the model itself concluded cleanly without error after a
@@ -1448,12 +1448,13 @@ def _desktop_reply(tool_calls: List[Dict[str, Any]], model_summary: str = "") ->
     lines = []
     for idx, call in enumerate(tool_calls):
         tool_name = call.get("tool")
-        if tool_name == "file_write":
-            if call["success"] or last_success_idx.get("file_write", -1) <= idx:
+        if tool_name in ("file_write", "apply_patch"):
+            if call["success"] or last_success_idx.get(tool_name, -1) <= idx:
+                operation = "edit" if tool_name == "apply_patch" else "write"
                 lines.append(
                     str(call["result"]).splitlines()[0]
                     if call["success"]
-                    else f"File write failed: {str(call['result']).splitlines()[0]}"
+                    else f"File {operation} failed: {str(call['result']).splitlines()[0]}"
                 )
             continue
         if tool_name == "file_read":
@@ -1730,6 +1731,7 @@ async def _stream_managed_agent(
                 "file_explore",
                 "file_write",
                 "file_read",
+                "apply_patch",
                 "web_search",
                 "shell_exec",
                 "think",
@@ -1738,6 +1740,11 @@ async def _stream_managed_agent(
             "system_prompt": config.get("system_prompt") if config.get("desktop_actions") else "",
         }
         agent_record = {**agent_record, "config": config, "agent_type": "orchestrator"}
+    elif agent_record.get("name") == "Files & Share Agent":
+        enabled = list(config.get("tools") or [])
+        if {"file_explore", "file_read", "file_write"}.issubset(enabled) and "apply_patch" not in enabled:
+            config = {**config, "tools": [*enabled, "apply_patch"]}
+            agent_record = {**agent_record, "config": config}
     model = (
         model_override
         or config.get("model")
@@ -1795,6 +1802,15 @@ async def _stream_managed_agent(
             f"{final_system_prompt.strip()}\n\n{exec_rule}"
             if final_system_prompt and final_system_prompt.strip()
             else exec_rule
+        )
+
+    if "apply_patch" in (config.get("tools") or []):
+        final_system_prompt += (
+            "\n\nFor a targeted edit to an existing UTF-8 text file, identify the exact file and read it with "
+            "file_read first. Use apply_patch with a unified diff based on the observed lines and the "
+            "explicit absolute path. Change only the requested lines, then read the file again to verify. "
+            "Use file_write for new files or when the user expressly requests replacing the entire file. "
+            "Ask when the file or target text is ambiguous."
         )
 
     if desktop_only or "file_explore" in (config.get("tools") or []):
@@ -2318,7 +2334,7 @@ async def _stream_managed_agent(
                 user_content, _re.IGNORECASE | _re.DOTALL,
             ))
             and not _re.search(
-                r"\b(?:send|share|write|save|create|delete|move|copy|rename|read|summarize|count|how many|only|matching|filter)\b",
+                r"\b(?:send|share|write|save|create|delete|move|copy|rename|read|edit|change|modify|replace|append|insert|summarize|count|how many|only|matching|filter)\b",
                 user_content, _re.IGNORECASE,
             )
         )
@@ -2761,6 +2777,7 @@ async def _stream_managed_agent(
                                     "web_search",
                                     "file_read",
                                     "file_write",
+                                    "apply_patch",
                                     "file_explore",
                                     "send_message",
                                     "pdf_extract",
@@ -2936,7 +2953,7 @@ async def _stream_managed_agent(
                         content=(
                             f"Check ONLY this current request against the tool results so far:\n{user_content}\n\n"
                             "Continue any unfinished requested step using the available tools "
-                            "(file_write, file_read, web_search, windows_desktop). Verify any file or UI changes. "
+                            "(file_write, file_read, apply_patch, web_search, windows_desktop). Verify any file or UI changes. "
                             "If a critical user input is missing, ask a concise question instead of guessing. "
                             "If all requested steps are verified complete, respond briefly without repeating actions."
                             + extra_cal_note

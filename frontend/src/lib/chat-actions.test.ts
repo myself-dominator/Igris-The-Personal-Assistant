@@ -41,6 +41,19 @@ describe('chatActionTarget', () => {
 });
 
 describe('planChatTask', () => {
+  it('routes saved activity watches to chat and targeted edits to the file agent', () => {
+    const route = (request: string) => planChatTask(request, {
+      actionMode: 'auto', autoSwitch: false, deepResearch: false,
+      models: MODELS, currentModel: MODELS[1].id,
+    });
+    expect(route('Notify me when https://www.youtube.com/@Example uploads a video').application).toBe('Tasks & Reminders');
+    expect(route('On Telegram if @example posts an update then update me').targetAgent).toBe('chat');
+    expect(route('Ping me if @sample messages me on Telegram').targetAgent).toBe('chat');
+    expect(route('List my activity watches').targetAgent).toBe('chat');
+    expect(route('Replace old with new in notes.txt').targetAgent).toBe('files');
+    expect(chatActionTarget('Open YouTube and watch this video')).toBe('browser');
+  });
+
   it('keeps update preferences and explicit reminders in the tool-enabled chat', () => {
     const route = (request: string) => planChatTask(request, {
       actionMode: 'auto', autoSwitch: false, deepResearch: true,

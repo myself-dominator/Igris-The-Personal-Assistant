@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 from igris.core.registry import ToolRegistry
 from igris.core.types import ToolResult
+from igris.tasks.activity_watches import WATCH_KINDS, normalize_watch
 from igris.tasks.store import TaskStore
 from igris.tools._stubs import BaseTool, ToolSpec
 
@@ -53,6 +54,7 @@ class TaskManageTool(BaseTool):
                 "Create, list, update, complete, or permanently purge persistent personal tasks "
                 "and timed reminders (stored independently of chats in Asia/Kolkata IST). "
                 "Use mute_updates or unmute_updates to change automatic briefing preferences without deleting tasks or canceling explicit reminders. "
+                "Use watch_add, watch_list, or watch_remove for new YouTube videos, Telegram channel posts, or personal Telegram messages from a specific sender. "
                 "Completed or deleted tasks are removed from the active list without recovery; "
                 "permanent purge requires explicit per-task approval."
             ),
@@ -61,8 +63,21 @@ class TaskManageTool(BaseTool):
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["add", "list", "complete", "delete", "update", "permanent_delete", "mute_updates", "unmute_updates", "list_muted_updates"],
-                        "description": "Operation to perform on persistent tasks.",
+                        "enum": ["add", "list", "complete", "delete", "update", "permanent_delete", "mute_updates", "unmute_updates", "list_muted_updates", "watch_add", "watch_list", "watch_remove"],
+                        "description": "Operation to perform on persistent tasks or activity watches.",
+                    },
+                    "watch_kind": {
+                        "type": "string",
+                        "enum": list(WATCH_KINDS),
+                        "description": "Source and event type for watch_add.",
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "YouTube channel or Telegram channel/sender URL, @username, or provider ID for watch_add.",
+                    },
+                    "watch_id": {
+                        "type": "string",
+                        "description": "Watch ID returned by watch_add or watch_list. Required for watch_remove.",
                     },
                     "task_id": {
                         "type": "string",
@@ -116,6 +131,33 @@ class TaskManageTool(BaseTool):
         store = TaskStore(db_path=self._db_path)
         approval_store = None
         try:
+            if action == "watch_add":
+                kind = str(params.get("watch_kind") or "")
+                target = normalize_watch(kind, str(params.get("target") or ""))
+                watch = store.add_activity_watch(kind, target)
+                detail = " Telegram requires a locally signed-in personal account." if kind.startswith("telegram_") else ""
+                return ToolResult(
+                    tool_name=self.tool_id, success=True, metadata={"watch": watch},
+                    content=f"Saved {kind} watch for {target} (id={watch['id']}).{detail}",
+                )
+            if action == "watch_list":
+                watches = store.list_activity_watches()
+                lines = [
+                    f"{watch['id']}: {watch['kind']} {watch['target']}"
+                    + (f" — {watch['last_error']}" if watch["last_error"] else "")
+                    for watch in watches
+                ]
+                return ToolResult(
+                    tool_name=self.tool_id, success=True, metadata={"watches": watches},
+                    content="\n".join(lines) or "No activity watches are saved.",
+                )
+            if action == "watch_remove":
+                watch_id = str(params.get("watch_id") or "").strip()
+                removed = bool(watch_id) and store.remove_activity_watch(watch_id)
+                return ToolResult(
+                    tool_name=self.tool_id, success=removed,
+                    content=f"Removed activity watch {watch_id}." if removed else "No watch with that ID. List watches first.",
+                )
             if action == "list_muted_updates":
                 topics = store.muted_update_topics()
                 return ToolResult(tool_name=self.tool_id, success=True, metadata={"topics": topics},

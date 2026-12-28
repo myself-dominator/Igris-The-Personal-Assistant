@@ -522,6 +522,9 @@ class PersonalService:
         self._lock = threading.RLock()
         self._voice_claim: Optional[Dict[str, Any]] = None
         self._check_in_lock = threading.Lock()
+        from igris.tasks.activity_watches import ActivityWatchService
+
+        self._activity_watches = ActivityWatchService(self._store, self._publish_activity_notification)
 
     def claim_idle_check_in(self, *, now: Optional[datetime] = None) -> Optional[Dict[str, str]]:
         """Grant an occasional local prompt when Windows can confirm idle audio."""
@@ -702,6 +705,15 @@ class PersonalService:
         broadcast_task_event("tasks_updated", {"reason": kind, "task_id": task_id})
         return notif
 
+    def _publish_activity_notification(self, notification: Dict[str, Any]) -> None:
+        try:
+            toast = self._toast_fn(notification["title"], notification["body"])
+        except Exception:
+            logger.exception("Activity Windows toast failed")
+            toast = {"enabled": True, "status": "error"}
+        self._store.record_activity_toast(notification, toast)
+        broadcast_task_event("personal_notification", notification)
+
     def run_due_reminders(self, *, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
         """Fire combined delivery for any active tasks whose remind_at is due."""
         due = self._store.get_due_reminders(now=now)
@@ -795,6 +807,7 @@ class PersonalService:
             target=self._loop, daemon=True, name="personal-briefing-scheduler"
         )
         self._thread.start()
+        self._activity_watches.start()
         if self._windows_voice:
             self._voice_thread = threading.Thread(
                 target=self._run_windows_voice, daemon=True, name="personal-briefing-voice"
@@ -804,6 +817,7 @@ class PersonalService:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop_event.set()
+        activity_stopped = self._activity_watches.stop(timeout)
         if self._thread is not None:
             self._thread.join(timeout=timeout)
             self._thread = None
@@ -812,6 +826,8 @@ class PersonalService:
             if self._voice_thread.is_alive():
                 return
             self._voice_thread = None
+        if not activity_stopped:
+            return
         if self._owns_store:
             try:
                 self._store.close()

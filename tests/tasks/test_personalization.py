@@ -66,7 +66,10 @@ class PersonalizationTest(unittest.TestCase):
         legacy_automated = SimpleNamespace(title="OpenJarvis: Briefing (9:00 PM IST)", metadata={"labels": ["INBOX", "UNREAD"]})
         connector = Mock()
         connector.sync.return_value = iter([read, automated, legacy_automated, unread])
-        with patch("igris.core.registry.ConnectorRegistry.get", return_value=lambda: connector):
+        with (
+            patch("igris.core.registry.ConnectorRegistry.contains", return_value=True),
+            patch("igris.core.registry.ConnectorRegistry.get", return_value=lambda: connector),
+        ):
             docs, err = _safe_connector_docs("gmail", since=now, limit=1, unread_inbox=True)
         connector.sync.assert_called_once_with(since=now, query_extra="in:inbox is:unread")
         self.assertIsNone(err)

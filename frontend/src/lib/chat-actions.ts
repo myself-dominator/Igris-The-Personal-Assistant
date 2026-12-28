@@ -73,6 +73,7 @@ const INTERFACE_ACTION =
   /^(?:click|double[- ]?click|right[- ]?click|tap|press|type|scroll|navigate|visit|go\s+to|switch\s+to|pause|resume|mute|unmute|like|subscribe|close|minimize|maximize|focus)\b|\b(?:active\s+tab|current\s+window|address\s+bar|start\s+menu|taskbar|desktop\s+icon|full\s*screen|fullscreen|in\s+front\s+of\s+me|on\s+my\s+(?:desktop|laptop|screen))\b/i;
 const LOCAL_FILE_TASK =
   /\b(?:create|make|write|save|edit|append|open|delete|rename|move|copy)\s+(?:a\s+|the\s+)?(?:new\s+)?(?:text\s+)?(?:file|folder|directory|note|notes)\b|\b(?:create|make|write|save|open|delete|rename|move|copy)\b[^\n]*\b[\w.-]+\.(?:txt|md|py|json|csv|log|html|pdf)\b/i;
+const EXISTING_TEXT_EDIT = /\b(?:edit|update|change|modify|replace|append|insert)\b[^\n]*\b(?:file|notes?|[\w.-]+\.(?:txt|md|py|js|ts|json|csv|log|html|toml|ya?ml|ini|cfg))\b/i;
 const LAPTOP_FILES_SHARE_TASK =
   /\b(?:see|show|list|browse|find|search|check|read|access|inspect|count|tell|bring|look\s+(?:in|inside|at))\b[^\n]*\b(?:files?|folders?|directories|directory|subfolders?|desktop|documents|downloads|pictures|laptop|computer)\b|\b(?:how\s+(?:many|much)|tell|list|count)\s+(?:the\s+)?(?:folders?|files?|directories)\b|\b(?:check|open|list|read|find|inspect|bring|copy|move|delete|rename)\b[^\n]*(?:[A-Za-z]:\\|~\/)|\b(?:send|email|mail|share|forward)\b[^\n]*(?:\bto\s+\S+|\b[\w.-]+@[\w.-]+\.\w+)/i;
 const RESEARCH_CUES =
@@ -87,6 +88,12 @@ const REASONING_CUES =
   /\b(?:compare|contrast|trade-?off|architect|design|analyze|analyse|prove|derive|step\s+by\s+step|pros\s+and\s+cons|strategy|plan|why\s+does|evaluate)\b/i;
 const TASK_REMINDER_CUES =
   /\b(?:remind\s+me|set\s+a?\s*reminder|add\s+(?:a\s+)?(?:task|reminder)|(?:pending|remaining|active)\s+tasks?|my\s+(?:tasks?|reminders?)|(?:complete|finish|delete|remove|purge|permanently\s+delete)\s+(?:the\s+)?(?:task|reminder)|mark\s+[^\n]+\s+done|(?:don['’]?t|do\s+not|stop)\s+(?:updating\s+me|update\s+me|(?:giving|give|sending|send)\s+me\s+updates)|(?:mute|unmute|resume)\s+(?:\w+\s+){0,3}updates|muted\s+updates)\b/i;
+
+function isActivityWatch(text: string): boolean {
+  if (/\b(?:list|show|stop|remove|cancel)\b[^\n]*\b(?:activity watches|watches|watch alerts)\b/i.test(text)) return true;
+  return /\b(?:notify|alert|ping|tell|let|update|message)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:activity\s+)?watch\b|\bwatch\b[^\n]*\bfor\s+(?:new|updates?|uploads?|posts?|messages?)\b/i.test(text)
+    && /\b(?:youtube|telegram|channel|posts?|uploads?|messages?)\b|youtu\.be|t\.me/i.test(text);
+}
 
 const CONNECTOR_SOURCE =
   /\b(?:g\s?mail|inbox|e-?mails?|mailbox|mails?|google drive|google calendar|calendar|appointments?|meetings?|my drive|my schedule|my events|my documents|my notes|hacker news|connected sources|connectors?|data sources?)\b/i;
@@ -223,7 +230,7 @@ export function selectModelForTask(
 export function chatActionTarget(request: string): ChatActionTarget | null {
   const text = stripLead(request);
   if (!text) return null;
-  if (TASK_REMINDER_CUES.test(text) && !/\b(?:file|folder|window|browser|chrome)\b/i.test(text)) {
+  if (isActivityWatch(text) || (TASK_REMINDER_CUES.test(text) && !/\b(?:file|folder|window|browser|chrome)\b/i.test(text))) {
     return null;
   }
 
@@ -248,6 +255,8 @@ export function chatActionTarget(request: string): ChatActionTarget | null {
   if (connectorIntent(text) || RESEARCH_CUES.test(text)) {
     return null;
   }
+
+  if (!QUESTION_LEAD.test(text) && EXISTING_TEXT_EDIT.test(text)) return 'files';
 
   if (
     LAPTOP_FILES_SHARE_TASK.test(text) &&
@@ -316,7 +325,7 @@ export function planChatTask(
   const explicitAction =
     actionMode !== 'auto' ? actionMode : chatActionTarget(request);
 
-  if (actionMode === 'auto' && TASK_REMINDER_CUES.test(text) && !explicitAction) {
+  if (actionMode === 'auto' && (TASK_REMINDER_CUES.test(text) || isActivityWatch(text)) && !explicitAction) {
     return {
       targetAgent: 'chat',
       action: null,

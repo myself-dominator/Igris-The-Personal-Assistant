@@ -195,6 +195,25 @@ Pop-Location
 - The Igris README, documentation landing page, browser title, installed web app label, and Settings About section use the Igris name. The text setup guides replace the inherited promotional demo and showcase screenshots. The Apache 2.0 license, copyright attribution, code identifiers, and technical architecture diagram remain available.
 - The frontend type check, 211 frontend tests, and the Windows web build passed. The generated page and manifest identify Igris. The source license matched the checked-in version, and no references to the removed media remained. A full documentation-site build was unavailable because MkDocs is missing from this environment.
 
+### File edits and activity watches
+
+For an existing UTF-8 text, Markdown, or code file, give Igris the filename and the exact change. The file agent reads the file, applies a focused patch, and checks the resulting text. Existing directory restrictions and sensitive-file protection apply.
+
+Use chat to save or stop watches. Example requests include “Notify me when this YouTube channel uploads,” “Notify me when `@channel` posts on Telegram,” and “Notify me when `@sender` messages me in my Telegram inbox.” Give Igris the channel link or exact username when the subject is ambiguous. Say “List my activity watches” to see saved watches and any source errors.
+
+Watches run in the background while the Igris service is running. They use the existing notification feed, Windows toast, and voice settings. Igris remembers each watch and delivered event in its local task database. Alerts begin with new activity after the watch is created. Telegram private messages produce sender-only alerts. Telegram polling reads the recent history of the selected channel or exact private chat and may miss older activity after extended downtime.
+
+YouTube uses the public uploads feed. A channel ID or `/channel/UC…` link also works when YouTube does not resolve an `@handle`. Personal Telegram uses a separate local account session. Enable the `telegram-inbox` extra and run the login from the same Windows account and Igris data directory used by the service. Obtain the required application API ID and hash from Telegram. [Telegram API application setup](https://core.telegram.org/api/obtaining_api_id)
+
+```powershell
+.\.venv\Scripts\python.exe -m igris.tasks.telegram_account login
+.\.venv\Scripts\python.exe -m igris.tasks.telegram_account status
+```
+
+Enter your credentials, login code, and any Telegram two-step verification password directly in the terminal when prompted. The status command reports local availability without printing secrets. Session files remain local and are protected from Igris file tools.
+
+Verification covered 213 frontend tests, a production frontend build, and 137 focused Python tests covering managed file edits, watch persistence, deduplication, synthetic Telegram activity, and existing reminder behavior. A live public YouTube request reached the feed endpoint, which returned an empty feed in this environment. Live personal Telegram delivery still requires a locally authorized account.
+
 ### Tasks, reminders and briefing preferences
 
 - Optional idle check-ins ask "Can I help with anything?" while the local Igris app remains open. Background and unfocused windows are eligible. Check-ins require voice output, roughly 15 minutes since the last interaction with Igris, an idle chat and microphone, and a two-hour cooldown. Quiet hours and the **Offer help when Igris is idle** preference apply. Normal spoken notifications can interrupt a check-in. A browser can delay background checks or suspend an inactive tab.

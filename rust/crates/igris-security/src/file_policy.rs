@@ -32,7 +32,18 @@ static SENSITIVE_PATTERNS: Lazy<HashSet<&'static str>> = Lazy::new(|| {
 
 static SENSITIVE_EXTENSIONS: Lazy<Vec<&'static str>> = Lazy::new(|| {
     vec![
-        ".env", ".pem", ".key", ".p12", ".pfx", ".jks", ".secrets", ".kdbx",
+        ".env",
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        ".jks",
+        ".secrets",
+        ".kdbx",
+        ".session",
+        ".session-journal",
+        ".session-shm",
+        ".session-wal",
     ]
 });
 

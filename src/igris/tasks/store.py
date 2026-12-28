@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS muted_update_topics (topic TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS notification_followups (
     notification_id TEXT PRIMARY KEY, due_at TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS personal_activity_watches (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, target TEXT NOT NULL,
+    created_at TEXT NOT NULL, last_checked_at TEXT, last_error TEXT,
+    UNIQUE (kind, target)
+);
 """
 
 _REL_RE = re.compile(
@@ -235,6 +240,75 @@ class TaskStore:
         d["acknowledged"] = bool(d.get("acknowledged"))
         d["created_at_ist"] = format_ist_datetime(d.get("created_at"))
         return d
+
+    def add_activity_watch(self, kind: str, target: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """INSERT INTO personal_activity_watches (id, kind, target, created_at)
+                   VALUES (?, ?, ?, ?) ON CONFLICT(kind, target) DO NOTHING""",
+                (uuid.uuid4().hex[:12], kind, target, _now_utc(now).isoformat()),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM personal_activity_watches WHERE kind = ? AND target = ?", (kind, target)
+            ).fetchone()
+            return dict(row)
+
+    def list_activity_watches(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM personal_activity_watches ORDER BY created_at, id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_activity_watch(self, watch_id: str) -> bool:
+        with self._lock, self._conn:
+            return self._conn.execute(
+                "DELETE FROM personal_activity_watches WHERE id = ?", (watch_id,)
+            ).rowcount == 1
+
+    def mark_activity_watch(self, watch_id: str, *, error: Optional[str] = None) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE personal_activity_watches SET last_checked_at = ?, last_error = ? WHERE id = ?",
+                (_now_utc().isoformat(), error, watch_id),
+            )
+
+    def record_activity_notification(
+        self, watch_id: str, event_id: str, published_at: datetime, title: str, body: str
+    ) -> Optional[Dict[str, Any]]:
+        """Use the persistent notification key to suppress old and duplicate events."""
+        if not event_id or published_at.utcoffset() is None:
+            return None
+        notif_id = uuid.uuid5(uuid.NAMESPACE_URL, f"igris:activity:{watch_id}:{event_id}").hex
+        channels = {
+            "in_app": {"enabled": True, "status": "delivered"},
+            "voice": {"enabled": True, "backend": "kokoro"},
+            "windows_toast": {"enabled": True, "status": "pending"},
+            "email": {"enabled": False, "status": "skipped"},
+        }
+        with self._lock, self._conn:
+            inserted = self._conn.execute(
+                """INSERT INTO task_notifications
+                       (id, kind, title, body, speak_text, channels_json, created_at)
+                   SELECT ?, 'activity', ?, ?, ?, ?, ?
+                   FROM personal_activity_watches WHERE id = ? AND created_at <= ?
+                   ON CONFLICT(id) DO NOTHING""",
+                (
+                    notif_id, title, body, f"{title}. {body.splitlines()[0]}", json.dumps(channels),
+                    _now_utc().isoformat(), watch_id, _now_utc(published_at).isoformat(),
+                ),
+            )
+            if inserted.rowcount != 1:
+                return None
+        return self.notification(notif_id)
+
+    def record_activity_toast(self, notification: Dict[str, Any], toast: Dict[str, Any]) -> None:
+        notification["channels"]["windows_toast"] = toast
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE task_notifications SET channels_json = ? WHERE id = ? AND kind = 'activity'",
+                (json.dumps(notification["channels"]), notification["id"]),
+            )
 
     def add_task(
         self,
@@ -579,7 +653,7 @@ class TaskStore:
                    FROM task_notifications n
                    LEFT JOIN notification_followups f ON n.id = f.notification_id
                    LEFT JOIN personal_tasks t ON t.id = n.task_id
-                   WHERE n.kind IN ('reminder', 'briefing') AND n.acknowledged = 0
+                   WHERE n.kind IN ('reminder', 'briefing', 'activity') AND n.acknowledged = 0
                      AND (n.task_id IS NULL OR t.status = 'active')
                      AND (CASE WHEN f.claimed THEN f.due_at ELSE n.created_at END) BETWEEN ? AND ?
                    ORDER BY sent_at, n.id LIMIT 20""",
