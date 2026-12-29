@@ -62,6 +62,19 @@ CREATE TABLE IF NOT EXISTS muted_update_topics (topic TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS notification_followups (
     notification_id TEXT PRIMARY KEY, due_at TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS personal_activity_watches (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, target TEXT NOT NULL,
+    created_at TEXT NOT NULL, last_checked_at TEXT, last_error TEXT,
+    baseline_at TEXT, resolved_channel_id TEXT,
+    error_count INTEGER NOT NULL DEFAULT 0, backoff_until TEXT,
+    UNIQUE (kind, target)
+);
+CREATE TABLE IF NOT EXISTS personal_activity_seen (
+    watch_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (watch_id, event_id)
+);
 """
 
 _REL_RE = re.compile(
@@ -212,6 +225,15 @@ class TaskStore:
             columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(personal_tasks)")}
             if "remind_daily_at" not in columns:
                 self._conn.execute("ALTER TABLE personal_tasks ADD COLUMN remind_daily_at TEXT")
+            watch_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(personal_activity_watches)")}
+            for col_name, col_def in (
+                ("baseline_at", "TEXT"),
+                ("resolved_channel_id", "TEXT"),
+                ("error_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("backoff_until", "TEXT"),
+            ):
+                if col_name not in watch_columns:
+                    self._conn.execute(f"ALTER TABLE personal_activity_watches ADD COLUMN {col_name} {col_def}")
 
     def close(self) -> None:
         with self._lock:
@@ -235,6 +257,165 @@ class TaskStore:
         d["acknowledged"] = bool(d.get("acknowledged"))
         d["created_at_ist"] = format_ist_datetime(d.get("created_at"))
         return d
+
+    def add_activity_watch(self, kind: str, target: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+        with self._lock, self._conn:
+            if kind == "youtube":
+                # Reuse an existing watch when the same UC channel ID was already resolved from a @handle.
+                existing_resolved = self._conn.execute(
+                    """SELECT * FROM personal_activity_watches
+                       WHERE kind = 'youtube' AND (target = ? OR resolved_channel_id = ?)
+                       ORDER BY created_at, id LIMIT 1""",
+                    (target, target),
+                ).fetchone()
+                if existing_resolved is not None:
+                    return dict(existing_resolved)
+            self._conn.execute(
+                """INSERT INTO personal_activity_watches (id, kind, target, created_at)
+                   VALUES (?, ?, ?, ?) ON CONFLICT(kind, target) DO NOTHING""",
+                (uuid.uuid4().hex[:12], kind, target, _now_utc(now).isoformat()),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM personal_activity_watches WHERE kind = ? AND target = ?", (kind, target)
+            ).fetchone()
+            return dict(row)
+
+    def list_activity_watches(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM personal_activity_watches ORDER BY created_at, id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_activity_watch(self, watch_id: str) -> bool:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM personal_activity_seen WHERE watch_id = ?", (watch_id,))
+            return self._conn.execute(
+                "DELETE FROM personal_activity_watches WHERE id = ?", (watch_id,)
+            ).rowcount == 1
+
+    def mark_activity_watch(
+        self,
+        watch_id: str,
+        *,
+        error: Optional[str] = None,
+        backoff_until: Optional[datetime] = None,
+        error_count: Optional[int] = None,
+        now: Optional[datetime] = None,
+    ) -> None:
+        checked_at = _now_utc(now).isoformat()
+        with self._lock, self._conn:
+            if error is None:
+                self._conn.execute(
+                    """UPDATE personal_activity_watches
+                       SET last_checked_at = ?, last_error = NULL, error_count = 0, backoff_until = NULL
+                       WHERE id = ?""",
+                    (checked_at, watch_id),
+                )
+            else:
+                backoff_iso = _now_utc(backoff_until).isoformat() if backoff_until is not None else None
+                if error_count is None:
+                    self._conn.execute(
+                        """UPDATE personal_activity_watches
+                           SET last_checked_at = ?, last_error = ?, error_count = error_count + 1, backoff_until = ?
+                           WHERE id = ?""",
+                        (checked_at, error, backoff_iso, watch_id),
+                    )
+                else:
+                    self._conn.execute(
+                        """UPDATE personal_activity_watches
+                           SET last_checked_at = ?, last_error = ?, error_count = ?, backoff_until = ?
+                           WHERE id = ?""",
+                        (checked_at, error, max(0, int(error_count)), backoff_iso, watch_id),
+                    )
+
+    def set_activity_watch_resolved_id(self, watch_id: str, resolved_channel_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE personal_activity_watches SET resolved_channel_id = ? WHERE id = ?",
+                (resolved_channel_id, watch_id),
+            )
+
+    def baseline_activity_watch(
+        self, watch_id: str, event_ids: List[str], *, now: Optional[datetime] = None, dedup_scope: Optional[str] = None
+    ) -> None:
+        """Mark older initial upload IDs seen silently so first-run polling skips pre-existing uploads."""
+        stamp = _now_utc(now).isoformat()
+        scope = dedup_scope or watch_id
+        with self._lock, self._conn:
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO personal_activity_seen (watch_id, event_id, seen_at) VALUES (?, ?, ?)",
+                ((scope, eid, stamp) for eid in event_ids if eid),
+            )
+            self._conn.execute(
+                "UPDATE personal_activity_watches SET baseline_at = COALESCE(baseline_at, ?) WHERE id = ?",
+                (stamp, watch_id),
+            )
+
+    def record_activity_notification(
+        self,
+        watch_id: str,
+        event_id: str,
+        published_at: datetime,
+        title: str,
+        body: str,
+        *,
+        now: Optional[datetime] = None,
+        quiet_hours: bool = False,
+        require_after_created: bool = True,
+        dedup_scope: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Persist a deduplicated activity alert keyed by canonical scope (or watch_id) and event_id."""
+        if not event_id or published_at.utcoffset() is None:
+            return None
+        stamp = _now_utc(now).isoformat()
+        published_iso = _now_utc(published_at).isoformat()
+        scope = dedup_scope or watch_id
+        notif_id = uuid.uuid5(uuid.NAMESPACE_URL, f"igris:activity:{scope}:{event_id}").hex
+        voice_info: Dict[str, Any] = {"enabled": True, "backend": "kokoro"}
+        if quiet_hours:
+            voice_info["status"] = "suppressed_quiet_hours"
+        channels = {
+            "in_app": {"enabled": True, "status": "delivered"},
+            "voice": voice_info,
+            "windows_toast": {"enabled": True, "status": "pending"},
+            "email": {"enabled": False, "status": "skipped"},
+            "quiet_hours": bool(quiet_hours),
+        }
+        with self._lock, self._conn:
+            watch_row = self._conn.execute(
+                "SELECT created_at FROM personal_activity_watches WHERE id = ?", (watch_id,)
+            ).fetchone()
+            if watch_row is None:
+                return None
+            if require_after_created and watch_row["created_at"] > published_iso:
+                return None
+            seen_cur = self._conn.execute(
+                "INSERT OR IGNORE INTO personal_activity_seen (watch_id, event_id, seen_at) VALUES (?, ?, ?)",
+                (scope, event_id, stamp),
+            )
+            if seen_cur.rowcount != 1:
+                return None
+            inserted = self._conn.execute(
+                """INSERT INTO task_notifications
+                       (id, kind, title, body, speak_text, channels_json, created_at)
+                   VALUES (?, 'activity', ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (
+                    notif_id, title, body, f"{title}. {body.splitlines()[0]}", json.dumps(channels), stamp,
+                ),
+            )
+            if inserted.rowcount != 1:
+                return None
+        return self.notification(notif_id)
+
+    def record_activity_toast(self, notification: Dict[str, Any], toast: Dict[str, Any]) -> None:
+        notification["channels"]["windows_toast"] = toast
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE task_notifications SET channels_json = ? WHERE id = ? AND kind = 'activity'",
+                (json.dumps(notification["channels"]), notification["id"]),
+            )
 
     def add_task(
         self,
@@ -570,22 +751,78 @@ class TaskStore:
             ).fetchone()
         return self._row_to_notif(row) if row is not None else None
 
-    def recent_voice_notifications(self, *, now: datetime) -> List[str]:
-        """Find unread scheduled deliveries that have had time to reach the browser."""
+    def recent_voice_notifications(
+        self, *, now: datetime, since: Optional[datetime] = None, limit: int = 25
+    ) -> List[str]:
+        """Find unread, unheard deliveries that have had time to reach the browser.
+
+        Filters out already-heard notifications before applying *limit* so a
+        burst of 20+ unacknowledged alerts can never hide newer items.
+        """
+        import hashlib
+
         now = _now_utc(now)
+        window_start = now - timedelta(minutes=10)
+        if since is not None:
+            since_utc = _now_utc(since)
+            if since_utc > window_start:
+                window_start = since_utc
+        window_end = now - timedelta(seconds=20)
+        if window_start > window_end:
+            return []
         with self._lock:
             rows = self._conn.execute(
-                """SELECT n.id, CASE WHEN f.claimed THEN f.due_at ELSE n.created_at END AS sent_at
+                """SELECT n.id, n.kind, n.speak_text, n.channels_json,
+                          COALESCE(f.claimed, 0) AS followup_claimed,
+                          CASE WHEN f.claimed THEN f.due_at ELSE n.created_at END AS sent_at
                    FROM task_notifications n
                    LEFT JOIN notification_followups f ON n.id = f.notification_id
                    LEFT JOIN personal_tasks t ON t.id = n.task_id
-                   WHERE n.kind IN ('reminder', 'briefing') AND n.acknowledged = 0
+                   WHERE n.kind IN ('reminder', 'briefing', 'activity', 'app_update', 'script_result')
+                     AND n.acknowledged = 0
                      AND (n.task_id IS NULL OR t.status = 'active')
                      AND (CASE WHEN f.claimed THEN f.due_at ELSE n.created_at END) BETWEEN ? AND ?
-                   ORDER BY sent_at, n.id LIMIT 20""",
-                ((now - timedelta(minutes=10)).isoformat(), (now - timedelta(seconds=20)).isoformat()),
+                   ORDER BY sent_at, n.id LIMIT 500""",
+                (window_start.isoformat(), window_end.isoformat()),
             ).fetchall()
-        return [row["id"] for row in rows]
+            heard_keys = {
+                r[0] for r in self._conn.execute("SELECT fingerprint FROM heard_briefing_updates").fetchall()
+            }
+
+        eligible: List[str] = []
+        for row in rows:
+            if len(eligible) >= limit:
+                break
+            try:
+                channels = json.loads(row["channels_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                channels = {}
+            voice = channels.get("voice") or {}
+            if voice.get("enabled") is False or voice.get("status") == "suppressed_quiet_hours":
+                continue
+            updates = voice.get("updates")
+            if isinstance(updates, list):
+                item_keys = [
+                    str(u.get("key") or "") for u in updates if isinstance(u, dict) and u.get("key")
+                ]
+                if item_keys and all(k in heard_keys for k in item_keys):
+                    # Follow-up nudge on unread briefing has its own key; let claim_voice decide.
+                    if not (row["kind"] == "briefing" and row["followup_claimed"]):
+                        continue
+                    followup_key = hashlib.sha256(
+                        json.dumps(["notification", row["id"], "followup"], ensure_ascii=False).encode("utf-8")
+                    ).hexdigest()
+                    if followup_key in heard_keys:
+                        continue
+            else:
+                identity = (row["id"], "followup") if row["followup_claimed"] else (row["id"],)
+                key = hashlib.sha256(
+                    json.dumps(["notification", *identity], ensure_ascii=False).encode("utf-8")
+                ).hexdigest()
+                if key in heard_keys:
+                    continue
+            eligible.append(row["id"])
+        return eligible
 
     def unheard(self, items: list[dict[str, str]]) -> list[dict[str, str]]:
         with self._lock:

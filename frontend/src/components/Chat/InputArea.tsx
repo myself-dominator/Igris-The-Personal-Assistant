@@ -3,8 +3,8 @@ import { Send, Square, Search, Pause, Play, Sparkles, Clock, Pencil, X, AudioLin
 import { toast } from 'sonner';
 import { useAppStore, generateId, type QueuedChatMessage } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
-import { createManagedAgent, fetchManagedAgents, fetchSavings, fetchSpeechHealth, sendAgentMessage } from '../../lib/api';
-import { connectorFollowup, driveInventoryRequest, normalizeConnectorQuery, planChatTask } from '../../lib/chat-actions';
+import { apiFetch, createManagedAgent, fetchManagedAgents, fetchSavings, fetchSpeechHealth, sendAgentMessage } from '../../lib/api';
+import { connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isLocalScriptCommand, normalizeConnectorQuery, planChatTask } from '../../lib/chat-actions';
 import { formatErrorMarkdown, formatErrorText } from '../../lib/error-guide';
 import { describeConnectedSources, describeDriveInventory, listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
@@ -290,7 +290,7 @@ export function InputArea() {
         ? 'Your name is Igris (your assistant name, NOT the user\'s name — never call or address the user "Igris", and never begin your response with "Igris," or "Igris:"). Answer in ONE ultra-short direct sentence (15 words max) or up to 3 tiny bullets with zero preamble or filler unless detail is explicitly requested. Use task_manage for user tasks/reminders.'
         : 'Your name is Igris (your assistant name, NOT the user\'s name — never call or address the user "Igris", and never begin your response with "Igris," or "Igris:"). Give the shortest useful answer, usually one sentence. Start directly with the answer itself. Add detail only when asked or needed for accuracy. Use task_manage for user tasks/reminders.' },
       { role: 'system' as const, content: 'Only say you performed an action when a tool verified it in this turn. For latest news, headlines, or current web facts, call the web_search tool directly (public web search has no privacy restrictions) and summarize the live headlines. Execute tasks using your tools directly; NEVER output manual step-by-step "how you can do this yourself" tutorials unless the user explicitly asks "how to". If a task cannot be performed or fails, report only what failed or is unavailable.' },
-      { role: 'system' as const, content: 'For requests to stop or resume automatic updates about a source or topic, call task_manage with mute_updates or unmute_updates and the topic. This leaves explicit reminders intact. For "remind me" requests, resolve what to remind the user about from the conversation and save it with task_manage and a reminder time. Ask only for a missing topic or reminder time.' },
+      { role: 'system' as const, content: 'Use task_manage watch_add when asked to monitor future YouTube uploads, Telegram channel posts, or messages from a particular sender in the personal Telegram inbox. Use watch_list and watch_remove to inspect or stop those subscriptions. Ask for the exact channel link, handle, or Telegram sender username when ambiguous. Never ask for credentials in chat. For other automatic briefing preferences use mute_updates or unmute_updates. For a timed "remind me" request save a reminder with task_manage and ask only for a missing topic or time.' },
       { role: 'system' as const, content: `${IGRIS_REPLY_STYLE} The short-answer limit applies to the result before the closing question.` },
       { role: 'system' as const, content: 'Answer the latest user request. A newly named subject replaces the previous subject. Use earlier turns only to resolve actual references. When searching, include the subject from the latest request and disregard results from an older subject. Ask for clarification if the new name is ambiguous.' },
       ...topic.messages.map((m) => ({ role: m.role, content: m.id === userMsg.id ? routedContent : m.content })),
@@ -359,8 +359,56 @@ export function InputArea() {
     });
 
     const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
+    const directAppUpdate = payload.actionMode === 'auto' && isAppUpdateRequest(content);
+    const directScript = payload.actionMode === 'auto' && !directAppUpdate && isLocalScriptCommand(content);
+    const directWatch = payload.actionMode === 'auto' && !directAppUpdate && !directScript && isDirectWatchCommand(content);
     try {
-      if (driveInventory) {
+      let watchHandled = false;
+      if (directWatch) {
+        setStreamState({ phase: 'Updating activity watches...' });
+        const resp = await apiFetch('/v1/tasks/watches/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: content }),
+          signal: controller.signal,
+        });
+        if (resp.ok) {
+          const data = await resp.json() as { handled?: boolean; reply?: string };
+          if (data.handled && data.reply) {
+            accumulatedContent = data.reply;
+            watchHandled = true;
+          }
+        }
+      }
+      if (!watchHandled && directScript) {
+        setStreamState({ phase: 'Checking local scripts...' });
+        const resp = await apiFetch('/v1/tasks/scripts/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Igris-Client': 'web' },
+          body: JSON.stringify({ text: content }),
+          signal: controller.signal,
+        });
+        if (resp.ok) {
+          const data = await resp.json() as { handled?: boolean; reply?: string };
+          if (data.handled && data.reply) {
+            accumulatedContent = data.reply;
+            watchHandled = true;
+          }
+        }
+      }
+      if (watchHandled) {
+        // Handled deterministically without invoking an LLM.
+      } else if (directAppUpdate) {
+        setStreamState({ phase: 'Starting Multifunction.bat option 2...' });
+        const resp = await apiFetch('/v1/tasks/app-updates/run', {
+          method: 'POST',
+          headers: { 'X-Igris-Client': 'web' },
+          signal: controller.signal,
+        });
+        const data = await resp.json().catch(() => ({})) as { message?: string; status?: string };
+        if (!resp.ok) throw new Error(data.message || 'Could not start app updates.');
+        accumulatedContent = data.message || `App update status: ${data.status || 'started'}.`;
+      } else if (driveInventory) {
         setStreamState({ phase: 'Listing Google Drive folders...' });
         accumulatedContent = await describeDriveInventory(driveInventory.path, driveInventory.depth, controller.signal);
       } else if (routePlan.targetAgent === 'connectors') {

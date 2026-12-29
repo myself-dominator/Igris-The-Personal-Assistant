@@ -1,0 +1,77 @@
+--- a/Multifunction.bat
++++ b/Multifunction.bat
+@@ -1,5 +1,10 @@
+ @echo off
+ setlocal EnableExtensions
++set "IGRIS_WINGET_ONESHOT="
++if /i "%~1"=="--igris-winget-update" (
++    set "IGRIS_WINGET_ONESHOT=1"
++    goto WINGET
++)
+ set "SCRIPT_BACKUP_DIR=%~dpn0-backups"
+ if not exist "%SCRIPT_BACKUP_DIR%" mkdir "%SCRIPT_BACKUP_DIR%"
+ for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss-fff"') do set "SCRIPT_BACKUP_STAMP=%%i"
+@@ -90,7 +95,7 @@
+ :: ============================================================
+ 
+ :WINGET
+-cls
++if not defined IGRIS_WINGET_ONESHOT cls
+ 
+ echo ============================================================
+ echo       INSTALLED APPLICATION CLEANUP
+@@ -103,6 +108,10 @@
+     echo WinGet was not found on this system.
+     echo Install/update Microsoft App Installer first.
+     echo.
++    if defined IGRIS_WINGET_ONESHOT (
++        echo IGRIS_WINGET_EXIT=9009
++        exit /b 9009
++    )
+     echo Returning to menu in 7 seconds...
+ timeout /t 7 /nobreak >nul
+ goto MENU
+@@ -112,15 +121,34 @@
+ echo Checking available application updates...
+ echo.
+ 
+-winget source update
+-
+-winget upgrade --all ^
+- --include-unknown ^
+- --include-pinned ^
+- --accept-package-agreements ^
+- --accept-source-agreements ^
+- --disable-interactivity ^
+- --force
++call winget source update
++set "IGRIS_SOURCE_EXIT=%errorlevel%"
++if defined IGRIS_WINGET_ONESHOT echo IGRIS_SOURCE_EXIT=%IGRIS_SOURCE_EXIT%
++
++if defined IGRIS_WINGET_ONESHOT (
++    call winget upgrade --all ^
++     --include-unknown ^
++     --include-pinned ^
++     --accept-package-agreements ^
++     --accept-source-agreements ^
++     --disable-interactivity ^
++     --silent ^
++     --force
++) else (
++    call winget upgrade --all ^
++     --include-unknown ^
++     --include-pinned ^
++     --accept-package-agreements ^
++     --accept-source-agreements ^
++     --disable-interactivity ^
++     --force
++)
++set "IGRIS_WINGET_RC=%errorlevel%"
++
++if defined IGRIS_WINGET_ONESHOT (
++    echo IGRIS_WINGET_EXIT=%IGRIS_WINGET_RC%
++    exit /b %IGRIS_WINGET_RC%
++)
+ 
+ echo.
+ echo ============================================================

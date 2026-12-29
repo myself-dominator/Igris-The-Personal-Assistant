@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Optional
 
 from igris.core.registry import ToolRegistry
 from igris.core.types import ToolResult
+from igris.security.file_policy import is_sensitive_file
+from igris.tasks.activity_watches import (
+    WATCH_KINDS,
+    YOUTUBE_SUBSCRIPTIONS_COVERAGE,
+    classify_youtube_watch_target,
+    normalize_watch,
+    parse_youtube_subscription_import,
+)
 from igris.tasks.store import TaskStore
+from igris.tools._paths import resolve_allowed_dirs
 from igris.tools._stubs import BaseTool, ToolSpec
+
+_MAX_SUBSCRIPTION_IMPORT_BYTES = 2_097_152
 
 
 def _resolve_active_task(store: TaskStore, task_id: str, title: str) -> tuple[Optional[dict[str, Any]], str]:
@@ -53,6 +65,7 @@ class TaskManageTool(BaseTool):
                 "Create, list, update, complete, or permanently purge persistent personal tasks "
                 "and timed reminders (stored independently of chats in Asia/Kolkata IST). "
                 "Use mute_updates or unmute_updates to change automatic briefing preferences without deleting tasks or canceling explicit reminders. "
+                "Use watch_add, watch_list, watch_remove, or watch_import_subscriptions for new YouTube videos, Telegram channel posts, or personal Telegram messages from a specific sender. "
                 "Completed or deleted tasks are removed from the active list without recovery; "
                 "permanent purge requires explicit per-task approval."
             ),
@@ -61,8 +74,29 @@ class TaskManageTool(BaseTool):
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["add", "list", "complete", "delete", "update", "permanent_delete", "mute_updates", "unmute_updates", "list_muted_updates"],
-                        "description": "Operation to perform on persistent tasks.",
+                        "enum": ["add", "list", "complete", "delete", "update", "permanent_delete", "mute_updates", "unmute_updates", "list_muted_updates", "watch_add", "watch_list", "watch_remove", "watch_import_subscriptions"],
+                        "description": "Operation to perform on persistent tasks or activity watches.",
+                    },
+                    "watch_kind": {
+                        "type": "string",
+                        "enum": list(WATCH_KINDS),
+                        "description": "Source and event type for watch_add or watch_remove by target.",
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "YouTube channel or Telegram channel/sender URL, @username, or provider ID for watch_add or watch_remove.",
+                    },
+                    "watch_id": {
+                        "type": "string",
+                        "description": "Watch ID returned by watch_add or watch_list. Optional for watch_remove when watch_kind and target are provided.",
+                    },
+                    "subscriptions_text": {
+                        "type": "string",
+                        "description": "Google Takeout subscriptions.csv text, YouTube OPML XML, or a newline-separated list of public YouTube channels for watch_import_subscriptions.",
+                    },
+                    "subscriptions_file": {
+                        "type": "string",
+                        "description": "Path to a local Takeout subscriptions.csv, OPML XML, or plain text channel list for watch_import_subscriptions.",
                     },
                     "task_id": {
                         "type": "string",
@@ -116,6 +150,134 @@ class TaskManageTool(BaseTool):
         store = TaskStore(db_path=self._db_path)
         approval_store = None
         try:
+            if action == "watch_add":
+                kind = str(params.get("watch_kind") or "")
+                raw_target = str(params.get("target") or "")
+                if kind == "youtube":
+                    target_class = classify_youtube_watch_target(raw_target)
+                    if target_class == "own_ambiguous":
+                        return ToolResult(
+                            tool_name=self.tool_id,
+                            success=True,
+                            metadata={"needs_clarification": True, "kind": "youtube"},
+                            content=(
+                                "Which YouTube channel should I watch (provide its @handle, UC... channel ID, or HTTPS channel URL), "
+                                "or do you want to watch all of your subscriptions? I never assume a channel or read account cookies. "
+                                f"{YOUTUBE_SUBSCRIPTIONS_COVERAGE}"
+                            ),
+                        )
+                    if target_class == "all_subscriptions":
+                        return ToolResult(
+                            tool_name=self.tool_id,
+                            success=True,
+                            metadata={"needs_import": True, "kind": "youtube"},
+                            content=(
+                                "To watch all subscriptions without cookies or a Data API key, import them with "
+                                "watch_import_subscriptions using a Google Takeout subscriptions.csv, YouTube OPML export, "
+                                f"or a pasted list of public @handles, UC... channel IDs, or HTTPS channel URLs. {YOUTUBE_SUBSCRIPTIONS_COVERAGE}"
+                            ),
+                        )
+                target = normalize_watch(kind, raw_target)
+                watch = store.add_activity_watch(kind, target)
+                detail = (
+                    " Telegram requires a locally signed-in personal account."
+                    if kind.startswith("telegram_")
+                    else " Existing uploads will be baselined silently on the first poll."
+                )
+                return ToolResult(
+                    tool_name=self.tool_id, success=True, metadata={"watch": watch},
+                    content=f"Saved {kind} watch for {target} (id={watch['id']}).{detail}",
+                )
+            if action == "watch_import_subscriptions":
+                raw_text = str(params.get("subscriptions_text") or "")
+                sub_file = str(params.get("subscriptions_file") or "").strip()
+                if sub_file:
+                    candidate = Path(sub_file).expanduser()
+                    allowed_dirs = [Path(d).expanduser().resolve() for d in resolve_allowed_dirs(None)]
+                    if is_sensitive_file(candidate):
+                        return ToolResult(
+                            tool_name=self.tool_id, success=False,
+                            content=f"Access denied: {sub_file} is a sensitive file.",
+                        )
+                    resolved_file = candidate.resolve()
+                    if allowed_dirs and not any(
+                        resolved_file == d or resolved_file.is_relative_to(d) for d in allowed_dirs
+                    ):
+                        return ToolResult(
+                            tool_name=self.tool_id, success=False,
+                            content=f"Access denied: {sub_file} is outside allowed directories.",
+                        )
+                    if not resolved_file.is_file() or resolved_file.stat().st_size > _MAX_SUBSCRIPTION_IMPORT_BYTES:
+                        return ToolResult(
+                            tool_name=self.tool_id, success=False,
+                            content="Subscriptions file was not found or exceeded the 2 MB limit.",
+                        )
+                    raw_text = resolved_file.read_text(encoding="utf-8", errors="replace")
+                targets, invalid_count = parse_youtube_subscription_import(raw_text)
+                if not targets:
+                    return ToolResult(
+                        tool_name=self.tool_id, success=False,
+                        metadata={"imported": 0, "skipped": 0, "invalid": invalid_count},
+                        content=(
+                            "No valid public YouTube channels found to import. Provide a Google Takeout "
+                            "subscriptions.csv, OPML XML export, or channel IDs/@handles/HTTPS links."
+                        ),
+                    )
+                existing_targets = {
+                    w["target"] for w in store.list_activity_watches() if w["kind"] == "youtube"
+                }
+                imported_watches = []
+                skipped = 0
+                for target in targets:
+                    if target in existing_targets:
+                        skipped += 1
+                        continue
+                    imported_watches.append(store.add_activity_watch("youtube", target))
+                return ToolResult(
+                    tool_name=self.tool_id,
+                    success=True,
+                    metadata={
+                        "imported": len(imported_watches),
+                        "skipped": skipped,
+                        "invalid": invalid_count,
+                        "watches": imported_watches,
+                        "coverage": YOUTUBE_SUBSCRIPTIONS_COVERAGE,
+                    },
+                    content=(
+                        f"Imported {len(imported_watches)} YouTube channel(s) "
+                        f"({skipped} already watched, {invalid_count} invalid skipped). "
+                        f"First poll baselines existing uploads quietly. {YOUTUBE_SUBSCRIPTIONS_COVERAGE}"
+                    ),
+                )
+            if action == "watch_list":
+                watches = store.list_activity_watches()
+                lines = [
+                    f"{watch['id']}: {watch['kind']} {watch['target']}"
+                    + (f" — {watch['last_error']}" if watch["last_error"] else "")
+                    for watch in watches
+                ]
+                return ToolResult(
+                    tool_name=self.tool_id, success=True, metadata={"watches": watches},
+                    content="\n".join(lines) or "No activity watches are saved.",
+                )
+            if action == "watch_remove":
+                watch_id = str(params.get("watch_id") or "").strip()
+                if not watch_id:
+                    kind = str(params.get("watch_kind") or "")
+                    raw_target = str(params.get("target") or "")
+                    if kind and raw_target:
+                        norm = normalize_watch(kind, raw_target)
+                        match = next(
+                            (w for w in store.list_activity_watches() if w["kind"] == kind and w["target"] == norm),
+                            None,
+                        )
+                        if match is not None:
+                            watch_id = match["id"]
+                removed = bool(watch_id) and store.remove_activity_watch(watch_id)
+                return ToolResult(
+                    tool_name=self.tool_id, success=removed,
+                    content=f"Removed activity watch {watch_id}." if removed else "No watch with that ID or target. List watches first.",
+                )
             if action == "list_muted_updates":
                 topics = store.muted_update_topics()
                 return ToolResult(tool_name=self.tool_id, success=True, metadata={"topics": topics},

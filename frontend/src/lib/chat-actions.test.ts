@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatActionTarget, connectorFollowup, driveInventoryRequest, planChatTask, selectModelForTask } from './chat-actions';
+import { chatActionTarget, connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isLocalScriptCommand, planChatTask, selectModelForTask } from './chat-actions';
 import type { ModelInfo } from '../types';
 
 const MODELS: ModelInfo[] = [
@@ -41,6 +41,51 @@ describe('chatActionTarget', () => {
 });
 
 describe('planChatTask', () => {
+  it('routes saved activity watches to chat and targeted edits to the file agent', () => {
+    const route = (request: string) => planChatTask(request, {
+      actionMode: 'auto', autoSwitch: false, deepResearch: false,
+      models: MODELS, currentModel: MODELS[1].id,
+    });
+    expect(route('Notify me when https://www.youtube.com/@Example uploads a video').application).toBe('Tasks & Reminders');
+    expect(route('On Telegram if @example posts an update then update me').targetAgent).toBe('chat');
+    expect(route('Ping me if @sample messages me on Telegram').targetAgent).toBe('chat');
+    expect(route('List my activity watches').targetAgent).toBe('chat');
+    expect(route('Replace old with new in notes.txt').targetAgent).toBe('files');
+    expect(route('Add this line to notes.txt').targetAgent).toBe('files');
+    expect(route('Remove this line from notes.txt').targetAgent).toBe('files');
+    expect(route('Add a folder named Archive inside Projects').targetAgent).toBe('files');
+    expect(route('Remove file old.txt from Projects').targetAgent).toBe('files');
+    expect(chatActionTarget('Open YouTube and watch this video')).toBe('browser');
+  });
+
+  it('routes plain app update requests and the exact Multifunction.bat path without executing other scripts', () => {
+    expect(isAppUpdateRequest('update all apps')).toBe(true);
+    expect(isAppUpdateRequest('go to C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction.bat')).toBe(true);
+    expect(isAppUpdateRequest('goto "C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction.bat"')).toBe(true);
+    expect(isAppUpdateRequest('go to C:\\temp\\other.bat')).toBe(false);
+    expect(isAppUpdateRequest('goto "C:\\temp\\other.bat"')).toBe(false);
+    expect(isAppUpdateRequest('how do I update all apps?')).toBe(false);
+    const plan = planChatTask('update all apps', {
+      actionMode: 'auto', autoSwitch: true, deepResearch: false,
+      models: MODELS, currentModel: MODELS[1].id,
+    });
+    expect(plan.application).toBe('App Updates');
+    expect(plan.targetAgent).toBe('chat');
+    expect(isDirectWatchCommand('List my activity watches')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when my youtube account uploads a video')).toBe(true);
+    expect(isDirectWatchCommand('Stop watching @example')).toBe(true);
+    expect(isDirectWatchCommand("Don't notify me when the YouTube channel @Example uploads")).toBe(false);
+    expect(isDirectWatchCommand('Open YouTube and watch this video')).toBe(false);
+    expect(isLocalScriptCommand('List my scripts')).toBe(true);
+    expect(isLocalScriptCommand('Show options in Multifunction.bat')).toBe(true);
+    expect(isLocalScriptCommand('show blocked websites')).toBe(true);
+    expect(isLocalScriptCommand('which websites are blocked?')).toBe(true);
+    expect(isLocalScriptCommand('Run script safe echo')).toBe(true);
+    expect(isLocalScriptCommand("Don't run script Multifunction")).toBe(false);
+    expect(isLocalScriptCommand('He said "show blocked websites"')).toBe(false);
+    expect(isLocalScriptCommand('How do scripts work?')).toBe(false);
+  });
+
   it('keeps update preferences and explicit reminders in the tool-enabled chat', () => {
     const route = (request: string) => planChatTask(request, {
       actionMode: 'auto', autoSwitch: false, deepResearch: true,

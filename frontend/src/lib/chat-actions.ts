@@ -73,6 +73,50 @@ const INTERFACE_ACTION =
   /^(?:click|double[- ]?click|right[- ]?click|tap|press|type|scroll|navigate|visit|go\s+to|switch\s+to|pause|resume|mute|unmute|like|subscribe|close|minimize|maximize|focus)\b|\b(?:active\s+tab|current\s+window|address\s+bar|start\s+menu|taskbar|desktop\s+icon|full\s*screen|fullscreen|in\s+front\s+of\s+me|on\s+my\s+(?:desktop|laptop|screen))\b/i;
 const LOCAL_FILE_TASK =
   /\b(?:create|make|write|save|edit|append|open|delete|rename|move|copy)\s+(?:a\s+|the\s+)?(?:new\s+)?(?:text\s+)?(?:file|folder|directory|note|notes)\b|\b(?:create|make|write|save|open|delete|rename|move|copy)\b[^\n]*\b[\w.-]+\.(?:txt|md|py|json|csv|log|html|pdf)\b/i;
+const EXISTING_TEXT_EDIT =
+  /\b(?:edit|update|change|modify|replace|append|insert)\b[^\n]*\b(?:file|notes?|[\w.-]+\.(?:txt|md|py|js|ts|json|csv|log|html|toml|ya?ml|ini|cfg))\b|\b(?:add|insert|append|remove|delete)\s+(?:this\s+|the\s+|a\s+)?line\b[^\n]*\b(?:to|in|into|from)\b|\b(?:add|create|make|remove|delete)\s+(?:a\s+|the\s+)?(?:named\s+)?(?:file|folder|subfolder|directory)\b[^\n]*\b(?:in|inside|from)\b/i;
+
+const APP_UPDATE_REQUEST =
+  /^(?:(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2)|(?:go\s*to|run|open|execute)\s+['"]?C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction\.bat['"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?)[.!?]*$/i;
+
+export function isAppUpdateRequest(request: string): boolean {
+  return APP_UPDATE_REQUEST.test(stripLead(request));
+}
+
+export function isLocalScriptCommand(request: string): boolean {
+  const text = stripLead(request);
+  if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|document(?:ed)?|mention(?:ed|s)?|means?)\b|["“”'`]/i.test(text)) {
+    return false;
+  }
+  if (/^(?:(?:list|show|discover|scan|what(?:\s+are)?)\s+(?:all\s+)?(?:my\s+)?(?:local\s+)?scripts?(?:\s+(?:and\s+)?options?)?(?:\s+in\s+[A-Za-z0-9_ .:\\-]+)?|(?:list|show|discover|scan)\s+(?:the\s+)?options?\s+in\s+[A-Za-z0-9_ .-]+\.(?:bat|cmd|ps1))[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:show|list|what|which)\s+(?:my\s+)?(?:websites?|sites?|urls?)\s+(?:are\s+)?blocked[?.!]*$/i.test(text)
+    || /^(?:show|list)\s+(?:my\s+)?blocked\s+(?:websites?|sites?|urls?)[.!?]*$/i.test(text)) {
+    return true;
+  }
+  return /^(?:run|execute|start)\s+(?:script|multifunction|free\s+space\s+cleaner|yt\s+video\s+downloader|web\s+blocking|under\s+review)\b/i.test(text);
+}
+
+export function isDirectWatchCommand(request: string): boolean {
+  const text = stripLead(request);
+  if (/\b(?:don['’]?t|do\s+not|never|not\s+to|no\s+longer|without|stop\s+(?:notifying|alerting|pinging|updating)|what\s+if|suppose|hypothetically|maybe|might|could\s+i|should\s+i|would\s+you|how\s+(?:do|can|to)|for\s+example)\b/i.test(text)) {
+    return false;
+  }
+  if (/^(?:list|show|view)(?:\s+all)?(?:\s+my)?(?:\s+(?:youtube|telegram|activity))?\s+watches[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:remove|delete|stop|cancel)(?:\s+(?:the|my))?(?:\s+activity)?\s+watch\s+[a-f0-9]{6,32}[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:stop\s+watching|unwatch|remove\s+youtube\s+watch\s+(?:for\s+)?)\s*\S+[?.!]*$/i.test(text)
+    && /\byoutube\b|youtube\.com|@[\w.-]{3,30}|UC[A-Za-z0-9_-]{22}/i.test(text)) {
+    return true;
+  }
+  if (/\?$/.test(text)) return false;
+  return /^(?:(?:please|kindly)\s+)?(?:notify|alert|ping|tell|let|update)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:activity\s+)?watch\b|\bwatch\s+(?:@[\w.-]{3,30}|https:\/\/(?:www\.|m\.)?youtube\.com\/|UC[A-Za-z0-9_-]{22}|my\s+(?:youtube\s+)?(?:account|channel|subscriptions)\b|all\s+(?:my\s+)?(?:youtube\s+)?subscriptions\b)/i.test(text)
+    && /\byoutube\b|youtu\.be|youtube\.com|\buploads?\b|\bsubscriptions?\b/i.test(text);
+}
 const LAPTOP_FILES_SHARE_TASK =
   /\b(?:see|show|list|browse|find|search|check|read|access|inspect|count|tell|bring|look\s+(?:in|inside|at))\b[^\n]*\b(?:files?|folders?|directories|directory|subfolders?|desktop|documents|downloads|pictures|laptop|computer)\b|\b(?:how\s+(?:many|much)|tell|list|count)\s+(?:the\s+)?(?:folders?|files?|directories)\b|\b(?:check|open|list|read|find|inspect|bring|copy|move|delete|rename)\b[^\n]*(?:[A-Za-z]:\\|~\/)|\b(?:send|email|mail|share|forward)\b[^\n]*(?:\bto\s+\S+|\b[\w.-]+@[\w.-]+\.\w+)/i;
 const RESEARCH_CUES =
@@ -87,6 +131,12 @@ const REASONING_CUES =
   /\b(?:compare|contrast|trade-?off|architect|design|analyze|analyse|prove|derive|step\s+by\s+step|pros\s+and\s+cons|strategy|plan|why\s+does|evaluate)\b/i;
 const TASK_REMINDER_CUES =
   /\b(?:remind\s+me|set\s+a?\s*reminder|add\s+(?:a\s+)?(?:task|reminder)|(?:pending|remaining|active)\s+tasks?|my\s+(?:tasks?|reminders?)|(?:complete|finish|delete|remove|purge|permanently\s+delete)\s+(?:the\s+)?(?:task|reminder)|mark\s+[^\n]+\s+done|(?:don['’]?t|do\s+not|stop)\s+(?:updating\s+me|update\s+me|(?:giving|give|sending|send)\s+me\s+updates)|(?:mute|unmute|resume)\s+(?:\w+\s+){0,3}updates|muted\s+updates)\b/i;
+
+function isActivityWatch(text: string): boolean {
+  if (/\b(?:list|show|stop|remove|cancel)\b[^\n]*\b(?:activity watches|watches|watch alerts)\b/i.test(text)) return true;
+  return /\b(?:notify|alert|ping|tell|let|update|message)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:activity\s+)?watch\b|\bwatch\b[^\n]*\bfor\s+(?:new|updates?|uploads?|posts?|messages?)\b/i.test(text)
+    && /\b(?:youtube|telegram|channel|posts?|uploads?|messages?)\b|youtu\.be|t\.me/i.test(text);
+}
 
 const CONNECTOR_SOURCE =
   /\b(?:g\s?mail|inbox|e-?mails?|mailbox|mails?|google drive|google calendar|calendar|appointments?|meetings?|my drive|my schedule|my events|my documents|my notes|hacker news|connected sources|connectors?|data sources?)\b/i;
@@ -223,7 +273,8 @@ export function selectModelForTask(
 export function chatActionTarget(request: string): ChatActionTarget | null {
   const text = stripLead(request);
   if (!text) return null;
-  if (TASK_REMINDER_CUES.test(text) && !/\b(?:file|folder|window|browser|chrome)\b/i.test(text)) {
+  if (isAppUpdateRequest(request) || isLocalScriptCommand(request)) return null;
+  if (isActivityWatch(text) || (TASK_REMINDER_CUES.test(text) && !/\b(?:file|folder|window|browser|chrome)\b/i.test(text))) {
     return null;
   }
 
@@ -248,6 +299,8 @@ export function chatActionTarget(request: string): ChatActionTarget | null {
   if (connectorIntent(text) || RESEARCH_CUES.test(text)) {
     return null;
   }
+
+  if (!QUESTION_LEAD.test(text) && EXISTING_TEXT_EDIT.test(text)) return 'files';
 
   if (
     LAPTOP_FILES_SHARE_TASK.test(text) &&
@@ -316,7 +369,19 @@ export function planChatTask(
   const explicitAction =
     actionMode !== 'auto' ? actionMode : chatActionTarget(request);
 
-  if (actionMode === 'auto' && TASK_REMINDER_CUES.test(text) && !explicitAction) {
+  if (actionMode === 'auto' && isAppUpdateRequest(request)) {
+    return {
+      targetAgent: 'chat',
+      action: null,
+      runResearch: false,
+      taskKind: 'quick_chat',
+      application: 'App Updates',
+      model: currentModel,
+      reason: 'App Updates → Multifunction.bat Option 2',
+    };
+  }
+
+  if (actionMode === 'auto' && (TASK_REMINDER_CUES.test(text) || isActivityWatch(text)) && !explicitAction) {
     return {
       targetAgent: 'chat',
       action: null,
