@@ -471,6 +471,8 @@ Develop and commit on Test. Keep the Q&A file up to date with each change. Revie
 
 PR #16 passed the Ubuntu 22.04 Debian package check and the Windows ARM64 installer build. The wider CI run caught a stale Bash installer stub that created a binary named `jarvis` even though the installer expects `igris`. The original tested fixture changes were restored from history. The new revision still needs the hosted Bash check. Dependency audits and additional CI failures are tracked in issue #17.
 
+Dependabot PRs `#2`–`#9` were closed without merge and their remote branches were deleted so only `Master` and `Test` remain. Safe lockfile-only updates cleared all frontend audit findings (`es-toolkit` `1.54.0`, `hast-util-from-html` `2.1.0`, `parse5` `8.1.1`, `entities` `9.0.0`, `semver` `6.3.2`) and `ujson` (`6.1.0` in `uv.lock`) while keeping all audit gates intact. Clean disposable `npm@11.19.0 ci`, `check-audit.mjs` (0 vulnerabilities, 5/5 policy tests), 218 frontend tests, `tsc --noEmit`, `vite build`, and `uv lock --check` passed. `pillow==13.0.0` (`GHSA-rr9w-vmjp-9cg9`) has no upstream patch, and `transformers>=5.25.0` (`GHSA-p9cj-vqc4-6qf6`) is blocked because `datasets==5.0.1`, the pinned `litellm==1.109.1`, and `tokenizers==0.23.2` all require `huggingface-hub<2.0` while `transformers>=5.25.0` requires `huggingface-hub>=2.4.0`. Semgrep, Rust advisories, Python 3.11 f-string syntax, and `DEFAULT_TOOL_CAPABILITIES` parity remain open under issue #17.
+
 ## Remaining checks
 
 | Check | Evidence so far | What would close it |
