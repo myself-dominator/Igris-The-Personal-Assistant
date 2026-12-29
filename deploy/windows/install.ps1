@@ -300,7 +300,11 @@ if (Test-Path (Join-Path $srcDir '.git')) {
     # Preserve history without partial-clone lazy fetches from local sources,
     # which may themselves be shallow. Remote sources can omit old blobs.
     if ($repoUrl -like 'file://*' -or (Test-Path -LiteralPath $repoUrl -ErrorAction SilentlyContinue)) {
-        & $gitExe clone $repoUrl $srcDir
+        $localRepo = $repoUrl
+        if ($repoUrl -like 'file://*') {
+            $localRepo = ([Uri]$repoUrl).LocalPath
+        }
+        & $gitExe clone -- $localRepo $srcDir
     } else {
         & $gitExe clone --branch Test --filter=blob:none $repoUrl $srcDir
     }

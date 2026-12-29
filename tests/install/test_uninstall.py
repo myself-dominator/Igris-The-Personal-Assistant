@@ -51,7 +51,7 @@ def _populate_install(tmp_path: Path) -> tuple[Path, Path]:
     (data_home / "connectors" / "oauth.json").write_text("{}", encoding="utf-8")
     shim_dir = fake_home / ".local" / "bin"
     shim_dir.mkdir(parents=True)
-    shim = shim_dir / "jarvis"
+    shim = shim_dir / "igris"
     shim.write_text("shim", encoding="utf-8")
     return data_home, shim
 

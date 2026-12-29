@@ -483,9 +483,9 @@ def test_template_instantiation(scenario_harness: ScenarioHarness) -> None:
         agent = h.manager.create_from_template(tpl_id, name=f"from-{tpl_id}")
         config = agent["config"]
 
-        # Every template has a schedule_type and schedule_value
         assert "schedule_type" in config
-        assert "schedule_value" in config
+        if config["schedule_type"] != "manual":
+            assert "schedule_value" in config
         # Every template has a system_prompt
         assert "system_prompt" in config
         # Agent type should be set
