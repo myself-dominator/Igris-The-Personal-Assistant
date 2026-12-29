@@ -6,11 +6,45 @@ targets. Every report states explicitly what was tested and its boundaries.
 
 from __future__ import annotations
 
-import os
+import ctypes
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+
+def _windows_system32() -> Path:
+    """Resolve Windows System32 from the OS API without trusting os.environ."""
+    if sys.platform == "win32":
+        buf = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+        if 0 < length < len(buf):
+            candidate = Path(buf.value)
+            if candidate.is_dir():
+                return candidate
+    return Path(r"C:\Windows\System32")
+
+
+def _minimal_windows_env(
+    system32: Path,
+    *,
+    temp_dir: Path,
+    extra_path: Optional[Path] = None,
+) -> Dict[str, str]:
+    """Build a minimal allowlisted environment without cloning os.environ."""
+    system_root = str(system32.parent)
+    path_parts = ([str(extra_path)] if extra_path is not None else []) + [str(system32)]
+    tmp_str = str(temp_dir)
+    return {
+        "SystemRoot": system_root,
+        "WINDIR": system_root,
+        "COMSPEC": str(system32 / "cmd.exe"),
+        "PATHEXT": ".CMD;.BAT;.EXE",
+        "PATH": ";".join(path_parts),
+        "TEMP": tmp_str,
+        "TMP": tmp_str,
+    }
 
 from igris.functions.rust_bridge import sha256_bytes_hex, validate_script_entrypoint_arg
 from igris.tasks.app_updates import DEFAULT_BATCH_PATH, ONESHOT_FLAG as UPDATE_ALL_FLAG
@@ -99,27 +133,23 @@ def dry_run_app_updates(
             "exit /b 0\r\n",
             encoding="ascii",
         )
-        system32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
-        cmd_exe = os.path.join(system32, "cmd.exe")
-        env = dict(os.environ)
-        # Restrict child PATH strictly to the fake WinGet dir and System32.
-        env["PATH"] = str(tmp) + os.pathsep + system32
-        kwargs: Dict[str, Any] = {
-            "cwd": str(tmp),
-            "env": env,
-            "stdin": subprocess.DEVNULL,
-            "stdout": subprocess.PIPE,
-            "stderr": subprocess.PIPE,
-            "text": True,
-            "encoding": "utf-8",
-            "errors": "replace",
-            "timeout": timeout_seconds,
-        }
-        if hasattr(subprocess, "CREATE_NO_WINDOW"):
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        system32 = _windows_system32()
+        cmd_exe = system32 / "cmd.exe"
+        # Restrict child environment strictly to an allowlisted dict and System32 + fake WinGet dir.
+        env = _minimal_windows_env(system32, temp_dir=tmp, extra_path=tmp)
         proc = subprocess.run(
-            [cmd_exe, "/d", "/c", str(copied), UPDATE_ALL_FLAG],
-            **kwargs,
+            [str(cmd_exe), "/d", "/c", str(copied), UPDATE_ALL_FLAG],
+            cwd=str(tmp),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_seconds,
+            shell=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         captured_args = args_log.read_text(encoding="utf-8", errors="replace").strip() if args_log.exists() else ""
         calls = [line.casefold().split() for line in captured_args.splitlines()]
@@ -225,27 +255,33 @@ def dry_run_procedure(
             copied.write_bytes(raw)
             fixture = tmp / "hosts.fixture"
             fixture.write_text(fixture_hosts_content, encoding="utf-8")
-            ps = os.path.join(
-                os.environ.get("SystemRoot", r"C:\Windows"),
-                "System32",
-                "WindowsPowerShell",
-                "v1.0",
-                "powershell.exe",
-            )
-            kwargs: Dict[str, Any] = {
-                "stdin": subprocess.DEVNULL,
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.PIPE,
-                "text": True,
-                "encoding": "utf-8",
-                "errors": "replace",
-                "timeout": timeout_seconds,
-            }
-            if hasattr(subprocess, "CREATE_NO_WINDOW"):
-                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            system32 = _windows_system32()
+            ps = system32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+            env = _minimal_windows_env(system32, temp_dir=tmp)
             proc = subprocess.run(
-                [ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-File", str(copied), entrypoint_arg, "--hosts-file", str(fixture)],
-                **kwargs,
+                [
+                    str(ps),
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-File",
+                    str(copied),
+                    WEB_BLOCKING_LIST_FLAG,
+                    "--hosts-file",
+                    str(fixture),
+                ],
+                cwd=str(tmp),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_seconds,
+                shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             ok = proc.returncode == 0
             return {

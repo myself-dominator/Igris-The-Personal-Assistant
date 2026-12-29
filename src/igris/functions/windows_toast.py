@@ -24,7 +24,6 @@ import threading
 import time
 from typing import Any, Dict, Optional
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
 logger = logging.getLogger(__name__)
 
@@ -123,14 +122,29 @@ def _notification_url(notification_id: str) -> str:
     return f"http://127.0.0.1:8000/?notification={notification_id}"
 
 
+def _escape_xml(value: str) -> str:
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", value)
+    return (
+        cleaned.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+
+
 def _toast_xml(title: str, body: str, launch: str) -> bytes:
-    toast = ET.Element("toast", {"activationType": "protocol", "launch": launch} if launch else {})
-    visual = ET.SubElement(toast, "visual")
-    binding = ET.SubElement(visual, "binding", {"template": "ToastGeneric"})
-    for value in (title, body):
-        ET.SubElement(binding, "text").text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", value)
-    ET.SubElement(toast, "audio", {"silent": "true"})
-    return ET.tostring(toast, encoding="utf-8")
+    attrs = f' activationType="protocol" launch="{_escape_xml(launch)}"' if launch else ""
+    xml = (
+        f"<toast{attrs}>"
+        '<visual><binding template="ToastGeneric">'
+        f"<text>{_escape_xml(title)}</text>"
+        f"<text>{_escape_xml(body)}</text>"
+        "</binding></visual>"
+        '<audio silent="true" />'
+        "</toast>"
+    )
+    return xml.encode("utf-8")
 
 
 def send_native_toast(

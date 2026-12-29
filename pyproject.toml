@@ -32,6 +32,7 @@ dependencies = [
     "click>=8",
     "croniter>=2.0",
     "datasets>=5.0.1",
+    "defusedxml>=0.7.1",
     # PyArrow 26.0.1 fixes the bundled Brotli vulnerability (CVE-2026-111497).
     "pyarrow>=26.0.1",
     "ddgs>=9.11.4",

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlsplit
-from xml.etree import ElementTree
+from defusedxml import ElementTree
 
 import httpx
 
