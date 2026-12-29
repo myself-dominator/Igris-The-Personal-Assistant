@@ -14,13 +14,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from igris.tasks.activity_watches import (
+    WATCH_KINDS,
     YOUTUBE_SUBSCRIPTIONS_COVERAGE,
     classify_youtube_watch_target,
+    import_youtube_subscriptions,
     normalize_watch,
     parse_watch_request,
-    parse_youtube_subscription_import,
 )
+from igris.tasks.telegram_account import get_telegram_account_status
 from igris.tasks.app_updates import (
+    APP_UPDATE_SCOPE_SUMMARY,
     get_app_update_status,
     start_default_app_updates_async,
 )
@@ -30,7 +33,14 @@ from igris.functions.file_operations import create_file_exact, edit_file_exact
 from igris.functions.job_runner import JobManager
 from igris.functions.rust_bridge import rust_backend_active
 from igris.functions.script_procedures import ScriptProcedureStore
+from igris.functions.web_blocker import (
+    SUPPORTED_SCOPE,
+    apply_web_block_change,
+    find_web_blocker_scripts,
+    list_blocked_domains,
+)
 from igris.tasks.local_scripts import (
+    MULTIFUNCTION_SHA256,
     LocalScriptRunner,
     discover_scripts,
     get_local_script_status,
@@ -90,6 +100,20 @@ class WatchCreateRequest(BaseModel):
     target: str = ""
 
 
+class WatchUpdateRequest(BaseModel):
+    paused: bool
+
+
+class WatchBulkStateRequest(BaseModel):
+    paused: bool
+    kinds: Optional[list[str]] = None
+
+
+class BriefingSourceToggleRequest(BaseModel):
+    source: Literal["email", "calendar"]
+    enabled: bool
+
+
 class WatchCommandRequest(BaseModel):
     text: str
 
@@ -116,6 +140,13 @@ class ScriptRunRequest(BaseModel):
     params: Optional[Dict[str, str]] = None
     approval_id: str = ""
     dry_run: bool = False
+
+
+class WebBlockApplyRequest(BaseModel):
+    action: Literal["block", "unblock"]
+    domain: str
+    scope: str = SUPPORTED_SCOPE
+    approval_id: str = ""
 
 
 class ScriptProcedureRequest(BaseModel):
@@ -275,8 +306,10 @@ def create_tasks_router() -> APIRouter:
     def save_preferences(body: PersonalPreferencesRequest, request: Request) -> Dict[str, Any]:
         prefs = body.model_dump(exclude_none=True)
         voice = prefs.get("voice_id")
-        if voice is not None and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", voice):
-            raise HTTPException(status_code=400, detail="Enter a valid voice ID from your speech backend.")
+        if voice is not None and not re.fullmatch(
+            r"[a-zA-Z0-9_.-](?:[a-zA-Z0-9_. -]{0,98}[a-zA-Z0-9_.-])?", voice
+        ):
+            raise HTTPException(status_code=400, detail="Enter a valid voice ID or saved profile name from your speech backend.")
         start, end = prefs.get("quiet_start"), prefs.get("quiet_end")
         if start is not None or end is not None:
             clock = r"(?:[01]\d|2[0-3]):[0-5]\d"
@@ -418,6 +451,93 @@ def create_tasks_router() -> APIRouter:
         broadcast_task_event("tasks_updated", {"reason": "permanent_delete", "task_id": task_id})
         return {"status": "purged", "task_id": task_id}
 
+    def _watch_sources_status(store: TaskStore) -> Dict[str, Any]:
+        tg = get_telegram_account_status()
+        bridge = get_bridge_status(store)
+        muted = set(store.muted_update_topics())
+        return {
+            "youtube": {
+                "supported": True,
+                "adapter": "public_atom_feed",
+                "status": "ready",
+                "available": True,
+                "sender_only": False,
+                "detail": "Public uploads Atom feed (no API key or cookies required).",
+            },
+            "telegram": {
+                "supported": True,
+                "adapter": "telegram_account",
+                "status": tg["status"],
+                "available": bool(tg["available"]),
+                "telethon_installed": bool(tg["telethon_installed"]),
+                "session_present": bool(tg["session_present"]),
+                "credentials_configured": bool(tg["credentials_configured"]),
+                "permissions_ok": bool(tg["permissions_ok"]),
+                "detail": (
+                    "Personal Telegram account session is ready."
+                    if tg["available"]
+                    else f"Personal Telegram account status: {tg['status']}."
+                ),
+            },
+            "whatsapp": {
+                "supported": True,
+                "adapter": "windows_notification_bridge",
+                "status": bridge["state"],
+                "available": bool(bridge["delivery_supported"]),
+                "sender_only": True,
+                "detail": bridge["detail"] or "Sender-only via Windows notification bridge; message content is never stored.",
+            },
+            "instagram": {
+                "supported": True,
+                "adapter": "windows_notification_bridge",
+                "status": bridge["state"],
+                "available": bool(bridge["delivery_supported"]),
+                "sender_only": True,
+                "detail": bridge["detail"] or "Sender-only via Windows notification bridge; message content is never stored.",
+            },
+            "gmail": {
+                "live_tracking_supported": False,
+                "briefing_supported": True,
+                "briefing_enabled": "email" not in muted,
+                "detail": "Included in 1 PM / 9 PM IST briefings only. Real-time Gmail tracking is not implemented.",
+            },
+            "gcalendar": {
+                "live_tracking_supported": False,
+                "briefing_supported": True,
+                "briefing_enabled": "calendar" not in muted,
+                "detail": "Included in 1 PM / 9 PM IST briefings only. Real-time Calendar tracking is not implemented.",
+            },
+            "gdrive": {
+                "live_tracking_supported": False,
+                "briefing_supported": False,
+                "briefing_enabled": False,
+                "detail": "Sync and search only. Live Drive change tracking and briefing alerts are not implemented.",
+            },
+        }
+
+    def _watch_clarify_reply(watch_kind: str) -> str:
+        if watch_kind == "telegram":
+            return (
+                "Provide a Telegram @username, https://t.me/ link, or numeric peer ID, "
+                "and specify whether it is a channel (posts) or a private sender (messages)."
+            )
+        if watch_kind in {"telegram_channel", "telegram_sender"}:
+            return "Provide a valid Telegram @username, https://t.me/ link, or numeric peer ID."
+        if watch_kind == "whatsapp_sender":
+            return (
+                "Provide the exact WhatsApp sender display name as shown in Windows notifications. "
+                "WhatsApp tracking is sender-only via the Windows notification bridge."
+            )
+        if watch_kind == "instagram_sender":
+            return (
+                "Provide the exact Instagram sender display name as shown in Windows notifications. "
+                "Instagram tracking is sender-only via the Windows notification bridge."
+            )
+        return (
+            "Provide a valid public YouTube @handle, UC... channel ID, or HTTPS channel URL. "
+            f"{YOUTUBE_SUBSCRIPTIONS_COVERAGE}"
+        )
+
     @router.post("/v1/tasks/watches/command")
     async def run_watch_command(body: WatchCommandRequest, request: Request) -> Dict[str, Any]:
         parsed = parse_watch_request(body.text)
@@ -429,6 +549,7 @@ def create_tasks_router() -> APIRouter:
             watches = store.list_activity_watches()
             lines = [
                 f"- {w['id']}: {w['kind']} {w['target']}"
+                + (" [paused]" if w.get("paused") else "")
                 + (f" — {w['last_error']}" if w.get("last_error") else "")
                 for w in watches
             ]
@@ -437,31 +558,91 @@ def create_tasks_router() -> APIRouter:
                 "watches": watches,
                 "reply": "\n".join(lines) or "No activity watches are saved.",
             }
+        if action in {"watch_pause", "watch_resume"}:
+            paused = action == "watch_pause"
+            wid = parsed["watch_id"]
+            updated = store.set_activity_watch_paused(wid, paused)
+            if updated is None:
+                return {
+                    "handled": True,
+                    "updated": False,
+                    "reply": f"No activity watch found with ID {wid}.",
+                }
+            broadcast_task_event("tasks_updated", {"reason": "watch_updated", "watch_id": updated["id"]})
+            verb = "Paused" if paused else "Resumed"
+            note = " Baselines, resolved IDs, and seen history are preserved." if paused else ""
+            return {
+                "handled": True,
+                "updated": True,
+                "watch": updated,
+                "reply": f"{verb} {updated['kind']} watch for {updated['target']} (id={updated['id']}).{note}",
+            }
+        if action in {"watch_pause_target", "watch_resume_target"}:
+            paused = action == "watch_pause_target"
+            kinds = parsed.get("watch_kinds") or [parsed["watch_kind"]]
+            target = parsed["target"]
+            matches = store.find_activity_watches_by_target(target, kinds=kinds)
+            if not matches:
+                return {
+                    "handled": True,
+                    "updated": False,
+                    "reply": f"No watch found for {target}.",
+                }
+            if len(matches) > 1:
+                opts = ", ".join(f"{m['kind']} ({m['id']})" for m in matches)
+                return {
+                    "handled": True,
+                    "needs_clarification": True,
+                    "updated": False,
+                    "reply": f"Multiple watches match {target}: {opts}. Specify the watch ID or channel/sender type.",
+                }
+            updated = store.set_activity_watch_paused(matches[0]["id"], paused)
+            if updated is None:
+                return {"handled": True, "updated": False, "reply": f"No watch found for {target}."}
+            broadcast_task_event("tasks_updated", {"reason": "watch_updated", "watch_id": updated["id"]})
+            verb = "Paused" if paused else "Resumed"
+            note = " Baselines, resolved IDs, and seen history are preserved." if paused else ""
+            return {
+                "handled": True,
+                "updated": True,
+                "watch": updated,
+                "reply": f"{verb} {updated['kind']} watch for {updated['target']} (id={updated['id']}).{note}",
+            }
         if action == "watch_remove":
             wid = parsed["watch_id"]
             removed = store.remove_activity_watch(wid)
+            if removed:
+                broadcast_task_event("tasks_updated", {"reason": "watch_removed", "watch_id": wid})
             return {
                 "handled": True,
                 "removed": removed,
                 "reply": f"Removed activity watch {wid}." if removed else f"No activity watch found with ID {wid}.",
             }
         if action == "watch_remove_target":
-            kind, target = parsed["watch_kind"], parsed["target"]
-            match = next((w for w in store.list_activity_watches() if w["kind"] == kind and w["target"] == target), None)
-            removed = bool(match) and store.remove_activity_watch(match["id"])
+            kinds = parsed.get("watch_kinds") or [parsed["watch_kind"]]
+            target = parsed["target"]
+            matches = store.find_activity_watches_by_target(target, kinds=kinds)
+            if len(matches) > 1:
+                opts = ", ".join(f"{m['kind']} ({m['id']})" for m in matches)
+                return {
+                    "handled": True,
+                    "needs_clarification": True,
+                    "removed": False,
+                    "reply": f"Multiple watches match {target}: {opts}. Specify the watch ID to remove.",
+                }
+            removed = bool(matches) and store.remove_activity_watch(matches[0]["id"])
+            if removed:
+                broadcast_task_event("tasks_updated", {"reason": "watch_removed", "watch_id": matches[0]["id"]})
             return {
                 "handled": True,
                 "removed": removed,
-                "reply": f"Stopped watching {target}." if removed else f"No {kind} watch found for {target}.",
+                "reply": f"Stopped watching {target}." if removed else f"No watch found for {target}.",
             }
         if action == "watch_clarify":
             return {
                 "handled": True,
                 "needs_clarification": True,
-                "reply": (
-                    "Provide a valid public YouTube @handle, UC... channel ID, or HTTPS channel URL. "
-                    f"{YOUTUBE_SUBSCRIPTIONS_COVERAGE}"
-                ),
+                "reply": _watch_clarify_reply(str(parsed.get("watch_kind") or "youtube")),
             }
         kind, raw_target = parsed["watch_kind"], parsed["target"]
         if kind == "youtube":
@@ -482,24 +663,51 @@ def create_tasks_router() -> APIRouter:
                     "needs_import": True,
                     "reply": (
                         "Import your subscriptions using a Google Takeout subscriptions.csv, YouTube OPML export, "
-                        "or a pasted list of public channels (POST /v1/tasks/watches/import or ask me to import them). "
+                        "or a pasted list of public channels (POST /v1/tasks/watches/import or the Tracking tab in Data Sources). "
                         f"{YOUTUBE_SUBSCRIPTIONS_COVERAGE}"
                     ),
                 }
-        target = normalize_watch(kind, raw_target)
+        try:
+            target = normalize_watch(kind, raw_target)
+        except ValueError as exc:
+            return {"handled": True, "needs_clarification": True, "reply": str(exc)}
+        existing_ids = {w["id"] for w in store.list_activity_watches()}
         watch = store.add_activity_watch(kind, target)
+        created = watch["id"] not in existing_ids
+        broadcast_task_event("tasks_updated", {"reason": "watch_added" if created else "watch_reused", "watch_id": watch["id"]})
+        if not created and watch.get("paused"):
+            return {
+                "handled": True,
+                "watch": watch,
+                "created": False,
+                "reply": (
+                    f"A {kind} watch for {watch['target']} already exists (id={watch['id']}) and is currently paused. "
+                    f"Say 'Resume watch {watch['id']}' or check its box in Tracking to re-enable it."
+                ),
+            }
+        detail = (
+            " Existing uploads will be baselined silently on the first poll."
+            if kind == "youtube"
+            else " Telegram requires a locally signed-in personal account."
+            if kind.startswith("telegram_")
+            else " Sender-only via the Windows notification bridge; message content is never stored."
+        )
+        verb = "Saved" if created else "Already watching"
         return {
             "handled": True,
             "watch": watch,
-            "reply": (
-                f"Saved {kind} watch for {target} (id={watch['id']}). "
-                "Existing uploads will be baselined silently on the first poll."
-            ),
+            "created": created,
+            "reply": f"{verb} {kind} watch for {watch['target']} (id={watch['id']}).{detail}",
         }
 
     @router.get("/v1/tasks/watches")
     async def list_watches(request: Request) -> Dict[str, Any]:
-        return {"watches": _get_task_store(request).list_activity_watches()}
+        store = _get_task_store(request)
+        return {
+            "watches": store.list_activity_watches(),
+            "sources": _watch_sources_status(store),
+            "coverage": YOUTUBE_SUBSCRIPTIONS_COVERAGE,
+        }
 
     @router.post("/v1/tasks/watches")
     async def create_watch(body: WatchCreateRequest, request: Request) -> Dict[str, Any]:
@@ -507,36 +715,59 @@ def create_tasks_router() -> APIRouter:
             target = normalize_watch(body.kind, body.target)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        watch = _get_task_store(request).add_activity_watch(body.kind, target)
-        return {"watch": watch}
+        store = _get_task_store(request)
+        existing_ids = {w["id"] for w in store.list_activity_watches()}
+        watch = store.add_activity_watch(body.kind, target)
+        created = watch["id"] not in existing_ids
+        broadcast_task_event("tasks_updated", {"reason": "watch_added" if created else "watch_reused", "watch_id": watch["id"]})
+        return {"watch": watch, "created": created}
+
+    @router.patch("/v1/tasks/watches/{watch_id}")
+    async def update_watch(watch_id: str, body: WatchUpdateRequest, request: Request) -> Dict[str, Any]:
+        updated = _get_task_store(request).set_activity_watch_paused(watch_id, body.paused)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Activity watch not found")
+        broadcast_task_event("tasks_updated", {"reason": "watch_updated", "watch_id": watch_id})
+        return {"watch": updated}
+
+    @router.post("/v1/tasks/watches/bulk-state")
+    async def bulk_update_watches(body: WatchBulkStateRequest, request: Request) -> Dict[str, Any]:
+        kinds = None
+        if body.kinds:
+            invalid = [k for k in body.kinds if k not in WATCH_KINDS]
+            if invalid:
+                raise HTTPException(status_code=400, detail=f"Unsupported watch kind(s): {', '.join(invalid)}")
+            kinds = list(body.kinds)
+        updated = _get_task_store(request).set_activity_watches_paused(body.paused, kinds=kinds)
+        broadcast_task_event("tasks_updated", {"reason": "watch_bulk_updated"})
+        return {"updated": updated, "paused": body.paused}
+
+    @router.put("/v1/tasks/watches/briefing-sources")
+    async def toggle_briefing_source(body: BriefingSourceToggleRequest, request: Request) -> Dict[str, Any]:
+        store = _get_task_store(request)
+        store.set_update_topic_muted(body.source, not body.enabled)
+        broadcast_task_event("tasks_updated", {"reason": "briefing_source_updated"})
+        return {
+            "source": body.source,
+            "enabled": body.enabled,
+            "sources": _watch_sources_status(store),
+        }
 
     @router.post("/v1/tasks/watches/import")
     async def import_watches(body: WatchImportRequest, request: Request) -> Dict[str, Any]:
         try:
-            targets, invalid = parse_youtube_subscription_import(body.subscriptions_text)
+            result = import_youtube_subscriptions(_get_task_store(request), body.subscriptions_text)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        store = _get_task_store(request)
-        existing = {w["target"] for w in store.list_activity_watches() if w["kind"] == "youtube"}
-        imported = []
-        skipped = 0
-        for target in targets:
-            if target in existing:
-                skipped += 1
-                continue
-            imported.append(store.add_activity_watch("youtube", target))
-        return {
-            "imported": len(imported),
-            "skipped": skipped,
-            "invalid": invalid,
-            "watches": imported,
-            "coverage": YOUTUBE_SUBSCRIPTIONS_COVERAGE,
-        }
+        if result["imported"] > 0:
+            broadcast_task_event("tasks_updated", {"reason": "watches_imported"})
+        return result
 
     @router.delete("/v1/tasks/watches/{watch_id}")
     async def delete_watch(watch_id: str, request: Request) -> Dict[str, Any]:
         if not _get_task_store(request).remove_activity_watch(watch_id):
             raise HTTPException(status_code=404, detail="Activity watch not found")
+        broadcast_task_event("tasks_updated", {"reason": "watch_removed", "watch_id": watch_id})
         return {"removed": True, "id": watch_id}
 
     @router.get("/v1/tasks/app-updates/status")
@@ -591,7 +822,50 @@ def create_tasks_router() -> APIRouter:
                 ),
             )
             return {"status": job["status"], "started": True, "dry_run": True, "job_id": job["id"], "job": job}
-        return start_default_app_updates_async(publish_fn=publish_fn)
+        proc_store = getattr(request.app.state, "procedure_store", None)
+        if proc_store is not None:
+            proc = proc_store.get_procedure("update_all_apps")
+            if proc is None or not proc.enabled:
+                return {
+                    "ok": False,
+                    "status": "unreviewed_recipe",
+                    "started": False,
+                    "message": "App updates cannot run because reviewed procedure `update_all_apps` is absent or disabled.",
+                }
+            if (
+                proc.script_name.casefold() != "multifunction.bat"
+                or proc.reviewed_sha256.casefold() != MULTIFUNCTION_SHA256.casefold()
+            ):
+                return {
+                    "ok": False,
+                    "status": "unreviewed_change",
+                    "started": False,
+                    "message": "App updates blocked: `update_all_apps` no longer matches the reviewed Multifunction.bat hash.",
+                }
+        res = start_default_app_updates_async(publish_fn=publish_fn)
+        if res.get("status") == "started" and isinstance(res.get("message"), str):
+            res = {**res, "scope": "winget_all", "message": f"{res['message']} {APP_UPDATE_SCOPE_SUMMARY}"}
+        return res
+
+    @router.get("/v1/tasks/web-blocker/status")
+    async def web_blocker_status() -> Dict[str, Any]:
+        return {
+            "scope": SUPPORTED_SCOPE,
+            "compatible_scripts": find_web_blocker_scripts(),
+            "blocked_domains": list_blocked_domains(),
+        }
+
+    @router.post("/v1/tasks/web-blocker/apply")
+    async def web_blocker_apply(body: WebBlockApplyRequest, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        return await asyncio.to_thread(
+            apply_web_block_change,
+            body.action,
+            body.domain,
+            scope=body.scope,
+            approval_id=body.approval_id,
+            approval_store=_get_approval_store(request),
+        )
 
     @router.get("/v1/tasks/scripts")
     async def list_local_scripts(request: Request) -> Dict[str, Any]:
@@ -697,7 +971,8 @@ def create_tasks_router() -> APIRouter:
                 (
                     p
                     for p in proc_store.list_procedures()
-                    if p.script_name.casefold() == body.script_name.casefold()
+                    if p.enabled
+                    and p.script_name.casefold() == body.script_name.casefold()
                     and p.option_id.casefold() == body.option_id.casefold()
                 ),
                 None,
@@ -847,14 +1122,32 @@ def create_tasks_router() -> APIRouter:
         request: Request,
         kind: Optional[str] = None,
         limit: int = 20,
+        before: Optional[str] = None,
     ) -> Dict[str, Any]:
         store = _get_task_store(request)
-        notifs = store.list_notifications(kind=kind, limit=limit)
+        page_size = max(1, min(limit, 100))
+        notifs = store.list_notifications(kind=kind, limit=page_size + 1, before=before)
         return {
-            "notifications": notifs,
+            "notifications": notifs[:page_size],
+            "next_cursor": notifs[page_size - 1]["id"] if len(notifs) > page_size else None,
             "next_briefing_ist": next_briefing_ist(),
             "channels": get_channel_status(),
         }
+
+    @router.get("/v1/tasks/notifications/{notif_id}")
+    async def get_notification(notif_id: str, request: Request) -> Dict[str, Any]:
+        notification = _get_task_store(request).notification(notif_id)
+        if notification is None:
+            raise HTTPException(status_code=404, detail="Notification not found")
+        return notification
+
+    @router.post("/v1/tasks/notifications/{notif_id}/important")
+    async def mark_notification_important(notif_id: str, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        if not _get_task_store(request).mark_notification_important(notif_id):
+            raise HTTPException(status_code=404, detail="Notification not found")
+        broadcast_task_event("tasks_updated", {"reason": "notification_important"})
+        return {"id": notif_id, "important": True}
 
     @router.post("/v1/tasks/notifications/{notif_id}/ack")
     async def acknowledge_notification(notif_id: str, request: Request) -> Dict[str, Any]:

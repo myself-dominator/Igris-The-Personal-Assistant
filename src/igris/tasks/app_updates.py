@@ -38,12 +38,47 @@ _WINGET_CANCELLED_CODES = frozenset({1223, 5, 0x8A150036, -1978335178})
 _REBOOT_REQUIRED_CODES = frozenset({3010, 1641})
 _WINGET_EXIT_RE = re.compile(r"(?m)^IGRIS_WINGET_EXIT=(-?\d+)\s*$")
 
+APP_UPDATE_SCOPE_SUMMARY = (
+    "Scope: WinGet-managed packages (including Microsoft Store packages indexed by WinGet's "
+    "msstore source) via Multifunction.bat option 2. Non-WinGet Microsoft Store apps, drivers, "
+    "and Windows Updates are outside WinGet."
+)
 _PLAIN_UPDATE_RE = re.compile(
     r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
     r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
-    r"(?:(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)"
-    r"|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2))"
-    r"[.!?]*$",
+    r"(?:(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?(?:installed\s+|windows\s+|pc\s+|laptop\s+)?)?"
+    r"(?:apps?|applications?|software|programs?|packages?)"
+    r"|(?:update|upgrade)\s+everything\s+on\s+my\s+(?:laptop|pc|computer)"
+    r"|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2)"
+    r"|use\s+multifunction(?:\.bat)?\s+to\s+(?:update|upgrade)(?:\s+all)?(?:\s+apps?)?)"
+    r"[.!]*$",
+    re.IGNORECASE,
+)
+_POLITE_QUESTION_UPDATE_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:can|could|would)\s+you\s+(?:please\s+)?"
+    r"(?:(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?(?:installed\s+|windows\s+|pc\s+|laptop\s+)?)?"
+    r"(?:apps?|applications?|software|programs?|packages?)"
+    r"|(?:update|upgrade)\s+everything\s+on\s+my\s+(?:laptop|pc|computer)"
+    r"|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2))\?$",
+    re.IGNORECASE,
+)
+_CHECK_UPDATES_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
+    r"(?:check(?:\s+for)?|list|show)\s+(?:available\s+)?(?:app|application|software|program|winget)\s+updates?"
+    r"[?.!]*$",
+    re.IGNORECASE,
+)
+_MSSTORE_UPDATE_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
+    r"(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?)?(?:microsoft\s+store|ms\s*store|windows\s+store)\s+apps?"
+    r"[.!]*$",
+    re.IGNORECASE,
+)
+_NEGATED_OR_HOWTO_RE = re.compile(
+    r"\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said)\b",
     re.IGNORECASE,
 )
 _BATCH_PATH_RE = re.compile(
@@ -52,7 +87,7 @@ _BATCH_PATH_RE = re.compile(
     r"(?:go\s*to|run|open|execute)\s+['\"]?"
     r"(C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction\.bat)"
     r"['\"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?"
-    r"[.!?]*$",
+    r"[.!]*$",
     re.IGNORECASE,
 )
 
@@ -63,12 +98,176 @@ _EXEC_LOCK = threading.Lock()
 _LAST_RESULT: Dict[str, Any] = {"status": "idle"}
 
 
-def is_app_update_request(text: str) -> bool:
-    """Return True only for plain app-update requests or the exact Multifunction.bat path."""
+def parse_app_update_intent(text: str) -> Optional[str]:
+    """Classify app-update intent into ``'check'``, ``'msstore'``, ``'all'``, or ``None``."""
     cleaned = " ".join((text or "").strip().split())
-    if not cleaned:
-        return False
-    return bool(_PLAIN_UPDATE_RE.fullmatch(cleaned) or _BATCH_PATH_RE.fullmatch(cleaned))
+    if not cleaned or _NEGATED_OR_HOWTO_RE.search(cleaned):
+        return None
+    if _CHECK_UPDATES_RE.fullmatch(cleaned):
+        return "check"
+    if _MSSTORE_UPDATE_RE.fullmatch(cleaned):
+        return "msstore"
+    if _PLAIN_UPDATE_RE.fullmatch(cleaned) or _POLITE_QUESTION_UPDATE_RE.fullmatch(cleaned) or _BATCH_PATH_RE.fullmatch(cleaned):
+        return "all"
+    return None
+
+
+def is_app_update_request(text: str) -> bool:
+    """Return True for full app-update requests or the exact Multifunction.bat path."""
+    return parse_app_update_intent(text) == "all"
+
+
+def _resolve_winget_exe() -> Optional[str]:
+    import shutil
+
+    found = shutil.which("winget")
+    if found:
+        return found
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    if local_app:
+        candidate = Path(local_app) / "Microsoft" / "WindowsApps" / "winget.exe"
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def check_app_updates(
+    *,
+    timeout_seconds: float = 120.0,
+    exec_fn: Optional[Callable[[list[str], float], Tuple[int, str, str, bool]]] = None,
+) -> Dict[str, Any]:
+    """Perform a read-only WinGet upgrade check without modifying installed apps."""
+    winget = _resolve_winget_exe() if exec_fn is None else "winget"
+    if not winget:
+        return {
+            "ok": False,
+            "status": "winget_missing",
+            "scope": "winget_check_only",
+            "message": "WinGet was not found on this system. Install or update Microsoft App Installer to check app updates.",
+        }
+    cmd = [winget, "upgrade", "--accept-source-agreements", "--disable-interactivity"]
+    if exec_fn is not None:
+        rc, stdout, stderr, timed_out = exec_fn(cmd, timeout_seconds)
+    else:
+        rc, stdout, stderr, timed_out = _execute_bounded(cmd, timeout_seconds=timeout_seconds)
+    if timed_out:
+        return {
+            "ok": False,
+            "status": "timed_out",
+            "scope": "winget_check_only",
+            "message": f"Read-only WinGet update check timed out after {int(timeout_seconds)}s. No apps were modified.",
+        }
+    status, title, body, effective_rc = classify_winget_result(rc, stdout, stderr)
+    if status == "completed":
+        listing = _truncate_summary(stdout, limit=500)
+        message = (
+            f"Read-only WinGet update check finished (no apps were modified). {listing or body}\n"
+            f"{APP_UPDATE_SCOPE_SUMMARY}"
+        )
+        return {"ok": True, "status": "completed", "exit_code": effective_rc, "scope": "winget_check_only", "message": message}
+    return {
+        "ok": status == "no_updates",
+        "status": status,
+        "exit_code": effective_rc,
+        "scope": "winget_check_only",
+        "message": f"{body} (No apps were modified.)\n{APP_UPDATE_SCOPE_SUMMARY}",
+    }
+
+
+def run_msstore_app_updates(
+    *,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    lock_path: Optional[Path] = None,
+    exec_fn: Optional[Callable[[list[str], float], Tuple[int, str, str, bool]]] = None,
+    publish_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Update only WinGet's ``msstore`` source with the same lock as full updates."""
+    if not _EXEC_LOCK.acquire(blocking=False):
+        return {
+            "ok": False,
+            "status": "already_running",
+            "started": False,
+            "scope": "winget_msstore",
+            "message": "An app update job is already running.",
+        }
+    lock_handle = None
+    try:
+        resolved_lock = Path(lock_path) if lock_path else (get_config_dir() / LOCK_FILE_NAME)
+        lock_handle = _acquire_file_lock(resolved_lock)
+        if lock_handle is None:
+            return {
+                "ok": False,
+                "status": "already_running",
+                "started": False,
+                "scope": "winget_msstore",
+                "message": "An app update job is already running in another process.",
+            }
+
+        winget = _resolve_winget_exe() if exec_fn is None else "winget"
+        if not winget:
+            res = {
+                "ok": False,
+                "status": "winget_missing",
+                "started": False,
+                "scope": "winget_msstore",
+                "message": (
+                    "WinGet was not found on this system, so Microsoft Store packages could not be updated automatically. "
+                    "Open Microsoft Store → Library → Get updates."
+                ),
+            }
+            _set_last_result(res)
+            return res
+
+        cmd = [
+            winget,
+            "upgrade",
+            "--all",
+            "--source",
+            "msstore",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+            "--silent",
+        ]
+        _set_last_result({"status": "running", "started": True, "scope": "winget_msstore"})
+        start = time.monotonic()
+        if exec_fn is not None:
+            rc, stdout, stderr, timed_out = exec_fn(cmd, timeout_seconds)
+        else:
+            rc, stdout, stderr, timed_out = _execute_bounded(cmd, timeout_seconds=timeout_seconds)
+        duration = round(time.monotonic() - start, 2)
+        scope_note = (
+            "Scope: WinGet `msstore` source only. Non-WinGet Microsoft Store apps must be updated in "
+            "Microsoft Store → Library → Get updates."
+        )
+        if timed_out:
+            status, title, effective_rc = "timed_out", "Microsoft Store updates timed out", 124
+            body = f"Store-scoped WinGet update exceeded {int(timeout_seconds)}s and was stopped. {scope_note}"
+        else:
+            status, title, body, effective_rc = classify_winget_result(rc, stdout, stderr)
+            body = f"{body} {scope_note}"
+        if publish_fn is not None:
+            publish_fn(
+                title=title,
+                body=body,
+                status=status,
+                speak_text=title,
+                metadata={"scope": "winget_msstore", "exit_code": effective_rc, "duration_seconds": duration},
+            )
+        result = {
+            "ok": status in {"completed", "no_updates"},
+            "status": status,
+            "started": True,
+            "exit_code": effective_rc,
+            "scope": "winget_msstore",
+            "duration_seconds": duration,
+            "message": body,
+        }
+        _set_last_result(result)
+        return result
+    finally:
+        _release_file_lock(lock_handle)
+        _EXEC_LOCK.release()
 
 
 def _truncate_summary(text: str, *, limit: int = 320) -> str:
@@ -301,6 +500,7 @@ class AppUpdateRunner:
         publish_fn: Optional[Callable[..., Dict[str, Any]]] = None,
         exec_fn: Optional[Callable[[list[str], float], Tuple[int, str, str, bool]]] = None,
         command_builder: Optional[Callable[[Path], list[str]]] = None,
+        expected_sha256: Optional[str] = None,
     ) -> None:
         self._batch_path = Path(batch_path)
         self._lock_path = Path(lock_path) if lock_path else (get_config_dir() / LOCK_FILE_NAME)
@@ -308,6 +508,7 @@ class AppUpdateRunner:
         self._publish_fn = publish_fn
         self._exec_fn = exec_fn
         self._command_builder = command_builder or _default_build_cmd
+        self._expected_sha256 = expected_sha256.strip().casefold() if expected_sha256 else None
 
     def _emit(
         self,
@@ -352,6 +553,19 @@ class AppUpdateRunner:
                 }
 
             validation_error = _validate_batch_file(self._batch_path)
+            if validation_error is None and self._expected_sha256:
+                import hashlib
+
+                try:
+                    actual_sha = hashlib.sha256(self._batch_path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    validation_error = f"Could not verify update script hash: {exc}"
+                else:
+                    if actual_sha != self._expected_sha256:
+                        validation_error = (
+                            f"{self._batch_path.name} changed since it was reviewed "
+                            "(pinned SHA-256 mismatch); re-review before executing."
+                        )
             if validation_error is not None:
                 result = {
                     "status": "failed",
@@ -450,11 +664,14 @@ def run_default_app_updates(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     _preclaimed: bool = False,
 ) -> Dict[str, Any]:
-    """Dispatch the fixed Multifunction.bat option 2 one-shot update."""
+    """Dispatch the fixed, hash-pinned Multifunction.bat option 2 one-shot update."""
+    from igris.tasks.local_scripts import MULTIFUNCTION_SHA256
+
     runner = AppUpdateRunner(
         batch_path=DEFAULT_BATCH_PATH,
         timeout_seconds=timeout_seconds,
         publish_fn=publish_fn,
+        expected_sha256=MULTIFUNCTION_SHA256,
     )
     return runner.run(_preclaimed=_preclaimed)
 
@@ -499,13 +716,17 @@ def start_default_app_updates_async(
 
 
 __all__ = [
+    "APP_UPDATE_SCOPE_SUMMARY",
     "AppUpdateRunner",
     "DEFAULT_BATCH_PATH",
     "DEFAULT_TIMEOUT_SECONDS",
     "ONESHOT_FLAG",
+    "check_app_updates",
     "classify_winget_result",
     "get_app_update_status",
     "is_app_update_request",
+    "parse_app_update_intent",
     "run_default_app_updates",
+    "run_msstore_app_updates",
     "start_default_app_updates_async",
 ]

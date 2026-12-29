@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../types';
 import { connectorFollowup } from './chat-actions';
-import { scopeChatTopic } from './chat-topic';
+import { recentChatContext, scopeChatTopic } from './chat-topic';
 
 function history(...contents: string[]): ChatMessage[] {
   return contents.map((content, index) => ({
@@ -10,6 +10,13 @@ function history(...contents: string[]): ChatMessage[] {
 }
 
 describe('chat topic boundaries', () => {
+  it('keeps previous topics and answers in model context when routing switches subjects', () => {
+    const messages = history('Tell me about Dune', 'Arrakis is the setting.', 'What about Doomsday?', ' ', 'Which planet did you mention earlier?');
+    expect(scopeChatTopic(messages).messages[0].content).toBe('What about Doomsday?');
+    expect(recentChatContext(messages).map((message) => message.content)).toEqual([
+      'Tell me about Dune', 'Arrakis is the setting.', 'What about Doomsday?', 'Which planet did you mention earlier?',
+    ]);
+  });
   it('switches from Dune to Doomsday and carries only the news intent', () => {
     const result = scopeChatTopic(history('Tell me the latest news about Dune', 'Dune news.', 'What about Doomsday?'));
     expect(result.messages.map((message) => message.content)).toEqual(['What about Doomsday?']);

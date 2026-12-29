@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -151,6 +152,7 @@ class ApprovalStore:
         if not db_path:
             db_path = str(get_config_dir() / "approvals.db")
         self._db_path = db_path
+        self._lock = threading.RLock()
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
         self._conn.execute("PRAGMA busy_timeout=15000")
@@ -277,6 +279,41 @@ class ApprovalStore:
             (STATUS_APPROVED,),
         ).fetchall()
         return [PendingAction.from_row(r) for r in rows]
+
+    def claim_approved_action(
+        self,
+        action_id: str,
+        *,
+        action_type: str,
+        permission_key: str,
+    ) -> Optional[PendingAction]:
+        """Atomically consume a single non-expired approved action (prevents replay).
+
+        Returns the claimed ``PendingAction`` (with ``status='executed'``) only
+        when the row existed with matching ``action_type``, ``permission_key``,
+        ``status='approved'``, and ``expires_at > now``. Returns ``None`` on
+        missing, denied, expired, mismatched, or already-claimed approvals.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE pending_actions "
+                "SET status = ?, decision_at = COALESCE(decision_at, ?) "
+                "WHERE id = ? AND status = ? AND action_type = ? "
+                "AND permission_key = ? AND expires_at > ?",
+                (
+                    STATUS_EXECUTED,
+                    now,
+                    action_id,
+                    STATUS_APPROVED,
+                    action_type,
+                    permission_key,
+                    now,
+                ),
+            )
+            if cur.rowcount != 1:
+                return None
+        return self.get_action(action_id)
 
     def update_status(
         self,

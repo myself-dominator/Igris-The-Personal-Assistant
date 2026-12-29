@@ -77,10 +77,24 @@ const EXISTING_TEXT_EDIT =
   /\b(?:edit|update|change|modify|replace|append|insert)\b[^\n]*\b(?:file|notes?|[\w.-]+\.(?:txt|md|py|js|ts|json|csv|log|html|toml|ya?ml|ini|cfg))\b|\b(?:add|insert|append|remove|delete)\s+(?:this\s+|the\s+|a\s+)?line\b[^\n]*\b(?:to|in|into|from)\b|\b(?:add|create|make|remove|delete)\s+(?:a\s+|the\s+)?(?:named\s+)?(?:file|folder|subfolder|directory)\b[^\n]*\b(?:in|inside|from)\b/i;
 
 const APP_UPDATE_REQUEST =
-  /^(?:(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2)|(?:go\s*to|run|open|execute)\s+['"]?C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction\.bat['"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?)[.!?]*$/i;
+  /^(?:(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?(?:installed\s+|windows\s+|pc\s+|laptop\s+)?)?(?:apps?|applications?|software|programs?|packages?)|(?:update|upgrade)\s+everything\s+on\s+my\s+(?:laptop|pc|computer)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2)|use\s+multifunction(?:\.bat)?\s+to\s+(?:update|upgrade)(?:\s+all)?(?:\s+apps?)?|(?:go\s*to|run|open|execute)\s+['"]?C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction\.bat['"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?)[.!]*$/i;
+const POLITE_QUESTION_APP_UPDATE =
+  /^(?:can|could|would)\s+you\s+(?:please\s+)?(?:(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?(?:installed\s+|windows\s+|pc\s+|laptop\s+)?)?(?:apps?|applications?|software|programs?|packages?)|(?:update|upgrade)\s+everything\s+on\s+my\s+(?:laptop|pc|computer)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2))\?$/i;
 
 export function isAppUpdateRequest(request: string): boolean {
-  return APP_UPDATE_REQUEST.test(stripLead(request));
+  const text = stripLead(request);
+  if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|microsoft\s+store|ms\s*store|windows\s+store)\b/i.test(text)) {
+    return false;
+  }
+  return APP_UPDATE_REQUEST.test(text) || POLITE_QUESTION_APP_UPDATE.test(request.trim().replace(/^(?:(?:hey|hi|hello)\s+)?(?:jarvis|igris)[,:\s]*/i, ''));
+}
+
+export function isWebBlockCommand(request: string): boolean {
+  const text = stripLead(request);
+  if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said|tutorial|for\s+example)\b/i.test(text) || /["“”'`]/.test(text) || /\?$/.test(text)) {
+    return false;
+  }
+  return /^(?:(?:use\s+(?:my\s+)?(?:web\s*blocker(?:\.ps1)?|web\s+blocking(?:\.ps1)?|hosts(?:\s+file)?)\s+(?:to\s+)?)?(?:block|unblock)\b|(?:remove|delete)\s+\S+\s+from\s+(?:my\s+)?(?:blocked\s+)?(?:websites?|sites?|urls?|domains?|block\s*list)\b)/i.test(text);
 }
 
 export function isLocalScriptCommand(request: string): boolean {
@@ -117,7 +131,21 @@ export function isLocalScriptCommand(request: string): boolean {
     || /^(?:show|list)\s+(?:my\s+)?blocked\s+(?:websites?|sites?|urls?)[.!?]*$/i.test(text)) {
     return true;
   }
-  return /^(?:run|execute|start)\s+(?:script|multifunction|free\s+space\s+cleaner|yt\s+video\s+downloader|web\s+blocking|under\s+review)\b/i.test(text);
+  if (/^(?:check(?:\s+for)?|list|show)\s+(?:available\s+)?(?:app|application|software|program|winget)\s+updates?[?.!]*$/i.test(text)
+    || /^(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?)?(?:microsoft\s+store|ms\s*store|windows\s+store)\s+apps?[.!?]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:(?:find|locate|search\s+for)\s+(?:a\s+|the\s+|my\s+)?scripts?\s+(?:to|for|that)\s+|which\s+scripts?\s+(?:can\s+|does\s+)?|do\s+i\s+have\s+(?:a\s+)?scripts?\s+(?:to|for|that)\s+).+[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (isWebBlockCommand(request)) {
+    return true;
+  }
+  if (/^(?:clean|wipe|clear)\s+(?:free\s+space|user\s+temp|windows\s+temp|thumbnail\s+cache)\b/i.test(text)
+    || /^download\s+(?:this\s+|the\s+)?(?:youtube|yt)\s+video\b/i.test(text)) {
+    return true;
+  }
+  return /^(?:run|execute|start)\s+(?:script|multifunction|free\s+space\s+cleaner|yt\s+video\s+downloader|web\s+blocking|web\s*blocker|under\s+review)\b/i.test(text);
 }
 
 export function isDirectWatchCommand(request: string): boolean {
@@ -125,19 +153,30 @@ export function isDirectWatchCommand(request: string): boolean {
   if (/\b(?:don['’]?t|do\s+not|never|not\s+to|no\s+longer|without|stop\s+(?:notifying|alerting|pinging|updating)|what\s+if|suppose|hypothetically|maybe|might|could\s+i|should\s+i|would\s+you|how\s+(?:do|can|to)|for\s+example)\b/i.test(text)) {
     return false;
   }
-  if (/^(?:list|show|view)(?:\s+all)?(?:\s+my)?(?:\s+(?:youtube|telegram|activity))?\s+watches[?.!]*$/i.test(text)) {
+  if (/^(?:list|show|view)(?:\s+all)?(?:\s+my)?(?:\s+(?:youtube|telegram|whatsapp|instagram|activity|tracking))?\s+(?:watches|tracking(?:\s+targets)?)[?.!]*$/i.test(text)) {
     return true;
   }
-  if (/^(?:remove|delete|stop|cancel)(?:\s+(?:the|my))?(?:\s+activity)?\s+watch\s+[a-f0-9]{6,32}[?.!]*$/i.test(text)) {
+  if (/^(?:pause|resume|unpause|remove|delete|stop|cancel)(?:\s+(?:the|my))?(?:\s+(?:youtube|telegram|whatsapp|instagram|activity))?\s+watch\s+[a-f0-9]{6,32}[?.!]*$/i.test(text)) {
     return true;
   }
-  if (/^(?:stop\s+watching|unwatch|remove\s+youtube\s+watch\s+(?:for\s+)?)\s*\S+[?.!]*$/i.test(text)
+  if (/^(?:pause|resume|unpause|stop|remove|delete|cancel)\s+(?:youtube|telegram(?:\s+(?:channel|sender))?|whatsapp|instagram)\s+watch\s+(?:for\s+)?.+[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:pause|resume|unpause|stop)\s+watching\s+.+\s+on\s+(?:youtube|telegram|whatsapp|instagram)[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:pause|resume|unpause|stop)\s+watching\s+\S+[?.!]*$/i.test(text)
+    && /\byoutube\b|youtube\.com|t\.me|telegram\.me|@[\w.-]{3,30}|UC[A-Za-z0-9_-]{22}/i.test(text)) {
+    return true;
+  }
+  if (/^unwatch\s+\S+[?.!]*$/i.test(text)
     && /\byoutube\b|youtube\.com|@[\w.-]{3,30}|UC[A-Za-z0-9_-]{22}/i.test(text)) {
     return true;
   }
   if (/\?$/.test(text)) return false;
-  return /^(?:(?:please|kindly)\s+)?(?:notify|alert|ping|tell|let|update)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:activity\s+)?watch\b|\bwatch\s+(?:@[\w.-]{3,30}|https:\/\/(?:www\.|m\.)?youtube\.com\/|UC[A-Za-z0-9_-]{22}|my\s+(?:youtube\s+)?(?:account|channel|subscriptions)\b|all\s+(?:my\s+)?(?:youtube\s+)?subscriptions\b)/i.test(text)
-    && /\byoutube\b|youtu\.be|youtube\.com|\buploads?\b|\bsubscriptions?\b/i.test(text);
+  const watchIntent = /^(?:(?:please|kindly)\s+)?(?:notify|alert|ping|tell|let|update)\s+me\b|\bon\s+telegram\b.*\b(?:notify|alert|ping|tell|let|update)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:(?:youtube|telegram|whatsapp|instagram)(?:\s+(?:channel|sender))?\s+)?(?:activity\s+)?watch\b|\bwatch\s+(?:@[\w.-]{3,30}|https:\/\/(?:www\.|m\.)?youtube\.com\/|https:\/\/(?:t|telegram)\.me\/|UC[A-Za-z0-9_-]{22}|my\s+(?:youtube\s+)?(?:account|channel|subscriptions)\b|all\s+(?:my\s+)?(?:youtube\s+)?subscriptions\b)|\bwatch\s+.+\s+on\s+(?:telegram|whatsapp|instagram)\b/i.test(text);
+  const mentionsSupportedSource = /\byoutube\b|youtu\.be|youtube\.com|\buploads?\b|\bsubscriptions?\b|\btelegram\b|https:\/\/(?:t|telegram)\.me\/|\bwhatsapp\b|\binstagram\b/i.test(text);
+  return watchIntent && mentionsSupportedSource;
 }
 const LAPTOP_FILES_SHARE_TASK =
   /\b(?:see|show|list|browse|find|search|check|read|access|inspect|count|tell|bring|look\s+(?:in|inside|at))\b[^\n]*\b(?:files?|folders?|directories|directory|subfolders?|desktop|documents|downloads|pictures|laptop|computer)\b|\b(?:how\s+(?:many|much)|tell|list|count)\s+(?:the\s+)?(?:folders?|files?|directories)\b|\b(?:check|open|list|read|find|inspect|bring|copy|move|delete|rename)\b[^\n]*(?:[A-Za-z]:\\|~\/)|\b(?:send|email|mail|share|forward)\b[^\n]*(?:\bto\s+\S+|\b[\w.-]+@[\w.-]+\.\w+)/i;
@@ -155,9 +194,11 @@ const TASK_REMINDER_CUES =
   /\b(?:remind\s+me|set\s+a?\s*reminder|add\s+(?:a\s+)?(?:task|reminder)|(?:pending|remaining|active)\s+tasks?|my\s+(?:tasks?|reminders?)|(?:complete|finish|delete|remove|purge|permanently\s+delete)\s+(?:the\s+)?(?:task|reminder)|mark\s+[^\n]+\s+done|(?:don['’]?t|do\s+not|stop)\s+(?:updating\s+me|update\s+me|(?:giving|give|sending|send)\s+me\s+updates)|(?:mute|unmute|resume)\s+(?:\w+\s+){0,3}updates|muted\s+updates)\b/i;
 
 function isActivityWatch(text: string): boolean {
-  if (/\b(?:list|show|stop|remove|cancel)\b[^\n]*\b(?:activity watches|watches|watch alerts)\b/i.test(text)) return true;
-  return /\b(?:notify|alert|ping|tell|let|update|message)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:activity\s+)?watch\b|\bwatch\b[^\n]*\bfor\s+(?:new|updates?|uploads?|posts?|messages?)\b/i.test(text)
-    && /\b(?:youtube|telegram|channel|posts?|uploads?|messages?)\b|youtu\.be|t\.me/i.test(text);
+  if (/\b(?:list|show|stop|pause|resume|unpause|remove|cancel)\b[^\n]*\b(?:activity watches|watches|watch alerts|tracking targets)\b/i.test(text)) return true;
+  if (/^(?:pause|resume|unpause|stop)\s+watching\b/i.test(text) && /\byoutube|telegram|whatsapp|instagram|@|UC[A-Za-z0-9_-]{22}|t\.me/i.test(text)) return true;
+  if (/^(?:pause|resume|unpause|remove|delete|stop|cancel)\s+(?:youtube|telegram(?:\s+(?:channel|sender))?|whatsapp|instagram)\s+watch\b/i.test(text)) return true;
+  return /\b(?:notify|alert|ping|tell|let|update|message)\s+me\b|\b(?:add|create|set)\s+(?:an?\s+)?(?:(?:youtube|telegram|whatsapp|instagram)(?:\s+(?:channel|sender))?\s+)?(?:activity\s+)?watch\b|\bwatch\b[^\n]*\b(?:for\s+(?:new|updates?|uploads?|posts?|messages?)|on\s+(?:telegram|whatsapp|instagram))\b/i.test(text)
+    && /\b(?:youtube|telegram|whatsapp|instagram|channel|posts?|uploads?|messages?)\b|youtu\.be|t\.me/i.test(text);
 }
 
 const CONNECTOR_SOURCE =
@@ -403,7 +444,7 @@ export function planChatTask(
     };
   }
 
-  if (actionMode === 'auto' && (TASK_REMINDER_CUES.test(text) || isActivityWatch(text)) && !explicitAction) {
+  if (actionMode === 'auto' && !isAppUpdateRequest(request) && !isLocalScriptCommand(request) && (TASK_REMINDER_CUES.test(text) || isActivityWatch(text)) && !explicitAction) {
     return {
       targetAgent: 'chat',
       action: null,

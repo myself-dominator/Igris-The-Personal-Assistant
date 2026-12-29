@@ -6,7 +6,7 @@ on:
       - 'v*'
       - 'desktop-v*'
   pull_request:
-    branches: [main]
+    branches: [Master, Test]
     paths:
       - 'frontend/**'
       - 'rust/**'
@@ -170,6 +170,19 @@ jobs:
       - name: Cargo test
         working-directory: frontend/src-tauri
         run: cargo test
+
+      - name: Build and inspect the unsigned Linux package
+        if: github.event_name == 'pull_request'
+        working-directory: frontend
+        run: |
+          npx tauri build --bundles deb
+          packages=(src-tauri/target/release/bundle/deb/*.deb)
+          test "${#packages[@]}" -eq 1
+          dpkg-deb --info "${packages[0]}"
+          contents="$(dpkg-deb --contents "${packages[0]}")"
+          grep -q '/igris-desktop$' <<< "$contents"
+          grep -q '/legal/LICENSE$' <<< "$contents"
+          grep -q '/legal/NOTICE$' <<< "$contents"
 
   # Remove stale artifacts from the desktop-edge rolling pre-release so that
   # only the current build's files are available for download. (The stable

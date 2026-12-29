@@ -246,7 +246,7 @@ class JobManager:
         cancel_event = threading.Event()
         with self._lock:
             if self._closed:
-                return None
+                raise RuntimeError("JobManager is closed.")
             self._conn.execute(
                 """
                 INSERT INTO background_jobs (id, kind, title, status, side_effect, payload_json, message, created_at, updated_at)
@@ -261,14 +261,24 @@ class JobManager:
         assert queued is not None
         self._emit_job(queued)
 
+        def _already_cancelled() -> bool:
+            with self._lock:
+                if self._closed:
+                    return True
+                row = self._conn.execute(
+                    "SELECT status FROM background_jobs WHERE id = ?", (job_id,)
+                ).fetchone()
+                return row is not None and row["status"] == "cancelled"
+
         def _runner() -> None:
-            if cancel_event.is_set():
-                self._update_job(
-                    job_id,
-                    status="cancelled",
-                    message="Job cancelled before starting.",
-                    finished=True,
-                )
+            if cancel_event.is_set() or _already_cancelled():
+                if not _already_cancelled():
+                    self._update_job(
+                        job_id,
+                        status="cancelled",
+                        message="Job cancelled before starting.",
+                        finished=True,
+                    )
                 with self._lock:
                     self._cancel_events.pop(job_id, None)
                     self._threads.pop(job_id, None)
@@ -278,6 +288,8 @@ class JobManager:
             notif_id: Optional[str] = None
             try:
                 result = work_fn(cancel_event) or {}
+                if _already_cancelled():
+                    return
                 if cancel_event.is_set() or result.get("status") == "cancelled":
                     final_status = "cancelled"
                     message = str(result.get("message") or "Job cancelled.")
@@ -307,7 +319,7 @@ class JobManager:
                         if final_status == "failed"
                         else (str(result.get("error")) if result.get("error") else None)
                     )
-                if notify_on_complete and self._notify_fn is not None:
+                if notify_on_complete and self._notify_fn is not None and not _already_cancelled():
                     try:
                         notif = self._notify_fn(
                             title=f"{title}: {final_status.replace('_', ' ')}",
@@ -319,6 +331,8 @@ class JobManager:
                             notif_id = notif.get("id")
                     except Exception:
                         pass
+                if _already_cancelled():
+                    return
                 self._update_job(
                     job_id,
                     status=final_status,
@@ -329,8 +343,10 @@ class JobManager:
                     finished=True,
                 )
             except Exception as exc:
+                if _already_cancelled():
+                    return
                 err = f"{type(exc).__name__}: {exc}"
-                if notify_on_complete and self._notify_fn is not None:
+                if notify_on_complete and self._notify_fn is not None and not _already_cancelled():
                     try:
                         notif = self._notify_fn(
                             title=f"{title}: failed",
@@ -342,6 +358,8 @@ class JobManager:
                             notif_id = notif.get("id")
                     except Exception:
                         pass
+                if _already_cancelled():
+                    return
                 self._update_job(
                     job_id,
                     status="failed",

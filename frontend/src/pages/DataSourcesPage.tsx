@@ -19,9 +19,10 @@ import type { ChannelBinding, ManagedAgent, MemoryStats, MemorySearchResult, Mem
 import { getBase, isTauri, authHeaders } from '../lib/api';
 import {
   Database, MessageSquare, Loader2, Brain, Search, FolderOpen, FileText,
-  Mail, Hash, CalendarDays, Contact, BookText,
+  Mail, Hash, CalendarDays, Contact, BookText, Bell,
   Package, Upload, Link2, PhoneCall, Trash2, RefreshCw, Pencil, Check, X,
 } from 'lucide-react';
+import { ActivityTrackingSection } from '../components/ActivityTrackingSection';
 import type { LucideIcon } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
 import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '../types/connectors';
@@ -2239,7 +2240,7 @@ function MemorySection() {
 
 export function DataSourcesPage() {
   const [agents, setAgents] = useState<ManagedAgent[]>([]);
-  const [activeTab, setActiveTab] = useState<'sources' | 'messaging' | 'memory'>('sources');
+  const [activeTab, setActiveTab] = useState<'sources' | 'tracking' | 'messaging' | 'memory'>('sources');
   const [creatingAgent, setCreatingAgent] = useState(false);
 
   const loadAgents = useCallback(() => {
@@ -2278,6 +2279,7 @@ export function DataSourcesPage() {
 
   const tabs = [
     { id: 'sources' as const, label: 'Data Sources', icon: Database },
+    { id: 'tracking' as const, label: 'Tracking', icon: Bell },
     { id: 'messaging' as const, label: 'Messaging Channels', icon: MessageSquare },
     { id: 'memory' as const, label: 'Memory', icon: Brain },
   ];
@@ -2326,6 +2328,7 @@ export function DataSourcesPage() {
 
       <div>
         {activeTab === 'sources' && <DataSourcesSection />}
+        {activeTab === 'tracking' && <ActivityTrackingSection />}
         {activeTab === 'messaging' && (
           firstAgent ? (
             <MessagingSection agentId={firstAgent.id} />

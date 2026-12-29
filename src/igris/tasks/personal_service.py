@@ -135,11 +135,15 @@ def assess_outbound_sensitivity(
     return bool(reasons), reasons
 
 
-def send_windows_toast(title: str, body: str, *, dedup_key: str = "") -> Dict[str, Any]:
-    """Show a native Windows desktop notification via Igris's Desktop app identity."""
+def send_windows_toast(title: str, body: str, *, dedup_key: str = "", notification_id: str = "") -> Dict[str, Any]:
+    """Deliver a silent native banner on the supported operating systems."""
+    if sys.platform == "linux":
+        from igris.functions.linux_notifications import send_linux_notification
+
+        return send_linux_notification(title, body)
     from igris.functions.windows_toast import send_native_toast
 
-    return send_native_toast(title, body, dedup_key=dedup_key)
+    return send_native_toast(title, body, dedup_key=dedup_key, notification_id=notification_id)
 
 
 def send_self_email(
@@ -212,10 +216,15 @@ def get_channel_status() -> Dict[str, Any]:
     """Return non-secret availability of the four configured delivery channels."""
     smtp_cfg = _load_smtp_config()
     email_ready = bool(smtp_cfg.get("email") and smtp_cfg.get("password") and smtp_cfg.get("host"))
+    desktop_enabled, transport = sys.platform == "win32", "winrt_toast"
+    if sys.platform == "linux":
+        from igris.functions.linux_notifications import linux_notification_available
+
+        desktop_enabled, transport = linux_notification_available(), "freedesktop"
     return {
         "in_app": {"enabled": True, "transport": "sse_and_db"},
         "voice": {"enabled": True, "backend": "kokoro", "speed": 1.35},
-        "windows_toast": {"enabled": sys.platform == "win32", "transport": "winrt_toast"},
+        "windows_toast": {"enabled": desktop_enabled, "transport": transport},
         "email": {
             "enabled": email_ready,
             "recipient_mode": "own_configured_address_only",
@@ -478,6 +487,9 @@ class PersonalService:
         poll_interval: float = 20.0,
         windows_voice: bool = False,
         default_voice: str = "",
+        tts_backend: str = "kokoro",
+        voicestudio_url: str = "",
+        voicestudio_model: str = "",
     ) -> None:
         self._store = task_store or TaskStore()
         self._owns_store = task_store is None
@@ -490,12 +502,18 @@ class PersonalService:
         self._calendar_fetcher = calendar_fetcher
         self._poll_interval = poll_interval
         self._stop_event = threading.Event()
+        self._voice_wake = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._voice_thread: Optional[threading.Thread] = None
-        self._windows_voice = windows_voice and sys.platform == "win32"
+        self._background_voice = windows_voice and sys.platform in {"win32", "linux"}
         self._default_voice = default_voice
+        self._tts_backend = (tts_backend or "kokoro").strip() or "kokoro"
+        self._voicestudio_url = voicestudio_url
+        self._voicestudio_model = voicestudio_model
         self._native_tts: Any = None
+        self._voicestudio_tts: Any = None
         self._lock = threading.RLock()
+        self._tick_lock = threading.Lock()
         self._voice_claim: Optional[Dict[str, Any]] = None
         self._check_in_lock = threading.Lock()
         self._voice_floor: Optional[datetime] = None
@@ -535,20 +553,24 @@ class PersonalService:
         items = self._store.unheard(summary["speech_items"])
         if not items:
             return None
-        return self._store.record_notification(
+        notification = self._store.record_notification(
             kind="login_briefing", title="Sign-in briefing",
             body="\n".join(item["text"] for item in items), speak_text="Sign-in briefing.",
-            channels={"voice": {"enabled": True, "updates": items}},
+            channels={"voice": {"enabled": True, "updates": items}, "source_app": "Igris"},
             followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES,
         )
+        self._voice_wake.set()
+        return notification
 
-    def claim_voice(self, notif_id: str, *, manual: bool = False) -> Optional[Dict[str, Any]]:
+    def claim_voice(self, notif_id: str, *, manual: bool = False, background: bool = False) -> Optional[Dict[str, Any]]:
         """Serialize automatic playback across the browser and Windows startup."""
         with self._lock:
             now = datetime.now(timezone.utc)
             preferences = personal_preferences(self._store)
             if not manual and speech_is_quiet(preferences, now):
                 return None
+            if self._background_voice and not manual and not background:
+                return None  # One background worker owns automatic speech and checks system audio.
             if self._voice_claim and self._voice_claim["expires"] > now:
                 return None
             notification = self._store.notification(notif_id)
@@ -559,13 +581,21 @@ class PersonalService:
                 return None
             voice = notification["channels"].get("voice", {})
             if not manual and (
-                voice.get("enabled") is False or voice.get("status") == "suppressed_quiet_hours"
+                voice.get("enabled") is False or (
+                    voice.get("status") == "suppressed_quiet_hours" and not notification.get("followup_claimed")
+                )
             ):
                 return None
             items = voice.get("updates")
             if items is None:
                 identity = (notif_id, "followup") if notification.get("followup_claimed") else (notif_id,)
-                items = [_speech_item("notification", notification["speak_text"], *identity)]
+                source = notification["channels"].get("source_app") or "Igris"
+                text = notification["speak_text"]
+                if source.casefold() not in text.casefold():
+                    text = f"{source}. {text}"
+                if notification.get("followup_claimed") and not manual:
+                    text = f"Still unread. {text}"
+                items = [_speech_item("notification", text, *identity)]
             elif notification["kind"] != "reminder":
                 topics = self._store.muted_update_topics()
                 items = [item for item in items if not _update_is_muted(topics, item["source"], item["text"])]
@@ -589,6 +619,10 @@ class PersonalService:
                                  "keys": {item["key"] for item in items}}
             tone = preferences.get("tone")
             opening = {"conversational": "Here's what's new.", "formal": "Here are your recent updates."}
+            for index, item in enumerate(items):
+                label = {"email": "Email", "calendar": "Google Calendar", "tasks": "Igris"}.get(item["source"])
+                if label and label.casefold() not in item["text"].casefold():
+                    items[index] = {**item, "text": f"{label}. {item['text']}"}
             if notification["kind"] != "reminder" and tone in opening:
                 items[0] = {**items[0], "text": f"{opening[tone]} {items[0]['text']}"}
             return {"token": token, "items": items, "voice_id": preferences.get("voice_id")}
@@ -616,6 +650,19 @@ class PersonalService:
     def approvals(self) -> ApprovalStore:
         return self._approvals
 
+    def _show_notification(self, notification: Dict[str, Any], *, followup: bool = False) -> Dict[str, Any]:
+        try:
+            if self._toast_fn is send_windows_toast:
+                return send_windows_toast(
+                    notification["title"], notification["body"],
+                    notification_id=notification["id"],
+                    dedup_key=f"{notification['id']}:{int(followup)}",
+                )
+            return self._toast_fn(notification["title"], notification["body"])
+        except Exception:
+            logger.warning("Desktop notification dispatch failed", exc_info=True)
+            return {"enabled": True, "status": "error"}
+
     def deliver(
         self,
         *,
@@ -627,26 +674,45 @@ class PersonalService:
         now: Optional[datetime] = None,
         send_email: bool = True,
         speech_items: Optional[List[Dict[str, str]]] = None,
+        source_app: str = "Igris",
+        important: bool = False,
+        outcome: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Deliver a reminder or briefing across all enabled channels safely."""
         voice_payload = speak_text or f"{title}. {body}"
-        def _dispatch_toast(t: str, b: str, dedup: str) -> Dict[str, Any]:
-            if self._toast_fn is send_windows_toast:
-                return send_windows_toast(t, b, dedup_key=dedup)
-            return self._toast_fn(t, b)
-
-        dedup_key = f"{kind}:{task_id or ''}:{hashlib.sha256((title + '|' + body).encode('utf-8')).hexdigest()[:12]}"
         channels: Dict[str, Any] = {
             "in_app": {"enabled": True, "status": "delivered"},
             "voice": {"enabled": True, "backend": "kokoro", "speed": 1.35},
-            "windows_toast": _dispatch_toast(title, body, dedup_key),
+            "source_app": source_app,
+            "quiet_hours": speech_is_quiet(personal_preferences(self._store), now),
         }
+        if outcome is not None:
+            channels[kind] = outcome
+        if channels["quiet_hours"]:
+            channels["voice"]["status"] = "suppressed_quiet_hours"
         if speech_items is not None:
             channels["voice"]["updates"] = speech_items
 
-        if not send_email:
-            channels["email"] = {"enabled": False, "status": "skipped"}
+        if send_email:
+            channels["email"] = {"enabled": True, "status": "pending"}
         else:
+            channels["email"] = {"enabled": False, "status": "skipped"}
+
+        notif = self._store.record_notification(
+            kind=kind,
+            title=title,
+            body=body,
+            speak_text=voice_payload,
+            task_id=task_id,
+            channels=channels,
+            followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES if important or kind in {"reminder", "briefing"} else None,
+            now=now,
+        )
+        self._publish_notification(notif)
+        if kind in {"reminder", "briefing"}:
+            broadcast_task_event("tasks_updated", {"reason": kind, "task_id": task_id})
+
+        if send_email:
             smtp_cfg = _load_smtp_config()
             own_email = str(smtp_cfg.get("email") or "").strip()
             if not own_email:
@@ -679,37 +745,22 @@ class PersonalService:
                         logger.warning("Self-email delivery failed: %s", exc)
                         channels["email"] = {"enabled": True, "status": "error", "error": type(exc).__name__}
 
-        notif = self._store.record_notification(
-            kind=kind,
-            title=title,
-            body=body,
-            speak_text=voice_payload,
-            task_id=task_id,
-            channels=channels,
-            followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES if kind in {"reminder", "briefing"} else None,
-            now=now,
-        )
-        broadcast_task_event("personal_notification", notif)
-        broadcast_task_event("tasks_updated", {"reason": kind, "task_id": task_id})
+            self._store.record_notification_channels(notif, {"email": channels["email"]})
+            broadcast_task_event("tasks_updated", {"reason": "notification_email"})
         return notif
 
     def _publish_activity_notification(self, notification: Dict[str, Any]) -> None:
+        channels = notification["channels"]
         quiet = speech_is_quiet(personal_preferences(self._store))
-        notification["channels"]["quiet_hours"] = quiet
+        updates: Dict[str, Any] = {"quiet_hours": quiet}
         if quiet:
-            voice_cfg = dict(notification["channels"].get("voice") or {})
-            voice_cfg["status"] = "suppressed_quiet_hours"
-            notification["channels"]["voice"] = voice_cfg
-        try:
-            dedup_key = f"activity:{notification.get('id') or ''}"
-            if self._toast_fn is send_windows_toast:
-                toast = send_windows_toast(notification["title"], notification["body"], dedup_key=dedup_key)
-            else:
-                toast = self._toast_fn(notification["title"], notification["body"])
-        except Exception:
-            logger.exception("Activity Windows toast failed")
-            toast = {"enabled": True, "status": "error"}
-        self._store.record_activity_toast(notification, toast)
+            updates["voice"] = {**(channels.get("voice") or {}), "status": "suppressed_quiet_hours"}
+        self._store.record_notification_channels(notification, updates)
+        self._publish_notification(notification)
+
+    def _publish_notification(self, notification: Dict[str, Any]) -> None:
+        self._voice_wake.set()
+        self._store.record_notification_toast(notification, self._show_notification(notification))
         broadcast_task_event("personal_notification", notification)
 
     def publish_app_update_notification(
@@ -723,37 +774,12 @@ class PersonalService:
         now: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """Publish an app-update outcome through the persistent feed with quiet-hours awareness."""
-        quiet = speech_is_quiet(personal_preferences(self._store), now)
-        try:
-            dedup_key = f"app_update:{status}:{hashlib.sha256((title + '|' + body).encode('utf-8')).hexdigest()[:12]}"
-            if self._toast_fn is send_windows_toast:
-                toast = send_windows_toast(title, body, dedup_key=dedup_key)
-            else:
-                toast = self._toast_fn(title, body)
-        except Exception:
-            logger.exception("App update Windows toast failed")
-            toast = {"enabled": True, "status": "error"}
-        voice_cfg: Dict[str, Any] = {"enabled": True, "backend": "kokoro", "speed": 1.35}
-        if quiet:
-            voice_cfg["status"] = "suppressed_quiet_hours"
-        channels: Dict[str, Any] = {
-            "in_app": {"enabled": True, "status": "delivered"},
-            "voice": voice_cfg,
-            "windows_toast": toast,
-            "email": {"enabled": False, "status": "skipped"},
-            "quiet_hours": quiet,
-            "app_update": {"status": status, **(metadata or {})},
-        }
-        notif = self._store.record_notification(
-            kind="app_update",
-            title=title,
-            body=body,
-            speak_text=speak_text or f"{title}. {body}",
-            channels=channels,
-            now=now,
+        return self.deliver(
+            kind="app_update", title=title, body=body, speak_text=speak_text,
+            now=now, send_email=False, source_app="WinGet",
+            important=status in {"failed", "partial", "timed_out", "confirmation_required"},
+            outcome={"status": status, **(metadata or {})},
         )
-        broadcast_task_event("personal_notification", notif)
-        return notif
 
     def publish_script_result_notification(
         self,
@@ -766,37 +792,11 @@ class PersonalService:
         now: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """Publish a reviewed local script run outcome through the persistent alert path."""
-        quiet = speech_is_quiet(personal_preferences(self._store), now)
-        try:
-            dedup_key = f"script_result:{status}:{hashlib.sha256((title + '|' + body).encode('utf-8')).hexdigest()[:12]}"
-            if self._toast_fn is send_windows_toast:
-                toast = send_windows_toast(title, body, dedup_key=dedup_key)
-            else:
-                toast = self._toast_fn(title, body)
-        except Exception:
-            logger.exception("Script result Windows toast failed")
-            toast = {"enabled": True, "status": "error"}
-        voice_cfg: Dict[str, Any] = {"enabled": True, "backend": "kokoro", "speed": 1.35}
-        if quiet:
-            voice_cfg["status"] = "suppressed_quiet_hours"
-        channels: Dict[str, Any] = {
-            "in_app": {"enabled": True, "status": "delivered"},
-            "voice": voice_cfg,
-            "windows_toast": toast,
-            "email": {"enabled": False, "status": "skipped"},
-            "quiet_hours": quiet,
-            "script_result": {"status": status, **(metadata or {})},
-        }
-        notif = self._store.record_notification(
-            kind="script_result",
-            title=title,
-            body=body,
-            speak_text=speak_text or title,
-            channels=channels,
-            now=now,
+        return self.deliver(
+            kind="script_result", title=title, body=body, speak_text=speak_text or title,
+            now=now, send_email=False, important=status in {"failed", "timed_out", "confirmation_required"},
+            outcome={"status": status, **(metadata or {})},
         )
-        broadcast_task_event("personal_notification", notif)
-        return notif
 
     def run_due_reminders(self, *, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
         """Fire combined delivery for any active tasks whose remind_at is due."""
@@ -826,7 +826,7 @@ class PersonalService:
             current = self._store.notification(notification["id"])
             if not current or current["acknowledged"]:
                 continue
-            if notification["kind"] != "reminder":
+            if notification["kind"] in {"briefing", "login_briefing"}:
                 items = notification["channels"]["voice"].get("updates", [])
                 items = [item for item in items
                          if not _update_is_muted(topics, item["source"], item["text"])]
@@ -835,10 +835,8 @@ class PersonalService:
                     continue
                 notification["body"] = "\n".join(item["text"] for item in items) or "Your briefing is still unread."
                 notification["channels"]["voice"]["updates"] = items
-            try:
-                self._toast_fn(notification["title"], notification["body"])
-            except Exception:
-                logger.warning("Could not show Windows follow-up toast.")
+            self._voice_wake.set()
+            notification["channels"]["windows_toast"] = self._show_notification(notification, followup=True)
             broadcast_task_event("personal_notification", notification)
             count += 1
         return count
@@ -872,7 +870,7 @@ class PersonalService:
 
     def tick(self, *, now: Optional[datetime] = None) -> Dict[str, Any]:
         """Run one poll cycle: due reminders + 1 PM / 9 PM IST briefing slot check."""
-        with self._lock:
+        with self._tick_lock:
             reminders = self.run_due_reminders(now=now)
             followups = self.run_due_followups(now=now)
             briefing = None
@@ -887,12 +885,15 @@ class PersonalService:
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop_event.clear()
+        self._voice_wake.clear()
+        # Capture the cutoff before the producers can persist their first alert.
+        self._voice_floor = datetime.now(timezone.utc)
         self._thread = threading.Thread(
             target=self._loop, daemon=True, name="personal-briefing-scheduler"
         )
         self._thread.start()
         self._activity_watches.start()
-        if self._windows_voice:
+        if self._background_voice:
             self._voice_thread = threading.Thread(
                 target=self._run_windows_voice, daemon=True, name="personal-briefing-voice"
             )
@@ -901,6 +902,7 @@ class PersonalService:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop_event.set()
+        self._voice_wake.set()
         activity_stopped = self._activity_watches.stop(timeout)
         if self._thread is not None:
             self._thread.join(timeout=timeout)
@@ -931,19 +933,51 @@ class PersonalService:
                 logger.exception("Personal scheduler tick failed")
             self._stop_event.wait(self._poll_interval)
 
-    def _play_windows_item(self, text: str, voice_id: Optional[str]) -> None:
-        import winsound
-
+    def _play_windows_item(self, text: str, voice_id: Optional[str]) -> bool:
         from igris.speech.kokoro_tts import KokoroTTSBackend
 
-        if self._native_tts is None:
-            self._native_tts = KokoroTTSBackend(max_cached_pipelines=1)
-        result = self._native_tts.synthesize(
-            text, voice_id=voice_id or self._default_voice or "bm_george",
-            speed=1.35, output_format="wav",
-        )
-        if not self._stop_event.is_set():
-            winsound.PlaySound(result.audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+        result = None
+        kokoro_voice = voice_id or self._default_voice or "bm_george"
+        if self._tts_backend == "voicestudio":
+            try:
+                from igris.speech.voicestudio_tts import VoiceStudioTTSBackend
+
+                if self._voicestudio_tts is None:
+                    self._voicestudio_tts = VoiceStudioTTSBackend(
+                        base_url=self._voicestudio_url,
+                        model=self._voicestudio_model,
+                    )
+                if self._voicestudio_tts.health():
+                    result = self._voicestudio_tts.synthesize(
+                        text,
+                        voice_id=voice_id or self._default_voice or "My Voice",
+                        speed=1.35,
+                        output_format="wav",
+                    )
+            except Exception as exc:
+                logger.debug("VoiceStudio background playback failed; falling back to Kokoro: %s", exc)
+            # Never leak a VoiceStudio profile name/ID into Kokoro on fallback.
+            kokoro_voice = "bm_george"
+
+        if result is None:
+            if self._native_tts is None:
+                self._native_tts = KokoroTTSBackend(max_cached_pipelines=1)
+            result = self._native_tts.synthesize(
+                text, voice_id=kokoro_voice,
+                speed=1.35, output_format="wav",
+            )
+        if self._stop_event.is_set():
+            return False
+        if sys.platform == "linux":
+            from igris.functions.linux_notifications import play_linux_notification
+
+            return play_linux_notification(result.audio)
+        import winsound
+
+        if not windows_playback_is_idle():
+            return False
+        winsound.PlaySound(result.audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+        return True
 
     def _play_pending_windows_voice(self, *, now: datetime, max_items: int = 25) -> int:
         pending = self._store.recent_voice_notifications(now=now, since=self._voice_floor, limit=max_items)
@@ -953,38 +987,16 @@ class PersonalService:
         if speech_is_quiet(prefs, now):
             return 0
 
-        # By default, briefings wait for idle Windows audio (preserving existing
-        # contract); activity/script/app_update/reminder alerts speak even when
-        # unrelated audio sessions are active unless the user opts in to
-        # defer_activity_over_audio.
-        defer_activity = bool(prefs.get("defer_activity_over_audio", False))
-        audio_idle: Optional[bool] = None
-
-        def _is_idle() -> bool:
-            nonlocal audio_idle
-            if audio_idle is None:
-                audio_idle = windows_playback_is_idle()
-            return audio_idle
-
         spoken = 0
-        deferred = 0
+        audio_idle = windows_playback_is_idle()
+        deferred = 0 if audio_idle else len(pending)
         for notif_id in pending:
-            if spoken >= max_items or self._stop_event.is_set():
+            if not audio_idle or spoken >= max_items or self._stop_event.is_set():
                 break
-            notif = self._store.notification(notif_id)
-            if notif is None:
-                continue
-            needs_idle = (notif["kind"] == "briefing") or defer_activity
-            if needs_idle and not _is_idle():
-                deferred += 1
-                continue
-            playback = self.claim_voice(notif_id)
+            playback = self.claim_voice(notif_id, background=True)
             if playback is None:
                 continue
             try:
-                if needs_idle and not _is_idle():
-                    deferred += 1
-                    continue
                 for item in playback["items"]:
                     current = self._store.notification(notif_id)
                     if (
@@ -992,7 +1004,10 @@ class PersonalService:
                         or (current["task_id"] and current.get("task_status") != "active")
                     ):
                         break
-                    self._play_windows_item(item["text"], playback["voice_id"])
+                    if self._play_windows_item(item["text"], playback["voice_id"]) is False:
+                        deferred += 1
+                        audio_idle = False
+                        break
                     if not self._stop_event.is_set():
                         self.finish_voice(playback["token"], item["key"])
                         spoken += 1
@@ -1000,13 +1015,14 @@ class PersonalService:
                 self.finish_voice(playback["token"])
 
         if deferred:
-            if self._store.get_state("last_voice_wait_reason") != "active_windows_audio_session":
-                self._store.set_state("last_voice_wait_reason", "active_windows_audio_session")
+            reason = "audio_busy_or_unknown"
+            if self._store.get_state("last_voice_wait_reason") != reason:
+                self._store.set_state("last_voice_wait_reason", reason)
             monotonic = time.monotonic()
             if monotonic - self._last_voice_wait_log >= 120.0:
                 self._last_voice_wait_log = monotonic
                 logger.info(
-                    "Pending background voice alerts (%d) deferred until Windows audio is idle",
+                    "Pending background voice alerts (%d) deferred until system audio is idle",
                     deferred,
                 )
         elif spoken and self._store.get_state("last_voice_wait_reason"):
@@ -1014,13 +1030,16 @@ class PersonalService:
         return spoken
 
     def _run_windows_voice(self) -> None:
-        # Never replay stale unacknowledged alerts from before this service started.
-        self._voice_floor = datetime.now(timezone.utc)
-        while not self._stop_event.wait(self._poll_interval):
+        while not self._stop_event.is_set():
+            self._voice_wake.clear()
+            if self._stop_event.is_set():
+                break
             try:
                 self._play_pending_windows_voice(now=datetime.now(timezone.utc))
             except Exception as exc:
                 logger.warning("Local briefing audio could not play: %s", type(exc).__name__)
+            # Retry a busy speaker without routing speech through the browser.
+            self._voice_wake.wait(self._poll_interval)
 
 
 __all__ = [

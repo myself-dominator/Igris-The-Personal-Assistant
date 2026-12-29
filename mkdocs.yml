@@ -1,11 +1,11 @@
 site_name: Igris
-site_description: Documentation for the Igris Windows assistant
-site_author: Igris and OpenJarvis Contributors
+site_description: Documentation for the Igris personal assistant
+site_author: Yashvant
 repo_url: https://github.com/myself-dominator/Igris-as-Jarvis
 repo_name: myself-dominator/Igris-as-Jarvis
 edit_uri: edit/Test/docs/
 
-copyright: Copyright &copy; 2026 Igris Contributors
+copyright: Maintained by Yashvant
 
 theme:
   name: material
@@ -157,7 +157,6 @@ nav:
       - Track Your Savings: showcase/cost-savings.md
       - Discord Companion: showcase/discord-companion.md
       - Offline Code Reviewer: showcase/coding-assistant.md
-      - Contributing: showcase/CONTRIBUTING.md
   - Tutorials:
       - Overview: tutorials/index.md
       - Deep Research Assistant: tutorials/deep-research.md

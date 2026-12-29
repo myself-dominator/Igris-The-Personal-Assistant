@@ -64,17 +64,17 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
             self.svc.run_due_reminders(now=now)
         self.svc.run_briefing(now=now, send_email=False)
 
-        # By default: briefing waits when audio is busy, while activity/script/app_update/reminder still speak!
+        # All automatic announcements wait while another app is playing audio.
         spoken_busy: list[str] = []
         with (
             patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=False),
             patch.object(self.svc, "_play_windows_item", side_effect=lambda txt, _vid: spoken_busy.append(txt)),
         ):
             count_busy = self.svc._play_pending_windows_voice(now=now + timedelta(seconds=25), max_items=10)
-            self.assertEqual(count_busy, 7)
-            self.assertEqual(self.store.get_state("last_voice_wait_reason"), "active_windows_audio_session")
+            self.assertEqual(count_busy, 0)
+            self.assertEqual(self.store.get_state("last_voice_wait_reason"), "audio_busy_or_unknown")
 
-        # When audio becomes idle, the deferred briefing speaks exactly once and nothing double-speaks.
+        # When audio becomes idle, each deferred update speaks once.
         spoken_idle: list[str] = []
         with (
             patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=True),
@@ -83,7 +83,7 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
             count1 = self.svc._play_pending_windows_voice(now=now + timedelta(seconds=30), max_items=10)
             count2 = self.svc._play_pending_windows_voice(now=now + timedelta(seconds=50), max_items=10)
 
-        self.assertEqual(count1, 1)
+        self.assertEqual(count1, 8)
         self.assertEqual(count2, 0)
         joined = "\n".join(spoken_busy + spoken_idle)
         for expected in (
@@ -99,10 +99,8 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
             self.assertIn(expected, joined)
         self.assertIsNotNone(task["id"])
 
-    def test_defer_activity_over_audio_preference_and_burst_over_20_notifications(self) -> None:
+    def test_busy_audio_defers_alerts_and_bursts_are_not_hidden(self) -> None:
         now = datetime(2026, 12, 29, 15, 0, tzinfo=IST)
-        # 1. Explicit user preference defers activity alerts when audio is busy without losing them.
-        self.store.set_state("personal_preferences", json.dumps({"defer_activity_over_audio": True}))
         watch = self.store.add_activity_watch("telegram_sender", "@bob", now=now - timedelta(minutes=2))
         self.store.record_activity_notification(watch["id"], "defer-1", now, "New Telegram message", "From @bob", now=now)
         with (
@@ -111,7 +109,7 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
         ):
             self.assertEqual(self.svc._play_pending_windows_voice(now=now + timedelta(seconds=25)), 0)
             play.assert_not_called()
-            self.assertEqual(self.store.get_state("last_voice_wait_reason"), "active_windows_audio_session")
+            self.assertEqual(self.store.get_state("last_voice_wait_reason"), "audio_busy_or_unknown")
 
         # 2. Burst regression: 25 unacknowledged activity rows where #1..#20 are already heard;
         # #21..#25 must NOT be hidden by LIMIT 20, and #25 must still speak.
@@ -178,9 +176,30 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
         ):
             self.svc._play_pending_windows_voice(now=now + timedelta(minutes=6), max_items=10)
 
-        self.assertEqual(spoken, ["From two"])
+        self.assertEqual(spoken, ["Igris. From two"])
         self.assertIsNone(self.svc.claim_voice(fresh_win["id"]))
         self.assertIsNotNone(stale["id"])
+
+    def test_unseen_important_sender_waits_at_fifteen_minutes_and_announces_once_when_idle(self) -> None:
+        now = datetime(2026, 12, 29, 15, 0, tzinfo=IST)
+        watch = self.store.add_activity_watch("telegram_sender", "@fixture", now=now)
+        unread = self.store.record_activity_notification(watch["id"], "first", now, "Message", "From fixture", now=now)
+        seen = self.store.record_activity_notification(watch["id"], "second", now, "Message", "From seen", now=now)
+        assert unread is not None and seen is not None
+        self.assertTrue(unread["channels"]["important"])
+        self.store.acknowledge_notification(seen["id"])
+        self.assertEqual(self.svc.run_due_followups(now=now + timedelta(minutes=14)), 0)
+        self.assertEqual(self.svc.run_due_followups(now=now + timedelta(minutes=15)), 1)
+        self.svc._voice_floor = now + timedelta(minutes=16)
+        with patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=False), patch.object(self.svc, "_play_windows_item") as play:
+            self.assertEqual(self.svc._play_pending_windows_voice(now=now + timedelta(minutes=17)), 0)
+            play.assert_not_called()
+        with patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=True), patch.object(self.svc, "_play_windows_item") as play:
+            self.assertEqual(self.svc._play_pending_windows_voice(now=now + timedelta(minutes=18)), 1)
+            self.assertEqual(self.svc._play_pending_windows_voice(now=now + timedelta(minutes=19)), 0)
+            play.assert_called_once()
+            self.assertIn("Telegram", play.call_args.args[0])
+            self.assertIn("Still unread", play.call_args.args[0])
 
 
 class TestLocalScriptDiscoveryAndRunner(unittest.TestCase):

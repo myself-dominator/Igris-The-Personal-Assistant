@@ -17,7 +17,7 @@ import { MicButton } from './MicButton';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useVoiceCommand } from '../../hooks/useVoiceCommand';
 import { finishIgrisReply, IGRIS_REPLY_STYLE } from '../../lib/igris-reply';
-import { scopeChatTopic } from '../../lib/chat-topic';
+import { recentChatContext, scopeChatTopic } from '../../lib/chat-topic';
 import { useTtsStore } from '../../lib/tts';
 import type {
   ChatMessage,
@@ -255,7 +255,8 @@ export function InputArea() {
     const history = initialApp.conversations.find((conversation) => conversation.id === conversationId)?.messages
       ?? (conversationId !== null && conversationId === initialApp.activeId ? initialApp.messages : []);
     const userMsg: ChatMessage = { id: generateId(), role: 'user', content, timestamp: Date.now() };
-    const topic = scopeChatTopic([...history, userMsg]);
+    const conversation = [...history, userMsg];
+    const topic = scopeChatTopic(conversation);
     const previousRequest = topic.messages.slice(0, -1).reverse().find((message) => message.role === 'user')?.content;
     const routedContent = connectorFollowup(topic.latestRequest ?? content, previousRequest);
     const routePlan = planChatTask(routedContent, {
@@ -293,7 +294,7 @@ export function InputArea() {
       { role: 'system' as const, content: 'Use task_manage watch_add when asked to monitor future YouTube uploads, Telegram channel posts, or messages from a particular sender in the personal Telegram inbox. Use watch_list and watch_remove to inspect or stop those subscriptions. Ask for the exact channel link, handle, or Telegram sender username when ambiguous. Never ask for credentials in chat. For other automatic briefing preferences use mute_updates or unmute_updates. For a timed "remind me" request save a reminder with task_manage and ask only for a missing topic or time.' },
       { role: 'system' as const, content: `${IGRIS_REPLY_STYLE} The short-answer limit applies to the result before the closing question.` },
       { role: 'system' as const, content: 'Answer the latest user request. A newly named subject replaces the previous subject. Use earlier turns only to resolve actual references. When searching, include the subject from the latest request and disregard results from an older subject. Ask for clarification if the new name is ambiguous.' },
-      ...topic.messages.map((m) => ({ role: m.role, content: m.id === userMsg.id ? routedContent : m.content })),
+      ...recentChatContext(conversation).map((m) => ({ role: m.role, content: m.id === userMsg.id ? routedContent : m.content })),
     ];
 
     const assistantMsg: ChatMessage = {

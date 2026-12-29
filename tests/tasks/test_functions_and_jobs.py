@@ -385,6 +385,67 @@ class TestDetachedJobsAndChatInterception(unittest.TestCase):
             self.assertEqual(r_jobs.status_code, 200)
             self.assertTrue(any(j["status"] == "completed" for j in r_jobs.json()["jobs"]))
 
+    def test_cancel_job_emits_single_cancelled_event_and_suppresses_post_cancel_notification(self) -> None:
+        events: list[tuple[str, str]] = []
+        notifs: list[dict] = []
+        jm = JobManager(
+            self.tmp / "cancel_race.db",
+            broadcast_fn=lambda ev, p: events.append((p["id"], p["status"])),
+            notify_fn=lambda **kw: (notifs.append(kw), {"id": f"n-{len(notifs)}"})[1],
+        )
+        self.addCleanup(jm.close)
+
+        for should_raise in (False, True):
+            events.clear()
+            notifs.clear()
+            started = threading.Event()
+            release = threading.Event()
+
+            def _work(_cancel, fail=should_raise):
+                started.set()
+                release.wait(timeout=3.0)
+                if fail:
+                    raise RuntimeError("boom after cancel")
+                return {"ok": True, "status": "completed", "message": "late finish"}
+
+            job = jm.submit_job(kind="fixture", title="Race job", side_effect="safe", work_fn=_work)
+            self.assertTrue(started.wait(timeout=2.0))
+            res = jm.cancel_job(job["id"])
+            self.assertTrue(res["ok"])
+            release.set()
+            final = jm.wait_for_job(job["id"], timeout=3.0)
+            assert final is not None
+            self.assertEqual(final["status"], "cancelled")
+            self.assertEqual([s for jid, s in events if jid == job["id"] and s == "cancelled"], ["cancelled"])
+            self.assertEqual(len(notifs), 0)
+
+        jm.close()
+        with self.assertRaises(RuntimeError):
+            jm.submit_job(kind="fixture", title="After close", work_fn=lambda _c: {"status": "completed"})
+
+    def test_direct_command_router_skips_script_scan_for_normal_chat_and_non_inventory_intents(self) -> None:
+        with patch("igris.functions.command_router.discover_scripts", return_value=[]) as scan:
+            for prompt in (
+                "What is 2 + 2?",
+                "Write a Python function to reverse a list",
+                "list my procedures",
+                "list my jobs",
+                f'create file "{self.tmp / "fast_note.txt"}" with content "hi"',
+                "show blocked websites",
+            ):
+                handle_direct_command(
+                    prompt,
+                    procedure_store=self.proc_store,
+                    job_manager=self.job_mgr,
+                    allowed_dirs=[str(self.tmp)],
+                    async_jobs=False,
+                )
+            self.assertEqual(scan.call_count, 0)
+
+            res = handle_direct_command("list my scripts", procedure_store=self.proc_store, job_manager=self.job_mgr)
+            self.assertTrue(res["handled"])
+            self.assertEqual(scan.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

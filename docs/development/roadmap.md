@@ -13,15 +13,6 @@ These are the areas where active development is happening and contributions are 
 
 ---
 
-## How to Get Involved
-
-1. Browse the workstreams below for an item that interests you
-2. Check if a [GitHub issue](https://github.com/myself-dominator/Igris-as-Jarvis/issues) already exists for it — if not, [open one](https://github.com/myself-dominator/Igris-as-Jarvis/issues/new/choose)
-3. Comment **"take"** on the issue to get auto-assigned
-4. Read the [Contributing Guide](https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/CONTRIBUTING.md) for development setup and PR process
-
----
-
 ## Workstreams
 
 Igris development is organized into **five independent workstreams**. Contributors can pick any track that matches their skills and interests — workstreams are designed to be worked on in parallel without blocking each other.

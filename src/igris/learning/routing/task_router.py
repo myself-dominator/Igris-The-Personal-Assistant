@@ -284,6 +284,14 @@ def classify_task(query: str) -> tuple[str, str, str]:
 
     # 2. Implicit application/task detection (skip questions like "How do I open Notepad?")
     if not is_question:
+        # Never route website block/unblock or video-download requests to Browser Operator.
+        if re.match(
+            r"^(?:(?:use\s+(?:my\s+)?(?:web\s*blocker(?:\.ps1)?|web\s+blocking(?:\.ps1)?|hosts(?:\s+file)?)\s+(?:to\s+)?)?(?:block|unblock)\b|download\s+(?:this\s+|the\s+)?(?:youtube|yt)\s+video\b)",
+            text,
+            re.IGNORECASE,
+        ):
+            return ("quick_chat", "chat", "Local Scripts")
+
         has_url = bool(_URL_OR_DOMAIN.search(text))
         web_app = _detect_app_label(text, _WEB_APPS)
         win_app = _detect_app_label(text, _WINDOWS_APPS)

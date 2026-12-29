@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -66,7 +67,10 @@ class PersonalizationTest(unittest.TestCase):
         legacy_automated = SimpleNamespace(title="OpenJarvis: Briefing (9:00 PM IST)", metadata={"labels": ["INBOX", "UNREAD"]})
         connector = Mock()
         connector.sync.return_value = iter([read, automated, legacy_automated, unread])
-        with patch("igris.core.registry.ConnectorRegistry.get", return_value=lambda: connector):
+        with (
+            patch("igris.core.registry.ConnectorRegistry.contains", return_value=True),
+            patch("igris.core.registry.ConnectorRegistry.get", return_value=lambda: connector),
+        ):
             docs, err = _safe_connector_docs("gmail", since=now, limit=1, unread_inbox=True)
         connector.sync.assert_called_once_with(since=now, query_extra="in:inbox is:unread")
         self.assertIsNone(err)
@@ -235,21 +239,65 @@ class PersonalizationTest(unittest.TestCase):
             patch("igris.tasks.personal_service.windows_playback_is_idle") as idle,
             patch.object(svc, "_play_windows_item") as play,
         ):
-            svc._play_pending_windows_voice(now=now + timedelta(seconds=19))
-            play.assert_not_called()
             idle.return_value = False
-            svc._play_pending_windows_voice(now=now + timedelta(seconds=20))
+            svc._play_pending_windows_voice(now=now)
             play.assert_not_called()
             idle.return_value = True
-            svc._play_pending_windows_voice(now=now + timedelta(seconds=21))
-            svc._play_pending_windows_voice(now=now + timedelta(seconds=22))
+            svc._play_pending_windows_voice(now=now + timedelta(seconds=1))
+            svc._play_pending_windows_voice(now=now + timedelta(seconds=2))
             play.assert_called_once_with("Your scheduled Igris briefing is ready.", None)
             self.assertEqual(svc.run_due_followups(now=now + timedelta(minutes=15)), 1)
-            svc._play_pending_windows_voice(now=now + timedelta(minutes=15, seconds=20))
+            svc._play_pending_windows_voice(now=now + timedelta(minutes=15))
             self.assertEqual(play.call_count, 2)
             self.assertIn("still unread", play.call_args.args[0])
             self.store.acknowledge_notification(notif["id"])
             self.assertEqual(self.store.recent_voice_notifications(now=now + timedelta(minutes=16)), [])
+
+    def test_background_worker_wakes_before_optional_smtp(self):
+        waiting = threading.Event()
+        played = threading.Event()
+        toast = Mock(return_value={"status": "synthetic"})
+        order = []
+
+        def send_email(subject, body):
+            toast.assert_called_once()
+            self.assertTrue(played.wait(2))
+            order.append("email")
+            return {"status": "synthetic"}
+
+        svc = PersonalService(
+            task_store=self.store, approval_store=Mock(), toast_fn=toast, email_fn=send_email,
+            poll_interval=60,
+        )
+        original_wait = svc._voice_wake.wait
+
+        def wait_for_signal(timeout):
+            waiting.set()
+            return original_wait(timeout)
+
+        def play(text, voice_id):
+            order.append(text)
+            played.set()
+            return True
+
+        worker = threading.Thread(target=svc._run_windows_voice, daemon=True)
+        with (
+            patch.object(svc._voice_wake, "wait", side_effect=wait_for_signal),
+            patch.object(svc, "_play_windows_item", side_effect=play),
+            patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=True),
+            patch("igris.tasks.personal_service._load_smtp_config", return_value={"email": "self@example.test"}),
+        ):
+            worker.start()
+            try:
+                self.assertTrue(waiting.wait(2))
+                sent = svc.deliver(kind="reminder", title="Sample", body="Ready", speak_text="Sample is ready.")
+                self.assertEqual(order, ["Igris. Sample is ready.", "email"])
+                self.assertEqual(sent["channels"]["email"], {"status": "synthetic"})
+            finally:
+                svc._stop_event.set()
+                svc._voice_wake.set()
+                worker.join(2)
+        self.assertFalse(worker.is_alive())
 
     def test_idle_check_in_requires_idle_audio_and_respects_quiet_hours_and_cooldown(self):
         now = datetime(2026, 12, 22, 12, tzinfo=IST)

@@ -14,6 +14,7 @@ honest dispatch outcome or blocker.
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import logging
 import re
@@ -22,11 +23,14 @@ import sys
 import threading
 import time
 from typing import Any, Dict, Optional
+from pathlib import Path
+from xml.etree import ElementTree as ET
 
 logger = logging.getLogger(__name__)
 
 IGRIS_AUMID = "Igris.Desktop"
 IGRIS_DISPLAY_NAME = "Igris"
+IGRIS_NOTIFICATION_SCHEME = "igris-notification"
 _DEDUP_TTL_SECONDS = 300.0
 _DEDUP_LOCK = threading.Lock()
 _RECENT_KEYS: Dict[str, float] = {}
@@ -101,11 +105,40 @@ def clear_toast_dedup_cache() -> None:
         _RECENT_KEYS.clear()
 
 
+def _notification_url(notification_id: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{12}|[0-9a-f]{32}", notification_id):
+        return ""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{IGRIS_NOTIFICATION_SCHEME}") as key:
+            winreg.QueryValueEx(key, "URL Protocol")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{IGRIS_NOTIFICATION_SCHEME}\shell\open\command") as key:
+            command, _ = winreg.QueryValueEx(key, "")
+        executable = re.fullmatch(r'"([^"\r\n]+\.exe)" "%1"', str(command), re.IGNORECASE)
+        if executable and Path(executable[1]).is_file():
+            return f"{IGRIS_NOTIFICATION_SCHEME}://open/{notification_id}"
+    except (ImportError, OSError):
+        pass
+    return f"http://127.0.0.1:8000/?notification={notification_id}"
+
+
+def _toast_xml(title: str, body: str, launch: str) -> bytes:
+    toast = ET.Element("toast", {"activationType": "protocol", "launch": launch} if launch else {})
+    visual = ET.SubElement(toast, "visual")
+    binding = ET.SubElement(visual, "binding", {"template": "ToastGeneric"})
+    for value in (title, body):
+        ET.SubElement(binding, "text").text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", value)
+    ET.SubElement(toast, "audio", {"silent": "true"})
+    return ET.tostring(toast, encoding="utf-8")
+
+
 def send_native_toast(
     title: str,
     body: str,
     *,
     dedup_key: str = "",
+    notification_id: str = "",
     aumid: str = IGRIS_AUMID,
     respect_dnd: bool = True,
     timeout_seconds: float = 8.0,
@@ -133,8 +166,10 @@ def send_native_toast(
             "identity_registered": bool(identity.get("registered")),
         }
 
-    safe_title = (title or IGRIS_DISPLAY_NAME).replace("'", "''")[:120]
-    safe_body = re.sub(r"\s+", " ", (body or "")).replace("'", "''")[:240]
+    launch = _notification_url(notification_id)
+    payload = base64.b64encode(_toast_xml(
+        (title or IGRIS_DISPLAY_NAME)[:120], re.sub(r"\s+", " ", body or "")[:240], launch,
+    )).decode("ascii")
     safe_aumid = aumid.replace("'", "''")
     ps_script = (
         "$ErrorActionPreference='Stop';"
@@ -145,11 +180,8 @@ def send_native_toast(
         "$setting = 'Unknown';"
         "if ($null -ne $notifier.Setting) { $setting = $notifier.Setting.ToString() }"
         "if ($setting -like 'Disabled*') { Write-Output ('SETTING=' + $setting); exit 0 }"
-        f"$t='{safe_title}';$b='{safe_body}';"
         "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
-        "$xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>' + "
-        "[Security.SecurityElement]::Escape($t) + '</text><text>' + "
-        "[Security.SecurityElement]::Escape($b) + '</text></binding></visual></toast>');"
+        f"$xml.LoadXml([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{payload}')));"
         "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);"
         "$notifier.Show($toast);"
         "Write-Output ('SETTING=' + $setting + ';SHOWN=1');"

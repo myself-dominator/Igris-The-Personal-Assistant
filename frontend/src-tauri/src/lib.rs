@@ -2,9 +2,18 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
+
+mod notification_activation;
+
+struct NotificationTarget(std::sync::Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_notification_target(target: tauri::State<'_, NotificationTarget>) -> Option<String> {
+    target.0.lock().ok()?.take()
+}
 
 const OLLAMA_PORT: u16 = 11434;
 const JARVIS_PORT: u16 = 8000;
@@ -307,8 +316,6 @@ fn find_project_root() -> Option<std::path::PathBuf> {
     // 3. Fallback: well-known direct paths
     let home = home_dir();
     let direct = [
-        format!("{home}/Documents/Repos/Igris"),
-        format!("{home}/Igris"),
         format!("{home}/Documents/Repos/Igris"),
         format!("{home}/Igris"),
         format!("{home}/projects/hazy/Igris"),
@@ -1750,6 +1757,24 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // pulled in Phase 2 is enough to make the app fully usable; additional
     // models are now opt-in (Settings → "ollama pull <model>", or the
     // `pull_model` command invoked from the UI).
+}
+
+async fn existing_local_backend() -> Option<String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(2))
+        .build().ok()?;
+    let base = api_base();
+    let info: serde_json::Value = client.get(format!("{base}/v1/info"))
+        .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+    let engine = info.get("engine")?.as_str()?;
+    if engine.is_empty() || info.get("model")?.as_str()?.is_empty() {
+        return None;
+    }
+    let health: serde_json::Value = client.get(format!("{base}/health"))
+        .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+    (health.get("status")?.as_str()? == "ok").then(|| engine.to_owned())
 }
 
 // ---------------------------------------------------------------------------
@@ -3430,6 +3455,20 @@ pub fn run() {
     tauri::Builder::default()
         .manage(backend.clone())
         .manage(status.clone())
+        .manage(NotificationTarget(std::sync::Mutex::new(notification_activation::target(std::env::args()))))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(id) = notification_activation::target(args) {
+                if let Ok(mut target) = app.state::<NotificationTarget>().0.lock() {
+                    *target = Some(id);
+                }
+                let _ = app.emit("igris-notification", ());
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -3440,12 +3479,15 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_focus();
-            }
-        }))
         .setup(move |app| {
+            #[cfg(target_os = "windows")]
+            if !cfg!(debug_assertions) {
+                std::thread::spawn(|| {
+                    if let Err(error) = notification_activation::register() {
+                        eprintln!("Igris notification launch registration: {error}");
+                    }
+                });
+            }
             // System tray
             let show = MenuItemBuilder::with_id("show", "Show / Hide").build(app)?;
             let health = MenuItemBuilder::with_id("health", "Health: starting...")
@@ -3510,13 +3552,31 @@ pub fn run() {
             // Returning users keep automatic startup after they have persisted
             // a source. Fresh installs stay inert until the setup UI records
             // explicit consent and invokes `start_backend`.
-            if configured_at_launch.is_some() {
-                tauri::async_runtime::spawn(start_managed_boot(boot_backend_ref, boot_status_ref));
-            }
+            tauri::async_runtime::spawn(async move {
+                if let Some(engine) = existing_local_backend().await {
+                    *boot_status_ref.lock().await = SetupStatus {
+                        phase: "ready".into(), detail: "Connected to the running local Igris service".into(),
+                        ollama_ready: true, server_ready: true, model_ready: true, error: None,
+                        source: if engine == "ollama" { "ollama" } else { "custom" }.into(),
+                        requires_source: false,
+                    };
+                } else if configured_at_launch.is_some() {
+                    start_managed_boot(boot_backend_ref, boot_status_ref).await;
+                }
+            });
 
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            take_notification_target,
             get_setup_status,
             get_api_base,
             start_backend,

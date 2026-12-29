@@ -20,10 +20,27 @@ from igris.functions.file_operations import (
 from igris.functions.job_runner import JobManager
 from igris.functions.rust_bridge import classify_igris_command, rust_backend_active
 from igris.functions.script_procedures import ScriptProcedureStore
+from igris.functions.web_blocker import (
+    DEFAULT_HOSTS_PATH,
+    handle_web_block_command,
+    parse_web_block_request,
+)
+from igris.tasks.app_updates import (
+    APP_UPDATE_SCOPE_SUMMARY,
+    DEFAULT_BATCH_PATH,
+    check_app_updates,
+    get_app_update_status,
+    parse_app_update_intent,
+    run_default_app_updates,
+    run_msstore_app_updates,
+    start_default_app_updates_async,
+)
 from igris.tasks.local_scripts import (
     DEFAULT_SCRIPTS_ROOT,
+    MULTIFUNCTION_SHA256,
     LocalScriptRunner,
     discover_scripts,
+    find_matching_scripts,
     match_script_task,
 )
 from igris.tools.approval_store import ApprovalStore
@@ -143,25 +160,190 @@ def handle_direct_command(
     publish_app_update_fn: Optional[Callable[..., Any]] = None,
     allow_mutation: bool = True,
     async_jobs: bool = True,
+    hosts_path: Path = DEFAULT_HOSTS_PATH,
+    backup_dir: Optional[Path] = None,
+    is_admin_fn: Optional[Callable[[], bool]] = None,
+    dns_flush_fn: Optional[Callable[[], Any]] = None,
+    app_update_check_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    msstore_update_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    app_update_run_fn: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Handle clear script, procedure, dry-run, job, and file commands deterministically."""
+    """Handle clear script, app-update, web-blocking, procedure, job, and file commands."""
     intent = classify_igris_command(text)
     if intent == "blocked_or_negated":
         return {"handled": False, "intent": intent}
 
-    reviewed_opts = procedure_store.reviewed_options()
-    inventory = discover_scripts(scripts_root, reviewed=reviewed_opts)
+    # Check app-update intents exclusively via tightened parse_app_update_intent()
+    # (so stale compiled Rust regexes cannot bypass question/bare-phrase guards).
+    update_kind = parse_app_update_intent(text)
+    if update_kind is not None:
+        if update_kind == "check":
+            check_fn = app_update_check_fn or check_app_updates
+            if async_jobs and job_manager is not None:
+                job = job_manager.submit_job(
+                    kind="app_update_check",
+                    title="Check app updates (WinGet)",
+                    side_effect="safe",
+                    payload={"scope": "winget_check_only"},
+                    work_fn=lambda _cancel: check_fn(),
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_update_check",
+                    "status": job["status"],
+                    "job_id": job["id"],
+                    "job": job,
+                    "reply": (
+                        f"Started read-only app update check as job {job['id']} (no apps will be modified). "
+                        f"{APP_UPDATE_SCOPE_SUMMARY}"
+                    ),
+                }
+            res = check_fn()
+            return {"handled": True, "intent": "app_update_check", **res, "reply": res["message"]}
 
-    if intent == "list_scripts":
-        script_dicts = [s.to_dict() for s in inventory]
+        if not allow_mutation:
+            return {
+                "handled": True,
+                "intent": f"app_updates_{update_kind}",
+                "status": "forbidden",
+                "reply": "Local client header required to update installed apps.",
+            }
+
+        if update_kind == "msstore":
+            store_fn = msstore_update_fn or run_msstore_app_updates
+            if async_jobs and job_manager is not None:
+                job = job_manager.submit_job(
+                    kind="app_update_msstore",
+                    title="Update Microsoft Store apps (WinGet msstore)",
+                    side_effect="installer",
+                    payload={"scope": "winget_msstore"},
+                    work_fn=lambda _cancel: store_fn(publish_fn=publish_app_update_fn),
+                    notify_on_complete=False,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_msstore",
+                    "status": job["status"],
+                    "job_id": job["id"],
+                    "job": job,
+                    "reply": (
+                        f"Started Microsoft Store-scoped update as job {job['id']}. "
+                        "Scope: WinGet `msstore` source only (non-WinGet Store apps must be updated in "
+                        "Microsoft Store → Library → Get updates). Outcome will be posted when finished."
+                    ),
+                }
+            res = store_fn(publish_fn=publish_app_update_fn)
+            return {"handled": True, "intent": "app_updates_msstore", **res, "reply": res["message"]}
+
+        # Full WinGet app-update workflow: always verify procedure, fixed target, & pinned SHA-256.
+        proc = procedure_store.get_procedure("update_all_apps")
+        if proc is None or not proc.enabled:
+            return {
+                "handled": True,
+                "intent": "app_updates",
+                "ok": False,
+                "status": "unreviewed_recipe",
+                "reply": "App updates cannot run because reviewed procedure `update_all_apps` is absent or disabled.",
+            }
+        if (
+            proc.script_name.casefold() != DEFAULT_BATCH_PATH.name.casefold()
+            or proc.reviewed_sha256.casefold() != MULTIFUNCTION_SHA256.casefold()
+        ):
+            return {
+                "handled": True,
+                "intent": "app_updates",
+                "ok": False,
+                "status": "unreviewed_change",
+                "reply": (
+                    "App updates blocked: `update_all_apps` no longer points to the reviewed "
+                    f"`{DEFAULT_BATCH_PATH.name}` hash."
+                ),
+            }
+        reviewed_opts = procedure_store.reviewed_options()
+        runner = LocalScriptRunner(
+            root=scripts_root,
+            reviewed=reviewed_opts,
+            approval_store=approval_store,
+            publish_fn=publish_app_update_fn,
+        )
+        if get_app_update_status().get("status") == "running":
+            return {
+                "handled": True,
+                "intent": "app_updates",
+                "status": "already_running",
+                "started": False,
+                "reply": "An app update job is already running. Check `list my jobs` or wait for completion.",
+            }
+        # Pre-check path, pinned hash, and entry point before spawning a background job.
+        if app_update_run_fn is None:
+            verify_res = runner.run(proc.script_name, proc.option_id, params=params, approval_id=approval_id)
+            if verify_res.get("status") in {"unsafe_path", "unreviewed", "unreviewed_change", "missing_entrypoint", "failed", "already_running"}:
+                return {
+                    "handled": True,
+                    "intent": "app_updates",
+                    "ok": False if verify_res.get("status") != "already_running" else True,
+                    **verify_res,
+                    "reply": verify_res.get("message") or f"App updates status: {verify_res.get('status')}.",
+                }
+            return {
+                "handled": True,
+                "intent": "app_updates",
+                **verify_res,
+                "reply": (
+                    (verify_res.get("message") or "Started Multifunction.bat option 2 update check in the background.")
+                    + f" {APP_UPDATE_SCOPE_SUMMARY}"
+                ),
+            }
+        if async_jobs and job_manager is not None:
+            job = job_manager.submit_job(
+                kind="app_update",
+                title="Update all apps (Multifunction.bat option 2)",
+                side_effect="installer",
+                payload={"script_name": proc.script_name, "scope": "winget_all"},
+                work_fn=lambda _cancel: app_update_run_fn(publish_fn=publish_app_update_fn),
+                notify_on_complete=False,
+            )
+            return {
+                "handled": True,
+                "intent": "app_updates",
+                "status": job["status"],
+                "job_id": job["id"],
+                "job": job,
+                "reply": (
+                    f"Started app update job {job['id']} via `Multifunction.bat` option 2. "
+                    f"{APP_UPDATE_SCOPE_SUMMARY} Verified outcome will be posted when it finishes."
+                ),
+            }
+        res = app_update_run_fn(publish_fn=publish_app_update_fn)
         return {
             "handled": True,
-            "intent": intent,
-            "status": "list_inventory",
-            "rust_backend": rust_backend_active(),
-            "scripts": script_dicts,
-            "reply": format_inventory_reply(script_dicts),
+            "intent": "app_updates",
+            **res,
+            "reply": res.get("message") or res.get("body") or f"App updates status: {res.get('status')}.",
         }
+
+    # Website block/unblock/clarify workflow (compatible with WEB Blocking.ps1, approval-gated).
+    wb_parsed = parse_web_block_request(text)
+    if wb_parsed is not None and wb_parsed["action"] != "list":
+        if wb_parsed["action"] in {"block", "unblock"} and not allow_mutation:
+            return {
+                "handled": True,
+                "intent": f"web_{wb_parsed['action']}",
+                "status": "forbidden",
+                "reply": "Local client header required for website blocking changes.",
+            }
+        wb_res = handle_web_block_command(
+            text,
+            approval_store=approval_store,
+            approval_id=approval_id,
+            hosts_path=hosts_path,
+            backup_dir=backup_dir,
+            is_admin_fn=is_admin_fn,
+            dns_flush_fn=dns_flush_fn,
+            scripts_root=scripts_root,
+        )
+        if wb_res is not None:
+            return wb_res
 
     if intent == "list_procedures":
         info = procedure_store.list_with_status()
@@ -300,8 +482,45 @@ def handle_direct_command(
         res = _file_work(None)  # type: ignore[arg-type]
         return {"handled": True, "intent": intent, **res, "reply": res["message"]}
 
-    # Fall back to script task matcher (show_blocked, app_updates, reviewed aliases, unreviewed notices).
-    match = match_script_task(text, inventory=inventory, reviewed=reviewed_opts, params=params)
+    reviewed_opts = procedure_store.reviewed_options()
+    if intent == "list_scripts":
+        inventory = discover_scripts(scripts_root, reviewed=reviewed_opts)
+        script_dicts = [s.to_dict() for s in inventory]
+        return {
+            "handled": True,
+            "intent": intent,
+            "status": "list_inventory",
+            "rust_backend": rust_backend_active(),
+            "scripts": script_dicts,
+            "reply": format_inventory_reply(script_dicts),
+        }
+
+    # Check reviewed aliases first without touching the Scripts folder on normal chat turns.
+    match = match_script_task(text, inventory=[], reviewed=reviewed_opts, params=params)
+    if match is None:
+        stripped_lead = re.sub(
+            r"^(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*(?:(?:please|kindly|(?:can|could|would)\s+you)\s+)?",
+            "",
+            " ".join((text or "").strip().split()),
+            flags=re.IGNORECASE,
+        )
+        # Answer read-only script discovery questions ("which script...", "find a script to...").
+        if re.match(r"^(?:find|locate|search\s+for|which|do\s+i\s+have)\b", stripped_lead, re.IGNORECASE) and re.search(
+            r"\bscripts?\b", stripped_lead, re.IGNORECASE
+        ):
+            inventory = discover_scripts(scripts_root, reviewed=reviewed_opts)
+            found = find_matching_scripts(text, inventory=inventory)
+            if found is not None:
+                return {"handled": True, "intent": "find_script", **found}
+        # Only scan disk for unreviewed discovered script options when the phrasing
+        # starts with an explicit action verb matching match_script_task()'s branch 2.
+        if re.match(
+            r"^(?:run|execute|start|empty|clear|clean|delete|remove|wipe|download|block|unblock)\b",
+            stripped_lead,
+            re.IGNORECASE,
+        ):
+            inventory = discover_scripts(scripts_root, reviewed=reviewed_opts)
+            match = match_script_task(text, inventory=inventory, reviewed=reviewed_opts, params=params)
     if match is None:
         return {"handled": False, "intent": intent}
 

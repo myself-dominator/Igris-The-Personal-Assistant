@@ -26,6 +26,8 @@ pub mod templates;
 pub mod tools;
 pub mod traces;
 pub mod workflow;
+#[cfg(windows)]
+mod windows_audio;
 
 // Module-level functions
 
@@ -47,6 +49,12 @@ fn detect_hardware() -> PyResult<String> {
 #[pyfunction]
 fn check_ssrf(url: &str) -> Option<String> {
     igris_security::check_ssrf(url)
+}
+
+#[cfg(windows)]
+#[pyfunction]
+fn windows_playback_is_idle(py: Python<'_>) -> bool {
+    py.detach(windows_audio::playback_is_idle)
 }
 
 #[pyfunction]
@@ -212,6 +220,8 @@ fn igris_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_script_entrypoint_arg, m)?)?;
     m.add_function(wrap_pyfunction!(validate_script_param_value, m)?)?;
     m.add_function(wrap_pyfunction!(sha256_bytes_hex, m)?)?;
+    #[cfg(windows)]
+    m.add_function(wrap_pyfunction!(windows_playback_is_idle, m)?)?;
     m.add_function(wrap_pyfunction!(classify_igris_command, m)?)?;
     m.add_function(wrap_pyfunction!(register_builtin_models, m)?)?;
     m.add_function(wrap_pyfunction!(classify_query, m)?)?;

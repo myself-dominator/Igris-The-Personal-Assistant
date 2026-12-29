@@ -1,34 +1,58 @@
 # Igris
 
-Igris is a Windows-first personal assistant with local model chat, voice commands, reminders, scheduled briefings, and optional connectors.
-
-## Start on Windows
-
-Run these commands from the directory where you want to create the `Igris` checkout. The project uses Python, uv, Node.js, npm, and Ollama.
-
-```powershell
-git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris
-Set-Location Igris
-uv sync --locked --python 3.12 --extra desktop --extra voice --group desktop-native
-Push-Location frontend
-npm ci
-node node_modules/vite/bin/vite.js build --outDir .igris-web
-Pop-Location
-.\.venv\Scripts\igris.exe start
-.\deploy\windows\igris-startup.ps1 run
-```
-
-Open [Igris in your browser](http://127.0.0.1:5173/). For start-up, troubleshooting, and configuration details, see the [Windows setup notes](deploy/windows/README.md) and [Igris system guide](Jarvis.md).
-
-Keep the launcher window open to monitor and recover local services. Use `run -Once` for a one-time launch or `install` to register monitoring at Windows sign-in.
+Igris is a local-first personal assistant for Windows and Linux. It combines chat, voice, reminders, and practical automation in one interface. Run a local model with Ollama and connect only the services you want Igris to use.
 
 ## What it does
 
-- Runs chat with a local Ollama model and supports voice input and output.
-- Delivers reminders and daily briefings at 1 PM and 9 PM IST.
-- Uses connected Gmail and Calendar accounts when authorized.
-- Performs supported Windows desktop tasks with approval for sensitive actions.
+- **Local model chat and voice.** Use an Ollama model such as Qwen, keep context within a saved conversation, and save durable preferences with “Remember that …”.
+- **Reminders and notifications.** Keep reminders, briefings, watch updates, and job results in one feed. On Windows, native notifications open the matching update. Automatic announcements wait for idle audio.
+- **Connectors and watches.** Authorize Gmail, Google Calendar, or Google Drive. Under Data Sources, pause or resume each saved tracking target. YouTube uses public channel feeds without a YouTube API key. Telegram watches use a configured Telegram connection.
+- **File and task automation.** Create or edit files in allowed locations, run reviewed Windows script options, and check background job results after closing the interface.
 
-## Source and license
+## Getting started
 
-Igris is a modified distribution of [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). The [Apache 2.0 license and upstream copyright notice](LICENSE) apply to the upstream code.
+Install [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) with npm, and [Ollama](https://ollama.com/). The project examples use Python 3.12.
+
+```bash
+git clone --branch Test https://github.com/myself-dominator/Igris-The-Personal-Assistant.git Igris
+cd Igris
+```
+
+### Windows
+
+See the [Windows setup guide](deploy/windows/README.md) for the local web app and background startup. The Tauri desktop window can connect to the same local backend.
+
+### Linux
+
+From the repository checkout:
+
+```bash
+uv sync --locked --python 3.12 --extra voice --group desktop-native
+npm --prefix frontend ci
+cd frontend
+npm run build -- --outDir ../src/igris/server/static
+cd ..
+uv run igris serve --host 127.0.0.1 --port 8000 --engine ollama
+```
+
+Start Ollama and pull a model that fits your machine. Open [the local web app](http://127.0.0.1:8000/). On Debian or Ubuntu, install `libnotify-bin` for desktop banners and `pulseaudio-utils` for background announcements.
+
+### Desktop build
+
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), including a recent Rust toolchain, Windows WebView2 and C++ Build Tools, or the Linux WebKitGTK, GTK, tray, and D-Bus development packages. From `frontend/`, run `npm ci` and then `npm run tauri -- build`. Linux builds can select `--bundles deb` for a Debian package. Start the local backend from the same checkout before opening the desktop app to reuse its configuration and saved data.
+
+## Current limits
+
+- The local service needs a running computer. Chat transcripts are stored in the browser or desktop profile that created them, and the model receives a bounded history. Saved facts live in the local backend and can be shared by clients using it.
+- Local model speed and accuracy depend on your hardware and model. External connectors need authorization and an internet connection.
+- Windows-specific script automation, WinGet, desktop control, and the WhatsApp and Instagram notification bridge require Windows. The bridge also needs separate permission and setup.
+- Windows controls banner visibility and placement. On Linux, the desktop notification daemon controls presentation, and background speech requires a detectable PulseAudio or PipeWire-compatible audio session. Linux banners do not currently open the matching item on click.
+- Only reviewed script options can run automatically. File actions respect allowed directories, and sensitive operations can require confirmation.
+
+See the [system guide](Igris.md) for architecture, configuration, and troubleshooting.
+
+## Credits
+
+Igris is maintained by **Yashvant**.
+
+[Third-party notices](NOTICE)

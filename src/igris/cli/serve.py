@@ -784,7 +784,14 @@ def serve(
         personal_service = PersonalService(
             bus=bus,
             windows_voice=True,
-            default_voice=config.speech.voice_id if config.speech.tts_backend == "kokoro" else "",
+            default_voice=(
+                config.speech.voice_id
+                if config.speech.tts_backend in {"kokoro", "voicestudio"}
+                else ""
+            ),
+            tts_backend=config.speech.tts_backend,
+            voicestudio_url=getattr(config.speech, "voicestudio_url", ""),
+            voicestudio_model=getattr(config.speech, "voicestudio_model", ""),
         )
         personal_service.start()
         console.print("  Personal Briefings: [cyan]1:00 PM & 9:00 PM IST[/cyan]")

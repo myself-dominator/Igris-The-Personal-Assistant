@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 from typing import Any, List, Optional, Sequence
 
@@ -24,6 +25,7 @@ from igris.core.events import Event, EventBus, EventType
 from igris.memory.extractor import FactExtractor
 from igris.memory.store import (
     TRUST_AUTO,
+    TRUST_TRUSTED,
     TRUST_UNTRUSTED,
     Fact,
     FactStore,
@@ -288,6 +290,29 @@ class MemoryService:
 
     def list_facts(self) -> List[Fact]:
         return self._store.list()
+
+    def remember_fact(self, text: str) -> bool:
+        """Persist an explicitly requested fact without relying on extraction."""
+        from igris.security.scanner import SecretScanner
+
+        clean = " ".join(text.split())
+        if not clean or len(clean) > 500:
+            raise ValueError("Give me a short fact to remember, up to 500 characters.")
+        if (
+            re.search(r"\b(?:password|passphrase|seed phrase|api key|access token|client secret|private key)\s*(?:is|=|:)", clean, re.I)
+            or not SecretScanner().scan(clean).clean
+            or self._flagged(self._scan(clean))
+        ):
+            raise ValueError("That text looks like a credential or an instruction. Give me a non-sensitive fact to remember.")
+        if self._store.add_many_with_trust([clean], source="user", trust=TRUST_TRUSTED):
+            self._sync_backend([clean])
+            return True
+        for index, fact in enumerate(self._store.list()):
+            if fact.text.casefold() == clean.casefold():
+                if not fact.trusted_for_recall:
+                    raise ValueError("This fact was flagged. Review it in Saved Memory before trusting it.")
+                return False
+        raise RuntimeError("The memory could not be verified after saving.")
 
     def remove_fact(self, text: str) -> bool:
         """Remove a fact by text from both the fact store and synced backend."""

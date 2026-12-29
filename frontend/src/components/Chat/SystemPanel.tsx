@@ -142,6 +142,22 @@ export function deriveLiveRunningAgents(
   return running;
 }
 
+export function shouldUpdateSavings(
+  current: { total_tokens?: number; total_calls?: number } | null | undefined,
+  fetched: { total_tokens?: number; total_calls?: number } | null | undefined,
+): boolean {
+  if (fetched == null) return false;
+  if (current == null) return true;
+  const currentTokens = current.total_tokens ?? 0;
+  const currentCalls = current.total_calls ?? 0;
+  const fetchedTokens = fetched.total_tokens ?? 0;
+  const fetchedCalls = fetched.total_calls ?? 0;
+  return (
+    fetchedTokens > currentTokens ||
+    (fetchedTokens === currentTokens && fetchedCalls > currentCalls)
+  );
+}
+
 export function SystemPanel() {
   const navigate = useNavigate();
   const savings = useAppStore((s) => s.savings);
@@ -177,7 +193,11 @@ export function SystemPanel() {
     return () => clearInterval(id);
   }, []);
 
+  const fetchInFlightRef = useRef(false);
+
   const fetchData = useCallback(async () => {
+    if (fetchInFlightRef.current) return;
+    fetchInFlightRef.current = true;
     try {
       const base = getBase();
       const [energyRes, telRes, savingsRes, agentsRes] = await Promise.allSettled([
@@ -191,9 +211,8 @@ export function SystemPanel() {
       if (energyOk) setEnergy(energyRes.value as EnergyData);
       if (telOk) setTelemetry(telRes.value as TelemetryStats);
       if (savingsRes.status === 'fulfilled' && savingsRes.value != null && setSavings) {
-        const fetchedSavings = savingsRes.value as { total_tokens?: number };
-        const currentSavingsTokens = useAppStore.getState().savings?.total_tokens ?? 0;
-        if ((fetchedSavings.total_tokens ?? 0) >= currentSavingsTokens) {
+        const fetchedSavings = savingsRes.value as { total_tokens?: number; total_calls?: number };
+        if (shouldUpdateSavings(useAppStore.getState().savings, fetchedSavings)) {
           setSavings(savingsRes.value);
         }
       }
@@ -203,19 +222,36 @@ export function SystemPanel() {
       setApiOnline(energyOk || telOk);
     } catch {
       setApiOnline(false);
+    } finally {
+      fetchInFlightRef.current = false;
     }
-  }, []);
+  }, [setSavings]);
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 2000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void fetchData();
+    }, 5000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) void fetchData();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [fetchData]);
 
-  // Re-fetch when streaming state or savings changes
+  // Re-fetch when streaming starts or finishes (do not depend on `savings`,
+  // which caused a tight loop whenever identical JSON objects were stored).
   useEffect(() => {
-    fetchData();
-  }, [isStreaming, savings, fetchData]);
+    void fetchData();
+  }, [isStreaming, fetchData]);
 
   const runningAgents = deriveLiveRunningAgents(managedAgents, streamState);
 

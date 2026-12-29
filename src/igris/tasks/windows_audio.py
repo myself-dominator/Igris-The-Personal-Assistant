@@ -88,8 +88,18 @@ public static class IgrisWindowsAudio {
 
 def windows_playback_is_idle() -> bool:
     """Return false if playback is active or the local audio state is unknown."""
+    if sys.platform == "linux":
+        from igris.functions.linux_notifications import linux_playback_is_idle
+
+        return linux_playback_is_idle()
     if sys.platform != "win32":
         return False
+    try:
+        from igris_rust import windows_playback_is_idle as native_probe
+    except ImportError:
+        pass  # Older native wheels still use the PowerShell probe.
+    else:
+        return bool(native_probe())
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
         r"System32\WindowsPowerShell\v1.0\powershell.exe"
     )

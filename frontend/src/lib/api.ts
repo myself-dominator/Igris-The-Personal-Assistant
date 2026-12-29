@@ -1455,18 +1455,22 @@ export async function requestPermanentDeleteTask(taskId: string): Promise<{ appr
   return res.json();
 }
 
-export async function fetchPersonalNotifications(limit = 15): Promise<{
+export async function fetchPersonalNotifications(limit = 15, before?: string): Promise<{
   notifications: PersonalNotification[];
+  next_cursor: string | null;
   next_briefing_ist: string;
   channels: PersonalChannelsStatus;
 }> {
-  const res = await apiFetch(`/v1/tasks/notifications?limit=${limit}`);
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (before) query.set('before', before);
+  const res = await apiFetch(`/v1/tasks/notifications?${query}`);
   if (!res.ok) throw new Error(`Failed to fetch notifications: ${res.status}`);
   return res.json();
 }
 
 export async function acknowledgePersonalNotification(notifId: string): Promise<void> {
-  await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(notifId)}/ack`, {
+  const res = await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(notifId)}/ack`, {
     method: 'POST',
   });
+  if (!res.ok) throw new Error(`Failed to mark notification as seen: ${res.status}`);
 }

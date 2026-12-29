@@ -191,10 +191,17 @@ DEFAULT_REVIEWED_OPTIONS: Tuple[ReviewedScriptOption, ...] = (
         aliases=(
             "update all apps",
             "upgrade all apps",
+            "upgrade all my apps",
             "update my apps",
             "upgrade my apps",
             "update installed apps",
+            "update my installed apps",
+            "update all software",
+            "update all programs",
+            "update all windows apps",
+            "update apps",
             "multifunction option 2",
+            "multifunction.bat option 2",
             "run app updates",
         ),
         delegate_app_updates=True,
@@ -519,6 +526,96 @@ _EXPLANATORY_OR_QUOTED_RE = re.compile(
 )
 
 
+_FIND_SCRIPT_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
+    r"(?:(?:find|locate|search\s+for)\s+(?:a\s+|the\s+|my\s+)?scripts?\s+(?:to|for|that)\s+"
+    r"|which\s+scripts?\s+(?:can\s+|does\s+)?"
+    r"|do\s+i\s+have\s+(?:a\s+)?scripts?\s+(?:to|for|that)\s+)(.+?)[?.!]*$",
+    re.IGNORECASE,
+)
+_SCRIPT_SYNONYMS: Dict[str, Tuple[str, ...]] = {
+    "block": ("block", "blocking", "blocker", "hosts", "web"),
+    "website": ("web", "website", "url", "urls", "hosts", "block"),
+    "websites": ("web", "website", "url", "urls", "hosts", "block"),
+    "update": ("update", "upgrade", "winget", "apps", "multifunction"),
+    "updates": ("update", "upgrade", "winget", "apps", "multifunction"),
+    "apps": ("app", "apps", "winget", "installed", "update"),
+    "clean": ("clean", "cleaner", "cleanup", "temp", "wipe", "space", "cache"),
+    "space": ("space", "wipe", "cipher", "cleaner", "free"),
+    "youtube": ("yt", "youtube", "video", "downloader", "yt-dlp"),
+    "download": ("download", "downloader", "video", "yt", "yt-dlp"),
+}
+
+
+def find_matching_scripts(
+    text: str,
+    *,
+    inventory: List[DiscoveredScript],
+) -> Optional[Dict[str, Any]]:
+    """Answer read-only questions asking which existing local script fits a task."""
+    cleaned = " ".join((text or "").strip().split())
+    if not cleaned or _NEGATED_OR_HYPOTHETICAL_RE.search(cleaned):
+        return None
+    m = _FIND_SCRIPT_RE.fullmatch(cleaned)
+    if not m:
+        return None
+    raw_query = m.group(1)
+    query_tokens = _tokenize(raw_query)
+    if not query_tokens:
+        return None
+    expanded = set(query_tokens)
+    for tok in query_tokens:
+        expanded.update(_SCRIPT_SYNONYMS.get(tok, ()))
+
+    matches: List[Tuple[int, DiscoveredScript, DiscoveredOption]] = []
+    for script in inventory:
+        script_tokens = _tokenize(script.script_name.replace(".", " "))
+        for opt in script.options:
+            opt_tokens = _tokenize(opt.label) | script_tokens
+            if "web" in script_tokens and "block" in script_tokens:
+                opt_tokens.update({"website", "websites", "url", "urls", "blocker"})
+            if "yt" in script_tokens and "downloader" in script_tokens:
+                opt_tokens.update({"youtube", "download", "video"})
+            score = len(expanded & opt_tokens)
+            if score >= 2:
+                matches.append((score, script, opt))
+    matches.sort(key=lambda item: (-item[0], not item[2].reviewed, item[1].script_name.casefold()))
+    if not matches:
+        return {
+            "status": "no_matching_script",
+            "matches": [],
+            "reply": f"No local script in the configured Scripts folder matched `{raw_query}`.",
+        }
+    lines = []
+    payload_matches = []
+    seen = set()
+    for _, script, opt in matches:
+        key = (script.script_name, opt.option_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        state = "reviewed" if opt.reviewed else f"unreviewed ({opt.risk_hint})"
+        lines.append(f"- {script.script_name} → {opt.label} [{state}]")
+        payload_matches.append(
+            {
+                "script_name": script.script_name,
+                "option_id": opt.option_id,
+                "label": opt.label,
+                "reviewed": opt.reviewed,
+                "executable": opt.executable,
+                "risk_hint": opt.risk_hint,
+            }
+        )
+        if len(lines) >= 6:
+            break
+    return {
+        "status": "script_matches",
+        "matches": payload_matches,
+        "reply": "Matching local script(s) (read-only lookup, nothing executed):\n" + "\n".join(lines),
+    }
+
+
 def match_script_task(
     text: str,
     *,
@@ -604,6 +701,12 @@ def match_script_task(
     query_tokens = _tokenize(core_no_verb)
     if not query_tokens:
         return None
+    expanded_query = set(query_tokens)
+    for tok in query_tokens:
+        if tok == "youtube":
+            expanded_query.add("yt")
+        elif tok == "video":
+            expanded_query.add("downloader")
     unreviewed_hits: List[Dict[str, Any]] = []
     for script in inventory:
         script_tokens = _tokenize(script.script_name.replace(".", " "))
@@ -611,7 +714,7 @@ def match_script_task(
             if opt.reviewed:
                 continue
             opt_tokens = _tokenize(opt.label) | script_tokens
-            overlap = query_tokens & opt_tokens
+            overlap = expanded_query & opt_tokens
             if len(overlap) >= 2 or (opt.label.casefold() == core_no_verb_lower):
                 unreviewed_hits.append(
                     {
@@ -850,19 +953,17 @@ class LocalScriptRunner:
                         "approval_id": pending.id,
                         "message": f"Approval required ({pending.id}) before running {reg.script_name}: {reg.label}.",
                     }
-                action = store.get_action(approval_id)
-                if (
-                    action is None
-                    or action.action_type != "local_script_run"
-                    or action.permission_key != perm_key
-                    or action.status != STATUS_APPROVED
-                ):
+                claimed = store.claim_approved_action(
+                    approval_id,
+                    action_type="local_script_run",
+                    permission_key=perm_key,
+                )
+                if claimed is None:
                     return {
                         "status": "approval_denied",
                         "started": False,
-                        "message": "Approval ID is missing, unapproved, expired, or does not match this script/hash/parameters.",
+                        "message": "Approval ID is missing, unapproved, expired, already used, or does not match this script/hash/parameters.",
                     }
-                store.update_status(approval_id, STATUS_EXECUTED)
             finally:
                 if owns_store:
                     store.close()
@@ -939,6 +1040,7 @@ __all__ = [
     "WEB_BLOCKING_LIST_FLAG",
     "WEB_BLOCKING_SHA256",
     "discover_scripts",
+    "find_matching_scripts",
     "get_local_script_status",
     "match_script_task",
 ]

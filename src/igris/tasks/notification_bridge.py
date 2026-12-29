@@ -359,6 +359,14 @@ def ingest_sender_event(
     ]
     watch = matches[0] if matches else None
 
+    if watch is not None and watch.get("paused"):
+        return {
+            "accepted": True,
+            "status": "paused",
+            "source": app_label,
+            "alerted": False,
+        }
+
     if watch is None:
         config = _read_bridge_config()
         if not config.get("notify_all_senders", False):

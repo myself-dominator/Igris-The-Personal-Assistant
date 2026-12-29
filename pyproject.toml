@@ -13,8 +13,8 @@ readme = "README.md"
 # range that has prebuilt wheels; matches the classifiers (3.11–3.13).
 requires-python = ">=3.11,<3.14"
 license = {text = "Apache-2.0"}
-authors = [
-    {name = "Open Jarvis Contributors"},
+maintainers = [
+    {name = "Yashvant"},
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -163,6 +163,7 @@ energy-all = [
 orchestrator-training = ["torch>=2.0", "transformers>=4.40", "setuptools>=84.1.0"]
 learning-gepa = ["gepa>=0.1"]
 channel-telegram = ["python-telegram-bot>=21.0"]
+telegram-inbox = ["telethon>=1.46,<2"]
 channel-discord = ["discord.py>=2.3"]
 channel-slack = ["slack-sdk>=3.27"]
 channel-line = ["line-bot-sdk>=3.0"]
@@ -228,7 +229,7 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/myself-dominator/Igris-as-Jarvis"
-Documentation = "https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/Jarvis.md"
+Documentation = "https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
 Repository = "https://github.com/myself-dominator/Igris-as-Jarvis"
 Issues = "https://github.com/myself-dominator/Igris-as-Jarvis/issues"
 

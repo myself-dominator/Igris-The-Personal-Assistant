@@ -1042,11 +1042,12 @@ export function SettingsPage() {
           <Section title="About">
             <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               <p className="mb-2">
-                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Igris</span> is a local AI assistant for Windows.
+                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Igris</span> is a local AI assistant for Windows and Linux.
               </p>
+              <p>Maintained by Yashvant.</p>
               <div className="flex gap-3 mt-3 text-xs">
                 <a
-                  href="https://github.com/myself-dominator/Igris-as-Jarvis"
+                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}
@@ -1054,7 +1055,7 @@ export function SettingsPage() {
                   Igris repository
                 </a>
                 <a
-                  href="https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/Jarvis.md"
+                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}

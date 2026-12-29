@@ -281,6 +281,43 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
         self.assertIn("Google Calendar|Google Docs|Google Sheets|Google Drive|Gmail", _UI_AUTOMATION)
         self.assertIn("if ($title) { $out['window'] = $title }", _UI_AUTOMATION)
 
+    def test_list_windows_uses_fast_win32_with_ps_fallback(self):
+        from igris.core.types import ToolResult
+
+        tool = WindowsDesktopTool(enabled=True)
+        with patch.object(sys, "platform", "win32"):
+            with patch("igris.tools.windows_desktop._list_windows_win32", return_value=["Taskbar", "Calculator"]):
+                with patch.object(tool, "_run_ps") as run_ps:
+                    res = tool.execute(action="list_windows")
+            self.assertTrue(res.success)
+            self.assertEqual(json.loads(res.content)["windows"], ["Taskbar", "Calculator"])
+            run_ps.assert_not_called()
+
+            # Fallback to PowerShell when Win32 returns None
+            ps_res = ToolResult(
+                tool_name="windows_desktop",
+                content='{"action":"list_windows","status":"observed","windows":["Taskbar"]}',
+                success=True,
+            )
+            with patch("igris.tools.windows_desktop._list_windows_win32", return_value=None):
+                with patch.object(tool, "_run_ps", return_value=ps_res) as run_ps:
+                    res_fb = tool.execute(action="list_windows")
+            self.assertTrue(res_fb.success)
+            run_ps.assert_called_once()
+
+    def test_ps_script_appsfolder_fallback_calc_alias_and_quoted_file_arg(self):
+        from igris.tools.windows_desktop import _UI_AUTOMATION
+
+        self.assertIn("NameSpace('shell:AppsFolder')", _UI_AUTOMATION)
+        self.assertIn("$appAliases -contains $window.Current.Name.ToLowerInvariant()", _UI_AUTOMATION)
+        self.assertIn("if (-not $hasStrongMatch)", _UI_AUTOMATION)
+        self.assertIn("$fileArg = '\"' + $fileArg.Replace('\"', '\"\"') + '\"'", _UI_AUTOMATION)
+        # list_windows branch runs before C# UserActivity compilation on PS fallback path
+        self.assertLess(
+            _UI_AUTOMATION.index("if ($request.action -eq 'list_windows')"),
+            _UI_AUTOMATION.index("Add-Type -TypeDefinition @'"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

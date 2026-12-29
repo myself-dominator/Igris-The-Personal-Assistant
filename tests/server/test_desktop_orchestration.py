@@ -100,6 +100,9 @@ class TestDesktopOrchestration(unittest.TestCase):
         self.assertFalse(_is_desktop_followup("open notepad and make file names igris_notes.txt"))
         self.assertFalse(_is_desktop_followup("create a file todo.txt and write today news"))
         self.assertFalse(_is_desktop_followup("open calculator"))
+        self.assertFalse(_is_desktop_followup("also open Paint"))
+        self.assertFalse(_is_desktop_followup("open Obsidian"))
+        self.assertFalse(_is_desktop_followup("launch ChatGPT"))
         self.assertFalse(
             _is_desktop_followup(
                 "open youtube again by same process and search for bbs then play latest story time video"

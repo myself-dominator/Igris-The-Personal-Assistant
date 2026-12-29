@@ -39,6 +39,10 @@ class TestIsSensitiveFile:
     def test_sensitive_credentials(self) -> None:
         assert is_sensitive_file("credentials.json") is True
 
+    @pytest.mark.parametrize("suffix", [".session", ".session-journal", ".session-shm", ".session-wal"])
+    def test_sensitive_account_sessions(self, suffix, policy_backend) -> None:
+        assert is_sensitive_file("telegram_account" + suffix) is True
+
     def test_sensitive_htpasswd(self) -> None:
         assert is_sensitive_file(".htpasswd") is True
 

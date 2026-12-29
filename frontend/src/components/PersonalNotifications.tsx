@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckSquare, Clock, Plus, Trash2, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSearchParams } from 'react-router';
 import { stopIdleCheckIn, useIdleCheckIn } from '../hooks/useIdleCheckIn';
 import {
   acknowledgePersonalNotification,
@@ -10,6 +11,7 @@ import {
   createPersonalTask,
   fetchPersonalNotifications,
   fetchPersonalTasks,
+  isTauri,
   requestPermanentDeleteTask,
   reportPersonalSpeech,
 } from '../lib/api';
@@ -28,11 +30,20 @@ interface BackgroundJobItem {
 
 export function PersonalNotifications() {
   useIdleCheckIn();
+  const [params, setParams] = useSearchParams();
+  const requestedId = params.get('notification');
+  const notificationId = requestedId && /^(?:[0-9a-f]{12}|[0-9a-f]{32})$/.test(requestedId) ? requestedId : null;
   const [open, setOpen] = useState(false);
   const [tasks, setTasks] = useState<PersonalTask[]>([]);
   const [deletedTasks, setDeletedTasks] = useState<PersonalTask[]>([]);
   const [showDeleted, setShowDeleted] = useState(false);
   const [notifications, setNotifications] = useState<PersonalNotification[]>([]);
+  const [detail, setDetail] = useState<PersonalNotification | null>(null);
+  const [detailError, setDetailError] = useState('');
+  const [olderNotifications, setOlderNotifications] = useState<PersonalNotification[]>([]);
+  const [latestCursor, setLatestCursor] = useState<string | null>(null);
+  const [olderCursor, setOlderCursor] = useState<string | null | undefined>();
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [jobs, setJobs] = useState<BackgroundJobItem[]>([]);
   const [nextBriefing, setNextBriefing] = useState<string>('');
   const [channels, setChannels] = useState<PersonalChannelsStatus | null>(null);
@@ -42,11 +53,38 @@ export function PersonalNotifications() {
   const [busy, setBusy] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const openNotification = useCallback((id: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('notification', id);
+      return next;
+    }, { replace: true });
+    setOpen(true);
+  }, [setParams]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event')]).then(async ([{ invoke }, { listen }]) => {
+      if (disposed) return;
+      unlisten = await listen('igris-notification', () => {
+        void invoke<string | null>('take_notification_target').then((id) => {
+          if (!disposed && id) openNotification(id);
+        }).catch(() => {});
+      });
+      if (disposed) { unlisten(); return; }
+      const id = await invoke<string | null>('take_notification_target');
+      if (!disposed && id) openNotification(id);
+    }).catch(() => {});
+    return () => { disposed = true; unlisten?.(); };
+  }, [openNotification]);
+
   const loadAll = useCallback(async () => {
     try {
       const [taskData, notifData, jobsResp] = await Promise.all([
         fetchPersonalTasks(true),
-        fetchPersonalNotifications(12),
+        fetchPersonalNotifications(20),
         apiFetch('/v1/tasks/jobs?limit=8').then((r) => (r.ok ? r.json() : { jobs: [] })).catch(() => ({ jobs: [] })),
       ]);
       setTasks(taskData.tasks || []);
@@ -54,6 +92,7 @@ export function PersonalNotifications() {
       setNextBriefing(taskData.next_briefing_ist || notifData.next_briefing_ist || '');
       setChannels(taskData.channels || notifData.channels || null);
       setNotifications(notifData.notifications || []);
+      setLatestCursor(notifData.next_cursor);
       setJobs((jobsResp as { jobs?: BackgroundJobItem[] }).jobs || []);
     } catch {
       // backend may be starting
@@ -139,12 +178,14 @@ export function PersonalNotifications() {
             } else if (eventName === 'personal_notification' && dataStr) {
               try {
                 const notif = JSON.parse(dataStr) as PersonalNotification;
-                setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)].slice(0, 12));
-                toast.info(notif.title, {
-                  description: notif.body.slice(0, 160),
-                  duration: 8000,
-                });
-                void speakNotification(notif);
+                setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)].slice(0, 20));
+                const native = notif.channels.windows_toast as { status?: string } | undefined;
+                if (document.visibilityState === 'visible' && native?.status !== 'delivered_native') {
+                  toast.info(notif.title, {
+                    description: notif.body.slice(0, 160), duration: 8000,
+                    action: { label: 'Open', onClick: () => openNotification(notif.id) },
+                  });
+                }
                 void loadAll();
               } catch {
                 // ignore malformed SSE payload
@@ -169,7 +210,7 @@ export function PersonalNotifications() {
       controller?.abort();
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [loadAll, speakNotification]);
+  }, [loadAll, openNotification]);
 
   useEffect(() => {
     if (!open) return;
@@ -229,14 +270,75 @@ export function PersonalNotifications() {
     }
   };
 
-  const handleAck = async (notifId: string) => {
+  const handleAck = useCallback(async (notifId: string) => {
     try {
       await acknowledgePersonalNotification(notifId);
-      setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, acknowledged: true } : n)));
+      const seen = (n: PersonalNotification) => n.id === notifId ? { ...n, acknowledged: true } : n;
+      setNotifications((prev) => prev.map(seen));
+      setOlderNotifications((prev) => prev.map(seen));
+      setDetail((prev) => prev ? seen(prev) : prev);
     } catch {
       toast.error('Could not mark the update as seen.');
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    setDetail(null);
+    setDetailError('');
+    if (!notificationId) return;
+    setOpen(true);
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function load(attempt = 0) {
+      try {
+        const response = await apiFetch(`/v1/tasks/notifications/${notificationId}`, { signal: controller.signal });
+        if (response.status === 404) { setDetailError('This notification could not be found.'); return; }
+        if (!response.ok) throw new Error('Notification unavailable');
+        const notification = await response.json() as PersonalNotification;
+        if (controller.signal.aborted) return;
+        setDetail(notification);
+        if (!notification.acknowledged) await handleAck(notification.id);
+      } catch {
+        if (controller.signal.aborted) return;
+        if (attempt < 5) retry = setTimeout(() => void load(attempt + 1), 2500);
+        else setDetailError('Igris could not load this notification.');
+      }
+    }
+    void load();
+    return () => { controller.abort(); clearTimeout(retry); };
+  }, [handleAck, notificationId]);
+
+  const cursor = olderCursor === undefined ? latestCursor : olderCursor;
+  async function loadOlder() {
+    if (!cursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await fetchPersonalNotifications(20, cursor);
+      setOlderNotifications((previous) => [...previous, ...page.notifications]);
+      setOlderCursor(page.next_cursor);
+    } catch {
+      toast.error('Could not load older notifications.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function markImportant(id: string) {
+    try {
+      const response = await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(id)}/important`, {
+        method: 'POST', headers: { 'X-Igris-Client': 'web' },
+      });
+      if (!response.ok) throw new Error('Could not mark notification as important');
+      const mark = (n: PersonalNotification) => n.id === id ? { ...n, channels: { ...n.channels, important: true } } : n;
+      setNotifications((previous) => previous.map(mark));
+      setOlderNotifications((previous) => previous.map(mark));
+    } catch {
+      toast.error('Could not mark the notification as important.');
+    }
+  }
+
+  const feed = [...new Map([...olderNotifications, ...notifications].map((n) => [n.id, n])).values()]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
 
   const unreadCount = notifications.filter((n) => !n.acknowledged).length;
   const badgeCount = tasks.length + unreadCount;
@@ -294,6 +396,24 @@ export function PersonalNotifications() {
             )}
           </div>
 
+              {notificationId && (
+                <div className="mx-3 mt-3 max-h-48 shrink-0 overflow-auto rounded-lg border p-3 text-xs" role="region" aria-label="Opened notification">
+                  <div className="flex justify-between gap-2">
+                    <strong>{detail?.title || detailError || 'Loading notification…'}</strong>
+                    <button type="button" className="underline" onClick={() => setParams((current) => {
+                      const next = new URLSearchParams(current);
+                      next.delete('notification');
+                      return next;
+                    }, { replace: true })}>Back to list</button>
+                  </div>
+                  {detail && (
+                    <>
+                      <p className="mt-1 text-[11px]">{String(detail.channels.source_app || 'Igris')}</p>
+                      <p className="mt-2 whitespace-pre-wrap break-words">{detail.body}</p>
+                    </>
+                  )}
+                </div>
+              )}
           <form
             onSubmit={handleAdd}
             className="p-3 flex flex-col gap-2 shrink-0"
@@ -485,24 +605,24 @@ export function PersonalNotifications() {
 
             <div className="px-4 py-2.5">
               <div className="text-[11px] font-semibold uppercase tracking-wide mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
-                Recent Reminders & Briefings
+                Notifications
               </div>
-              {notifications.length === 0 ? (
+              {feed.length === 0 ? (
                 <p className="text-xs py-1" style={{ color: 'var(--color-text-secondary)' }}>
-                  Briefings run at 1:00 PM & 9:00 PM IST.
+                  No notifications yet.
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {notifications.slice(0, 5).map((n) => (
+                  {feed.map((n) => (
                     <div
                       key={n.id}
                       className="p-2 rounded-lg text-xs"
                       style={{ background: 'var(--color-bg-primary)' }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold" style={{ color: 'var(--color-text)' }}>
+                        <button type="button" onClick={() => openNotification(n.id)} className="cursor-pointer text-left font-semibold hover:underline" style={{ color: 'var(--color-text)' }}>
                           {n.title}
-                        </span>
+                        </button>
                         {n.followup_at && !n.acknowledged && (
                           <span className="text-[10px]">Follow-up sent</span>
                         )}
@@ -531,8 +651,19 @@ export function PersonalNotifications() {
                       <p className="text-[11px] whitespace-pre-wrap mt-1" style={{ color: 'var(--color-text-secondary)' }}>
                         {n.body}
                       </p>
+                      <div className="mt-1 flex items-center gap-2 text-[10px]" style={{ color: 'var(--color-text-secondary)' }}>
+                        <span>{String(n.channels.source_app || 'Igris')}</span>
+                        {n.channels.important ? <span>Important</span> : !n.acknowledged && (
+                          <button type="button" onClick={() => void markImportant(n.id)} className="underline cursor-pointer">Mark important</button>
+                        )}
+                      </div>
                     </div>
                   ))}
+                  {cursor && (
+                    <button type="button" onClick={() => void loadOlder()} disabled={loadingOlder} className="text-xs underline cursor-pointer">
+                      {loadingOlder ? 'Loading…' : 'Load older notifications'}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -548,7 +679,7 @@ export function PersonalNotifications() {
             >
               <span>In-App: {channels.in_app.enabled ? 'on' : 'off'}</span>
               <span>Voice: {channels.voice.backend}</span>
-              <span>Windows Toast: {channels.windows_toast.enabled ? 'on' : 'off'}</span>
+              <span>Desktop alerts: {channels.windows_toast.enabled ? 'on' : 'off'}</span>
               <span>Email: {channels.email.enabled ? 'configured' : 'not configured'}</span>
             </div>
           )}

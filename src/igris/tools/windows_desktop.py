@@ -32,6 +32,45 @@ if ($session -eq 0 -or -not @(Get-Process -Name explorer -ErrorAction SilentlyCo
     throw 'Igris must run in the signed-in Windows desktop session.'
 }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
+$root = [Windows.Automation.AutomationElement]::RootElement
+$scope = [Windows.Automation.TreeScope]
+$any = [Windows.Automation.Condition]::TrueCondition
+
+function WindowLabel($w) {
+    $n = [string]$w.Current.Name
+    if (-not $n -and $w.Current.ClassName -eq 'Shell_TrayWnd') { return 'Taskbar' }
+    return $n
+}
+
+function IsIgrisWindowTitle([string]$title) {
+    $clean = ([string]$title -replace '^\(\d+\)\s*', '').Trim()
+    return ($clean -ieq 'Igris' -or $clean -ilike 'Igris -*')
+}
+
+function AllAppWindows {
+    foreach ($window in $root.FindAll($scope::Children, $any)) {
+        try {
+            $lbl = WindowLabel $window
+            if ($lbl -and [int64]$window.Current.NativeWindowHandle -ne 0) { $window }
+        } catch [Windows.Automation.ElementNotAvailableException] { continue }
+    }
+}
+
+function VisibleWindows {
+    foreach ($window in $root.FindAll($scope::Children, $any)) {
+        try {
+            $lbl = WindowLabel $window
+            if ($lbl -and -not $window.Current.IsOffscreen) { $window }
+        } catch [Windows.Automation.ElementNotAvailableException] { continue }
+    }
+}
+
+if ($request.action -eq 'list_windows') {
+    $titles = @(VisibleWindows | Select-Object -First 30 | ForEach-Object { WindowLabel $_ })
+    @{action='list_windows'; status='observed'; windows=$titles} | ConvertTo-Json -Compress
+    exit
+}
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -72,38 +111,6 @@ public static class UserActivity {
 }
 '@
 [void][UserActivity]::SetProcessDPIAware()
-$root = [Windows.Automation.AutomationElement]::RootElement
-$scope = [Windows.Automation.TreeScope]
-$any = [Windows.Automation.Condition]::TrueCondition
-
-function WindowLabel($w) {
-    $n = [string]$w.Current.Name
-    if (-not $n -and $w.Current.ClassName -eq 'Shell_TrayWnd') { return 'Taskbar' }
-    return $n
-}
-
-function IsIgrisWindowTitle([string]$title) {
-    $clean = ([string]$title -replace '^\(\d+\)\s*', '').Trim()
-    return ($clean -ieq 'Igris' -or $clean -ilike 'Igris -*')
-}
-
-function AllAppWindows {
-    foreach ($window in $root.FindAll($scope::Children, $any)) {
-        try {
-            $lbl = WindowLabel $window
-            if ($lbl -and [int64]$window.Current.NativeWindowHandle -ne 0) { $window }
-        } catch [Windows.Automation.ElementNotAvailableException] { continue }
-    }
-}
-
-function VisibleWindows {
-    foreach ($window in $root.FindAll($scope::Children, $any)) {
-        try {
-            $lbl = WindowLabel $window
-            if ($lbl -and -not $window.Current.IsOffscreen) { $window }
-        } catch [Windows.Automation.ElementNotAvailableException] { continue }
-    }
-}
 
 function ControlCenter($el) {
     try {
@@ -117,12 +124,6 @@ function ControlCenter($el) {
             rect = @([int][Math]::Round($r.Left), [int][Math]::Round($r.Top), [int][Math]::Round($r.Right), [int][Math]::Round($r.Bottom))
         }
     } catch { return $null }
-}
-
-if ($request.action -eq 'list_windows') {
-    $titles = @(VisibleWindows | Select-Object -First 30 | ForEach-Object { WindowLabel $_ })
-    @{action='list_windows'; status='observed'; windows=$titles} | ConvertTo-Json -Compress
-    exit
 }
 
 function FindWindow {
@@ -504,7 +505,7 @@ if ($request.action -eq 'open_app') {
             if ($appKey -in 'cmd','powershell') { return $window.Current.Name -match '\b(?:cmd|command prompt|powershell)\b' }
             return $true
         }
-        return $name -eq 'ApplicationFrameHost' -and $appKey -in 'calc','calculator','msstore','microsoft store' -and $window.Current.Name -ieq $appKey
+        return $name -eq 'ApplicationFrameHost' -and $appKey -in 'calc','calculator','msstore','microsoft store' -and ($appAliases -contains $window.Current.Name.ToLowerInvariant())
     }
     $idleState = WaitForHumanIdle 2200 22000
     if ($idleState -eq 'still_active') {
@@ -550,31 +551,53 @@ if ($request.action -eq 'open_app') {
                     }
                 }
             } catch {}
-            $shortcutDirs = @(
-                (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
-                (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
-                ([Environment]::GetFolderPath('Desktop'))
-            ) | Where-Object { $_ -and (Test-Path $_) }
-            foreach ($sdir in $shortcutDirs) {
-                foreach ($lnk in @(Get-ChildItem -Path $sdir -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue)) {
-                    $candidates += [PSCustomObject]@{ Name = [IO.Path]::GetFileNameWithoutExtension($lnk.Name); Kind = 'lnk'; Target = $lnk.FullName }
-                }
+            if (-not $startCatalogAvailable) {
+                try {
+                    $shellApp = New-Object -ComObject Shell.Application
+                    $appsNs = $shellApp.NameSpace('shell:AppsFolder')
+                    if ($appsNs) {
+                        foreach ($item in @($appsNs.Items())) {
+                            if ($item.Name -and $item.Path) {
+                                $startCatalogAvailable = $true
+                                $candidates += [PSCustomObject]@{ Name = [string]$item.Name; Kind = 'appsfolder'; Target = [string]$item.Path }
+                            }
+                        }
+                    }
+                } catch {}
             }
-            $scored = @()
-            $seenKeys = New-Object 'System.Collections.Generic.HashSet[string]'
-            foreach ($cand in $candidates) {
-                $cname = ([string]$cand.Name).Trim()
-                if (-not $cname) { continue }
-                $clow = $cname.ToLowerInvariant()
-                $cnorm = ($clow -replace '[^a-z0-9]', '')
-                $dedupKey = "$cnorm"
-                $rank = 0
-                if ($appAliases -contains $clow) { $rank = 1 }
-                elseif ($normKey -and $cnorm -eq $normKey) { $rank = 2 }
-                elseif ($clow -match ('^' + [regex]::Escape($appKey) + '(?:[\s\x2d:]|$)')) { $rank = 3 }
-                if ($rank -gt 0 -and $seenKeys.Add("$rank`:$dedupKey")) {
-                    $scored += [PSCustomObject]@{ Rank = $rank; Name = $cname; Kind = $cand.Kind; Target = $cand.Target }
+            $scoreCatalog = {
+                param($items)
+                $localScored = @()
+                $localSeen = New-Object 'System.Collections.Generic.HashSet[string]'
+                foreach ($cand in $items) {
+                    $cname = ([string]$cand.Name).Trim()
+                    if (-not $cname) { continue }
+                    $clow = $cname.ToLowerInvariant()
+                    $cnorm = ($clow -replace '[^a-z0-9]', '')
+                    $rank = 0
+                    if ($appAliases -contains $clow) { $rank = 1 }
+                    elseif ($normKey -and $cnorm -eq $normKey) { $rank = 2 }
+                    elseif ($clow -match ('^' + [regex]::Escape($appKey) + '(?:[\s\x2d:]|$)')) { $rank = 3 }
+                    if ($rank -gt 0 -and $localSeen.Add("$rank`:$cnorm")) {
+                        $localScored += [PSCustomObject]@{ Rank = $rank; Name = $cname; Kind = $cand.Kind; Target = $cand.Target }
+                    }
                 }
+                return $localScored
+            }
+            $scored = @(& $scoreCatalog $candidates)
+            $hasStrongMatch = @($scored | Where-Object { $_.Rank -le 2 }).Count -gt 0
+            if (-not $hasStrongMatch) {
+                $shortcutDirs = @(
+                    (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
+                    (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
+                    ([Environment]::GetFolderPath('Desktop'))
+                ) | Where-Object { $_ -and (Test-Path $_) }
+                foreach ($sdir in $shortcutDirs) {
+                    foreach ($lnk in @(Get-ChildItem -Path $sdir -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue)) {
+                        $candidates += [PSCustomObject]@{ Name = [IO.Path]::GetFileNameWithoutExtension($lnk.Name); Kind = 'lnk'; Target = $lnk.FullName }
+                    }
+                }
+                $scored = @(& $scoreCatalog $candidates)
             }
             if (-not $scored.Count) {
                 if (-not $startCatalogAvailable) {
@@ -599,7 +622,11 @@ if ($request.action -eq 'open_app') {
             }
         }
     } elseif ($request.file) {
-        Start-Process $exe -ArgumentList ([string]$request.file)
+        $fileArg = [string]$request.file
+        if ($fileArg -match '\s' -and -not ($fileArg.StartsWith('"') -and $fileArg.EndsWith('"'))) {
+            $fileArg = '"' + $fileArg.Replace('"', '""') + '"'
+        }
+        Start-Process $exe -ArgumentList $fileArg
     } else {
         Start-Process $exe
     }
@@ -1036,6 +1063,72 @@ _WEB_APP_URLS: dict[str, str] = {
 }
 
 
+def _list_windows_win32(*, limit: int = 30) -> list[str] | None:
+    """Enumerate visible top-level desktop window titles via Win32 in ~1 ms.
+
+    Skips cloaked UWP shell windows, zero-area windows, and helper tool
+    windows (keeping ``Shell_TrayWnd`` as ``"Taskbar"``). Returns ``None`` if
+    Win32 enumeration fails so callers can fall back to PowerShell UIA cleanly.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        dwmapi = getattr(ctypes.windll, "dwmapi", None)
+        dwm_cloaked = 14  # DWMWA_CLOAKED
+        gwl_exstyle = -20
+        ws_ex_toolwindow = 0x00000080
+        ws_ex_appwindow = 0x00040000
+        titles: list[str] = []
+
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _callback(hwnd: int, _lparam: int) -> bool:
+            if len(titles) >= limit:
+                return False
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            if dwmapi is not None:
+                cloaked = wintypes.DWORD(0)
+                if dwmapi.DwmGetWindowAttribute(
+                    wintypes.HWND(hwnd),
+                    wintypes.DWORD(dwm_cloaked),
+                    ctypes.byref(cloaked),
+                    ctypes.sizeof(cloaked),
+                ) == 0 and cloaked.value != 0:
+                    return True
+            cls_buf = ctypes.create_unicode_buffer(64)
+            is_taskbar = user32.GetClassNameW(hwnd, cls_buf, 64) > 0 and cls_buf.value == "Shell_TrayWnd"
+            if not is_taskbar:
+                rect = wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    if (rect.right - rect.left) <= 0 or (rect.bottom - rect.top) <= 0:
+                        return True
+                exstyle = user32.GetWindowLongW(hwnd, gwl_exstyle)
+                if (exstyle & ws_ex_toolwindow) and not (exstyle & ws_ex_appwindow):
+                    return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length > 0:
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                label = buf.value.strip()
+                if label and label != "Pop-upHost":
+                    titles.append(label)
+                return True
+            if is_taskbar:
+                titles.append("Taskbar")
+            return True
+
+        cb = enum_proc(_callback)
+        if not user32.EnumWindows(cb, 0) and not titles:
+            return None
+        return titles
+    except Exception:
+        return None
+
+
 def _is_self_igris_window(window_title: str) -> bool:
     """Return True when the target window is the Igris control UI itself."""
     title = re.sub(r"^\(\d+\)\s*", "", str(window_title or "").strip()).lower()
@@ -1384,6 +1477,14 @@ class WindowsDesktopTool(BaseTool):
             return ToolResult(tool_name=self.tool_id, content=failure, success=False)
         if action == "screenshot":
             return self._take_screenshot_and_analyze(params)
+        if action == "list_windows":
+            fast_titles = _list_windows_win32()
+            if fast_titles:
+                return ToolResult(
+                    tool_name=self.tool_id,
+                    content=json.dumps({"action": "list_windows", "status": "observed", "windows": fast_titles}),
+                    success=True,
+                )
 
         result = self._run_ps(params)
         if action == "open_app" and not result.success:

@@ -35,6 +35,32 @@ from igris.server.models import (
 )
 
 router = APIRouter()
+_REMEMBER_FACT = re.compile(
+    r"^(?:(?:please|igris[,!:]?)\s+)*(?:remember\s+that\b|save\s+(?:this\s+)?to\s+memory\s*:)(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _direct_chat_reply(model: str, reply: str, *, stream: bool):
+    model = model or "igris-direct"
+    if not stream:
+        return ChatCompletionResponse(
+            model=model,
+            choices=[Choice(index=0, message=ChoiceMessage(role="assistant", content=reply), finish_reason="stop")],
+        )
+
+    async def chunks():
+        cid = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        created = int(time.time())
+        for choice in (
+            StreamChoice(index=0, delta=DeltaMessage(role="assistant", content=reply)),
+            StreamChoice(index=0, delta=DeltaMessage(), finish_reason="stop"),
+        ):
+            chunk = ChatCompletionChunk(id=cid, created=created, model=model, choices=[choice])
+            yield f"data: {chunk.model_dump_json()}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(chunks(), media_type="text/event-stream")
 
 
 def _to_messages(chat_messages) -> list[Message]:
@@ -353,6 +379,23 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     )
                 )
                 allow_mut = is_local and trusted_origin and (not sec_fetch or sec_fetch in {"same-origin", "same-site", "none"})
+                remember = _REMEMBER_FACT.fullmatch(last_user_text.strip())
+                if remember:
+                    memory = getattr(request.app.state, "memory_service", None)
+                    if not allow_mut:
+                        reply = "Open Igris locally to save a memory."
+                    elif memory is None:
+                        reply = "Saved memory is disabled or unavailable."
+                    else:
+                        try:
+                            saved = await asyncio.to_thread(memory.remember_fact, remember[1].lstrip(": "))
+                            reply = "Saved to memory." if saved else "That fact is already saved."
+                        except ValueError as exc:
+                            reply = str(exc)
+                        except Exception:
+                            logging.getLogger("igris.server").warning("Could not persist explicit memory", exc_info=True)
+                            reply = "I couldn't verify that the memory was saved."
+                    return _direct_chat_reply(model, reply, stream=request_body.stream)
                 if is_local:
                     svc = getattr(request.app.state, "personal_service", None)
                     proc_store = getattr(request.app.state, "procedure_store", None)
@@ -381,35 +424,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                         async_jobs=True,
                     )
                     if direct.get("handled") and direct.get("reply"):
-                        reply_text = str(direct["reply"])
-                        if request_body.stream:
-                            from igris.server.models import ChatCompletionChunk, DeltaMessage, StreamChoice
-
-                            cid = f"chatcmpl-{uuid.uuid4().hex[:12]}"
-                            created_ts = int(time.time())
-
-                            async def _direct_sse():
-                                chunk = ChatCompletionChunk(
-                                    id=cid,
-                                    created=created_ts,
-                                    model=model or "igris-direct",
-                                    choices=[StreamChoice(index=0, delta=DeltaMessage(role="assistant", content=reply_text))],
-                                )
-                                yield f"data: {chunk.model_dump_json()}\n\n"
-                                end_chunk = ChatCompletionChunk(
-                                    id=cid,
-                                    created=created_ts,
-                                    model=model or "igris-direct",
-                                    choices=[StreamChoice(index=0, delta=DeltaMessage(), finish_reason="stop")],
-                                )
-                                yield f"data: {end_chunk.model_dump_json()}\n\n"
-                                yield "data: [DONE]\n\n"
-
-                            return StreamingResponse(_direct_sse(), media_type="text/event-stream")
-                        return ChatCompletionResponse(
-                            model=model or "igris-direct",
-                            choices=[Choice(index=0, message=ChoiceMessage(role="assistant", content=reply_text), finish_reason="stop")],
-                        )
+                        return _direct_chat_reply(model, str(direct["reply"]), stream=request_body.stream)
             except Exception:
                 logging.getLogger("igris.server").debug("Direct command interception failed", exc_info=True)
 
@@ -1554,11 +1569,14 @@ async def reload_cloud_engine(request: Request):
 @router.get("/v1/savings")
 async def savings(request: Request, since: float | None = None):
     """Return persisted cumulative savings summary across restarts."""
-    from igris.core.config import DEFAULT_CONFIG_DIR
+    from pathlib import Path
+
     from igris.server.savings import compute_savings, savings_to_dict
     from igris.telemetry.aggregator import TelemetryAggregator
 
-    db_path = DEFAULT_CONFIG_DIR / "telemetry.db"
+    config = getattr(request.app.state, "config", None)
+    configured_path = getattr(getattr(config, "telemetry", None), "db_path", None)
+    db_path = Path(configured_path).expanduser() if configured_path else (get_config_dir() / "telemetry.db")
     if not db_path.exists():
         empty = compute_savings(0, 0, 0)
         return savings_to_dict(empty)

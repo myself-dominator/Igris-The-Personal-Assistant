@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatActionTarget, connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isLocalScriptCommand, planChatTask, selectModelForTask } from './chat-actions';
+import { chatActionTarget, connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isLocalScriptCommand, isWebBlockCommand, planChatTask, selectModelForTask } from './chat-actions';
 import type { ModelInfo } from '../types';
 
 const MODELS: ModelInfo[] = [
@@ -50,6 +50,8 @@ describe('planChatTask', () => {
     expect(route('On Telegram if @example posts an update then update me').targetAgent).toBe('chat');
     expect(route('Ping me if @sample messages me on Telegram').targetAgent).toBe('chat');
     expect(route('List my activity watches').targetAgent).toBe('chat');
+    expect(route('Notify me when Alice Example messages me on WhatsApp').targetAgent).toBe('chat');
+    expect(route('Pause watching Alice Example on WhatsApp').targetAgent).toBe('chat');
     expect(route('Replace old with new in notes.txt').targetAgent).toBe('files');
     expect(route('Add this line to notes.txt').targetAgent).toBe('files');
     expect(route('Remove this line from notes.txt').targetAgent).toBe('files');
@@ -74,6 +76,15 @@ describe('planChatTask', () => {
     expect(isDirectWatchCommand('List my activity watches')).toBe(true);
     expect(isDirectWatchCommand('Notify me when my youtube account uploads a video')).toBe(true);
     expect(isDirectWatchCommand('Stop watching @example')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when @newschan posts on Telegram')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when @alice messages me on Telegram')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when Alice Example messages me on WhatsApp')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when Bob Example DMs me on Instagram')).toBe(true);
+    expect(isDirectWatchCommand('Pause watching Alice Example on WhatsApp')).toBe(true);
+    expect(isDirectWatchCommand('Resume watch abc12345')).toBe(true);
+    expect(isDirectWatchCommand("Don't notify me when Alice messages me on WhatsApp")).toBe(false);
+    expect(isDirectWatchCommand('Open WhatsApp and message Alice')).toBe(false);
+    expect(isDirectWatchCommand('How do I watch @example on Telegram?')).toBe(false);
     expect(isDirectWatchCommand("Don't notify me when the YouTube channel @Example uploads")).toBe(false);
     expect(isDirectWatchCommand('Open YouTube and watch this video')).toBe(false);
     expect(isLocalScriptCommand('List my scripts')).toBe(true);
@@ -93,6 +104,33 @@ describe('planChatTask', () => {
     expect(isLocalScriptCommand("Don't run script Multifunction")).toBe(false);
     expect(isLocalScriptCommand('He said "show blocked websites"')).toBe(false);
     expect(isLocalScriptCommand('How do scripts work?')).toBe(false);
+    expect(isAppUpdateRequest('upgrade all my apps')).toBe(true);
+    expect(isAppUpdateRequest('update installed apps')).toBe(true);
+    expect(isAppUpdateRequest('update my installed apps')).toBe(true);
+    expect(isAppUpdateRequest('update all software')).toBe(true);
+    expect(isAppUpdateRequest('run Multifunction.bat option 2')).toBe(true);
+    expect(isAppUpdateRequest('use Multifunction.bat to update apps')).toBe(true);
+    expect(isAppUpdateRequest('update microsoft store apps')).toBe(false);
+    expect(isAppUpdateRequest('update all')).toBe(false);
+    expect(isAppUpdateRequest('upgrade everything')).toBe(false);
+    expect(isAppUpdateRequest('update all apps?')).toBe(false);
+    expect(isAppUpdateRequest('can you update all apps?')).toBe(true);
+    expect(isLocalScriptCommand('update microsoft store apps')).toBe(true);
+    expect(isLocalScriptCommand('check for app updates')).toBe(true);
+    expect(isWebBlockCommand('block youtube.com')).toBe(true);
+    expect(isWebBlockCommand('block this website')).toBe(true);
+    expect(isWebBlockCommand('unblock youtube.com')).toBe(true);
+    expect(isWebBlockCommand('use WebBlocker.ps1 to block example.com')).toBe(true);
+    expect(isWebBlockCommand("don't block youtube.com")).toBe(false);
+    expect(isWebBlockCommand('how do I block a website?')).toBe(false);
+    expect(isLocalScriptCommand('block youtube.com')).toBe(true);
+    expect(isLocalScriptCommand('find a script to block websites')).toBe(true);
+    expect(isLocalScriptCommand('which script updates my apps')).toBe(true);
+    expect(isLocalScriptCommand('clean free space')).toBe(true);
+    expect(isLocalScriptCommand('download this youtube video https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(true);
+    expect(chatActionTarget('block youtube.com')).toBeNull();
+    expect(chatActionTarget('unblock youtube.com')).toBeNull();
+    expect(chatActionTarget('download this youtube video https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBeNull();
   });
 
   it('keeps update preferences and explicit reminders in the tool-enabled chat', () => {
