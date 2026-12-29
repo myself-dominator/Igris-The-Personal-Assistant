@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -571,13 +572,22 @@ def create_tasks_router() -> APIRouter:
         if dry_run:
             proc_store = _get_procedure_store(request)
             proc = proc_store.get_procedure("update_all_apps")
+            if proc is None or not proc.enabled:
+                return {
+                    "ok": False,
+                    "status": "unreviewed_recipe",
+                    "started": False,
+                    "dry_run": True,
+                    "message": "Dry run rejected: reviewed procedure `update_all_apps` is absent or disabled.",
+                }
             job = _get_job_manager(request).submit_job(
                 kind="script_dry_run",
                 title="Dry run: update all apps",
                 side_effect="safe",
                 payload={"dry_run": True},
                 work_fn=lambda _cancel: dry_run_app_updates(
-                    expected_sha256=proc.reviewed_sha256 if proc else None
+                    batch_path=Path(proc.allowed_root) / proc.script_name,
+                    expected_sha256=proc.reviewed_sha256,
                 ),
             )
             return {"status": job["status"], "started": True, "dry_run": True, "job_id": job["id"], "job": job}
@@ -634,8 +644,14 @@ def create_tasks_router() -> APIRouter:
                 None,
             )
         )
-        if proc is None:
-            return await asyncio.to_thread(dry_run_app_updates)
+        if proc is None or not proc.enabled:
+            return {
+                "ok": False,
+                "status": "unreviewed_recipe",
+                "started": False,
+                "dry_run": True,
+                "message": "Dry run rejected: matching enabled reviewed procedure was not found.",
+            }
         return await asyncio.to_thread(
             dry_run_procedure,
             script_name=proc.script_name,

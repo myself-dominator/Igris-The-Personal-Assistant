@@ -61,6 +61,8 @@ class TestRustBridgeAndProcedures(unittest.TestCase):
         self.assertEqual(classify_igris_command("show blocked websites"), "show_blocked")
         self.assertEqual(classify_igris_command("dry run update all apps"), "dry_run_app_updates")
         self.assertEqual(classify_igris_command("list jobs"), "job_list")
+        self.assertEqual(classify_igris_command('create empty file "C:\\Temp\\empty.txt"'), "file_create")
+        self.assertEqual(classify_igris_command('create file "C:\\Temp\\empty.txt"'), "file_create")
         self.assertEqual(classify_igris_command("Don't run update all apps"), "blocked_or_negated")
         # Report whether native Rust wheel is active (rebuilt before live reload).
         self.assertIsInstance(rust_backend_active(), bool)
@@ -156,7 +158,12 @@ class TestDryRunsAndNativeToast(unittest.TestCase):
             self.assertFalse(res["modified_real_apps"])
             self.assertEqual(res["status"], "dry_run_completed")
             self.assertTrue(res["silent_flag_verified"])
+            self.assertTrue(res["path_isolated_to_system32"])
             self.assertIn("fake WinGet", res["message"])
+
+            # Absent / invalid / changed hashes must be rejected (never bypassed).
+            self.assertEqual(dry_run_app_updates(batch_path=DEFAULT_BATCH_PATH, expected_sha256="")["status"], "unreviewed_recipe")
+            self.assertEqual(dry_run_app_updates(batch_path=DEFAULT_BATCH_PATH, expected_sha256="0" * 64)["status"], "unreviewed_change")
 
         wb_path = DEFAULT_BATCH_PATH.parent / "WEB Blocking.ps1"
         if wb_path.is_file():
@@ -254,6 +261,56 @@ class TestDetachedJobsAndChatInterception(unittest.TestCase):
         self.assertTrue(cancel_res["ok"])
         self.assertEqual(cancel_res["status"], "cancelled")
         gate.set()
+
+    def test_blocked_ok_false_dry_run_failed_and_unknown_statuses_surface_as_failed(self) -> None:
+        cases = [
+            {"ok": False, "status": "outside_allowed_dirs", "message": "blocked"},
+            {"ok": False, "status": "completed", "message": "contradictory flag"},
+            {"status": "dry_run_failed", "message": "shim exited 2"},
+            {"status": "unreviewed_recipe", "message": "missing hash"},
+            {"status": "mystery_unknown_status", "message": "unknown"},
+            {},
+        ]
+        for idx, payload in enumerate(cases):
+            job = self.job_mgr.submit_job(
+                kind="fixture",
+                title=f"Fail case {idx}",
+                side_effect="safe",
+                work_fn=lambda _cancel, p=payload: p,
+            )
+            done = self.job_mgr.wait_for_job(job["id"], timeout=5.0)
+            assert done is not None
+            self.assertEqual(done["status"], "failed", f"Expected failed for {payload}, got {done}")
+            self.assertTrue(done["error"])
+
+    def test_absent_procedure_rejects_dry_run_and_empty_create_file_works(self) -> None:
+        empty_store = ScriptProcedureStore(self.tmp / "empty_procs.json", seed_defaults=False)
+        res = handle_direct_command("dry run update all apps", procedure_store=empty_store, job_manager=self.job_mgr, async_jobs=False)
+        self.assertTrue(res["handled"])
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["status"], "unreviewed_recipe")
+
+        empty_file = self.tmp / "zero.txt"
+        r_empty = handle_direct_command(
+            f'create empty file "{empty_file}"',
+            procedure_store=empty_store,
+            job_manager=self.job_mgr,
+            allowed_dirs=[str(self.tmp)],
+            async_jobs=False,
+        )
+        self.assertTrue(r_empty["ok"])
+        self.assertEqual(empty_file.read_bytes(), b"")
+
+        empty_file2 = self.tmp / "zero2.txt"
+        r_empty2 = handle_direct_command(
+            f'create file "{empty_file2}"',
+            procedure_store=empty_store,
+            job_manager=self.job_mgr,
+            allowed_dirs=[str(self.tmp)],
+            async_jobs=False,
+        )
+        self.assertTrue(r_empty2["ok"])
+        self.assertEqual(empty_file2.read_bytes(), b"")
 
     def test_restart_recovery_marks_in_flight_jobs_interrupted_without_retry(self) -> None:
         db = self.tmp / "restart_jobs.db"

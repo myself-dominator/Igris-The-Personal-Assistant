@@ -88,8 +88,8 @@ export function isLocalScriptCommand(request: string): boolean {
   if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said|document(?:ed)?|mention(?:ed|s)?|means?|tutorial|for\s+example)\b/i.test(text)) {
     return false;
   }
-  // Exact-path create/edit commands may contain quoted paths/content.
-  if (/^(?:create|make|new)\s+(?:a\s+)?file\s+(?:"[^"]+"|'[^']+'|[A-Za-z]:\\[^\s]+)\s+(?:with\s+(?:content|text)\s+|containing\s+)/i.test(text)) {
+  // Exact-path create/edit commands (including empty file create) may contain quoted paths/content.
+  if (/^(?:create|make|new)\s+(?:an?\s+)?(?:empty\s+)?file\s+(?:"[^"]+"|'[^']+'|[A-Za-z]:\\[^\s]+)(?:\s+(?:with\s+(?:content|text)\s+|containing\s+)|[.!]?$)/i.test(text)) {
     return true;
   }
   if (/^(?:edit\s+(?:the\s+)?file\s+|add\s+(?:the\s+|this\s+)?line\s+|remove\s+(?:the\s+|this\s+)?line\s+|replace\s+)/i.test(text)

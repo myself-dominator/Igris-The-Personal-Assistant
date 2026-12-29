@@ -215,8 +215,17 @@ def handle_direct_command(
 
     if intent == "dry_run_app_updates":
         proc = procedure_store.get_procedure("update_all_apps")
-        batch_path = Path(scripts_root) / (proc.script_name if proc else "Multifunction.bat")
-        expected_sha = proc.reviewed_sha256 if proc else None
+        if proc is None or not proc.enabled:
+            return {
+                "handled": True,
+                "intent": intent,
+                "ok": False,
+                "status": "unreviewed_recipe",
+                "dry_run": True,
+                "reply": "Dry run rejected: reviewed procedure `update_all_apps` is absent or disabled.",
+            }
+        batch_path = Path(scripts_root) / proc.script_name
+        expected_sha = proc.reviewed_sha256
 
         def _work(_cancel):
             return dry_run_app_updates(batch_path=batch_path, expected_sha256=expected_sha)

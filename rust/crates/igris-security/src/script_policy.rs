@@ -82,7 +82,7 @@ static JOB_CANCEL_RE: Lazy<Regex> = Lazy::new(|| {
 
 static FILE_CREATE_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r#"(?i)^(?:create|make|new)\s+(?:a\s+)?file\s+(?:"[^"]+"|'[^']+'|[A-Za-z]:\\[^\s]+)\s+(?:with\s+(?:content|text)\s+|containing\s+)"#,
+        r#"(?i)^(?:create|make|new)\s+(?:an?\s+)?(?:empty\s+)?file\s+(?:"[^"]+"|'[^']+'|[A-Za-z]:\\[^\s]+)(?:\s+(?:with\s+(?:content|text)\s+|containing\s+)|[.!]?$)"#,
     )
     .expect("valid file create regex")
 });
@@ -260,6 +260,14 @@ mod tests {
         assert_eq!(classify_igris_command("cancel job abc12345"), "job_cancel");
         assert_eq!(
             classify_igris_command(r#"create file "C:\Temp\demo.txt" with content "hello""#),
+            "file_create"
+        );
+        assert_eq!(
+            classify_igris_command(r#"create empty file "C:\Temp\empty.txt""#),
+            "file_create"
+        );
+        assert_eq!(
+            classify_igris_command(r#"create file "C:\Temp\empty.txt""#),
             "file_create"
         );
         assert_eq!(

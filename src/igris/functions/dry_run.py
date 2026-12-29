@@ -7,7 +7,6 @@ targets. Every report states explicitly what was tested and its boundaries.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -19,6 +18,7 @@ from igris.tasks.local_scripts import (
     DEFAULT_SCRIPTS_ROOT,
     MULTIFUNCTION_SHA256,
     WEB_BLOCKING_LIST_FLAG,
+    WEB_BLOCKING_SHA256,
     _is_symlink_or_reparse,
     _validate_script_path,
 )
@@ -27,18 +27,28 @@ from igris.tasks.local_scripts import (
 def dry_run_app_updates(
     *,
     batch_path: Path = DEFAULT_BATCH_PATH,
-    expected_sha256: Optional[str] = MULTIFUNCTION_SHA256,
+    expected_sha256: str,
     timeout_seconds: float = 30.0,
 ) -> Dict[str, Any]:
     """Run a temporary copy of Multifunction.bat option 2 against a fake WinGet shim.
 
-    Honest boundary: this proves the batch file's ``--igris-winget-update``
-    entry point, argument forwarding (including ``--silent``), status capture,
-    and exit propagation without executing real WinGet or updating any app.
+    Honest boundary: copies only the exact hash-verified bytes into an isolated
+    temp directory with spaces, limits child PATH strictly to that temp dir plus
+    System32, and executes a fake winget.cmd shim. Zero real apps are modified.
     """
+    if not expected_sha256 or not isinstance(expected_sha256, str) or len(expected_sha256.strip()) != 64:
+        return {
+            "ok": False,
+            "status": "unreviewed_recipe",
+            "dry_run": True,
+            "modified_real_apps": False,
+            "message": "Dry run rejected: reviewed SHA-256 hash is missing or invalid.",
+        }
+    expected = expected_sha256.strip().casefold()
     source = Path(batch_path)
     if _is_symlink_or_reparse(source) or not source.is_file():
         return {
+            "ok": False,
             "status": "dry_run_failed",
             "dry_run": True,
             "modified_real_apps": False,
@@ -46,19 +56,29 @@ def dry_run_app_updates(
         }
     raw = source.read_bytes()
     actual_sha = sha256_bytes_hex(raw)
-    if expected_sha256 and actual_sha != expected_sha256:
+    if actual_sha != expected:
         return {
+            "ok": False,
             "status": "unreviewed_change",
             "dry_run": True,
             "modified_real_apps": False,
             "sha256": actual_sha,
             "message": (
                 f"Dry run stopped: {source.name} changed since it was reviewed "
-                f"(expected {expected_sha256[:12]}, got {actual_sha[:12]}). No real apps were modified."
+                f"(expected {expected[:12]}, got {actual_sha[:12]}). No real apps were modified."
             ),
+        }
+    if expected != MULTIFUNCTION_SHA256 or source.name.casefold() != DEFAULT_BATCH_PATH.name.casefold():
+        return {
+            "ok": False,
+            "status": "unreviewed_recipe",
+            "dry_run": True,
+            "modified_real_apps": False,
+            "message": "The fake WinGet test requires the built-in reviewed Multifunction.bat recipe.",
         }
     if UPDATE_ALL_FLAG.casefold() not in raw.decode("utf-8", errors="replace").casefold():
         return {
+            "ok": False,
             "status": "missing_entrypoint",
             "dry_run": True,
             "modified_real_apps": False,
@@ -68,7 +88,8 @@ def dry_run_app_updates(
     with tempfile.TemporaryDirectory(prefix="igris dry run ") as tmpdir:
         tmp = Path(tmpdir)
         copied = tmp / source.name
-        shutil.copy2(source, copied)
+        # Write the exact verified bytes (no second read / TOCTOU window).
+        copied.write_bytes(raw)
         args_log = tmp / "fake-winget-args.txt"
         fake_winget = tmp / "winget.cmd"
         fake_winget.write_text(
@@ -78,13 +99,11 @@ def dry_run_app_updates(
             "exit /b 0\r\n",
             encoding="ascii",
         )
-        cmd_exe = os.path.join(
-            os.environ.get("SystemRoot", r"C:\Windows"),
-            "System32",
-            "cmd.exe",
-        )
+        system32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+        cmd_exe = os.path.join(system32, "cmd.exe")
         env = dict(os.environ)
-        env["PATH"] = str(tmp) + os.pathsep + env.get("PATH", "")
+        # Restrict child PATH strictly to the fake WinGet dir and System32.
+        env["PATH"] = str(tmp) + os.pathsep + system32
         kwargs: Dict[str, Any] = {
             "cwd": str(tmp),
             "env": env,
@@ -103,26 +122,33 @@ def dry_run_app_updates(
             **kwargs,
         )
         captured_args = args_log.read_text(encoding="utf-8", errors="replace").strip() if args_log.exists() else ""
-        silent_seen = "--silent" in captured_args.casefold()
-        ok = proc.returncode == 0 and bool(captured_args)
+        calls = [line.casefold().split() for line in captured_args.splitlines()]
+        upgrade_call = next((call for call in calls if call[:2] == ["upgrade", "--all"]), [])
+        silent_seen = "--silent" in upgrade_call
+        ok = proc.returncode == 0 and ["source", "update"] in calls and silent_seen
         status = "dry_run_completed" if ok else "dry_run_failed"
         message = (
-            "Dry run completed (copy + fake WinGet shim, zero real apps modified): "
+            "Dry run completed (verified bytes copy + fake WinGet shim, System32-only PATH, zero real apps modified): "
+            if ok
+            else "Dry run failed (verified bytes copy + fake WinGet shim, System32-only PATH, zero real apps modified): "
+        ) + (
             f"{source.name} {UPDATE_ALL_FLAG} exited {proc.returncode}, "
             f"fake WinGet called with `{captured_args or 'none'}`"
             + (", --silent verified." if silent_seen else ", --silent not observed.")
         )
         return {
+            "ok": ok,
             "status": status,
             "dry_run": True,
             "modified_real_apps": False,
             "exit_code": int(proc.returncode),
             "fake_winget_args": captured_args,
             "silent_flag_verified": silent_seen,
+            "path_isolated_to_system32": True,
             "sha256": actual_sha,
             "boundary": (
-                "Tested a temporary copy inside a path with spaces against a fake winget.cmd shim. "
-                "Real installed packages, winget caches, and system state were untouched."
+                "Wrote exact verified bytes to a temporary directory with spaces and restricted child PATH "
+                "to that directory plus System32 with a fake winget.cmd shim. Real packages were untouched."
             ),
             "message": message,
         }
@@ -140,11 +166,20 @@ def dry_run_procedure(
     timeout_seconds: float = 30.0,
 ) -> Dict[str, Any]:
     """Validate a reviewed script procedure without mutating system state."""
+    if not reviewed_sha256 or not isinstance(reviewed_sha256, str) or len(reviewed_sha256.strip()) != 64:
+        return {
+            "ok": False,
+            "status": "unreviewed_recipe",
+            "dry_run": True,
+            "message": "Dry run rejected: reviewed SHA-256 hash is missing or invalid.",
+        }
+    expected_sha = reviewed_sha256.strip().casefold()
     if script_name.casefold() == DEFAULT_BATCH_PATH.name.casefold() and entrypoint_arg == UPDATE_ALL_FLAG:
-        return dry_run_app_updates(batch_path=Path(root) / script_name, expected_sha256=reviewed_sha256)
+        return dry_run_app_updates(batch_path=Path(root) / script_name, expected_sha256=expected_sha)
 
     if not validate_script_entrypoint_arg(entrypoint_arg):
         return {
+            "ok": False,
             "status": "dry_run_failed",
             "dry_run": True,
             "message": f"Invalid entry point flag: {entrypoint_arg}",
@@ -152,17 +187,19 @@ def dry_run_procedure(
     validated = _validate_script_path(Path(root), Path(root) / script_name)
     if validated is None:
         return {
+            "ok": False,
             "status": "unsafe_path",
             "dry_run": True,
             "message": "Script path is missing, symlinked/reparse, or outside the configured scripts root.",
         }
     raw = validated.read_bytes()
     actual_sha = sha256_bytes_hex(raw)
-    hash_ok = actual_sha == reviewed_sha256
+    hash_ok = actual_sha == expected_sha
     entry_ok = entrypoint_arg.casefold() in raw.decode("utf-8", errors="replace").casefold()
 
     if not hash_ok or not entry_ok:
         return {
+            "ok": False,
             "status": "unreviewed_change" if not hash_ok else "missing_entrypoint",
             "dry_run": True,
             "hash_matches": hash_ok,
@@ -174,10 +211,18 @@ def dry_run_procedure(
         }
 
     if entrypoint_arg == WEB_BLOCKING_LIST_FLAG and fixture_hosts_content is not None:
+        if expected_sha != WEB_BLOCKING_SHA256 or validated.name.casefold() != "web blocking.ps1":
+            return {
+                "ok": False,
+                "status": "unreviewed_recipe",
+                "dry_run": True,
+                "message": "The hosts fixture test requires the built-in reviewed WEB Blocking.ps1 recipe.",
+            }
         with tempfile.TemporaryDirectory(prefix="igris-hosts-dryrun-") as tmpdir:
             tmp = Path(tmpdir)
             copied = tmp / validated.name
-            shutil.copy2(validated, copied)
+            # Write the exact verified bytes (no second read / TOCTOU window).
+            copied.write_bytes(raw)
             fixture = tmp / "hosts.fixture"
             fixture.write_text(fixture_hosts_content, encoding="utf-8")
             ps = os.path.join(
@@ -202,18 +247,21 @@ def dry_run_procedure(
                 [ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-File", str(copied), entrypoint_arg, "--hosts-file", str(fixture)],
                 **kwargs,
             )
+            ok = proc.returncode == 0
             return {
-                "status": "dry_run_completed" if proc.returncode == 0 else "dry_run_failed",
+                "ok": ok,
+                "status": "dry_run_completed" if ok else "dry_run_failed",
                 "dry_run": True,
                 "exit_code": int(proc.returncode),
                 "output": (proc.stdout or "").strip(),
-                "boundary": "Executed a copy against a disposable fixture hosts file. System hosts was untouched.",
+                "boundary": "Wrote exact verified bytes to a temp copy and ran against a disposable fixture hosts file. System hosts was untouched.",
                 "message": (
-                    f"Dry run completed for {script_name}:{option_id} (fixture hosts, exit {proc.returncode})."
+                    f"Dry run {'completed' if ok else 'failed'} for {script_name}:{option_id} (fixture hosts, exit {proc.returncode})."
                 ),
             }
 
     return {
+        "ok": True,
         "status": "dry_run_completed",
         "dry_run": True,
         "hash_matches": True,

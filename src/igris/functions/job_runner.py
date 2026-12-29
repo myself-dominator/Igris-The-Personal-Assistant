@@ -32,12 +32,17 @@ TERMINAL_STATUSES = frozenset(
     {
         "completed",
         "dry_run_completed",
+        "no_updates",
         "failed",
         "cancelled",
         "timed_out",
         "interrupted_uncertain",
         "confirmation_required",
     }
+)
+_SUCCESS_STATUSES = frozenset({"completed", "dry_run_completed", "no_updates"})
+_NON_RETRY_TERMINAL_STATUSES = frozenset(
+    {"cancelled", "timed_out", "interrupted_uncertain", "confirmation_required"}
 )
 
 _SCHEMA = """
@@ -278,14 +283,30 @@ class JobManager:
                     message = str(result.get("message") or "Job cancelled.")
                     error = None
                 else:
-                    raw_status = str(result.get("status") or "completed")
-                    final_status = raw_status if raw_status in TERMINAL_STATUSES else "completed"
+                    raw_status = str(result.get("status") or "").strip()
+                    explicit_fail = result.get("ok") is False
+                    if explicit_fail:
+                        final_status = "failed"
+                    elif raw_status in _SUCCESS_STATUSES:
+                        final_status = raw_status
+                    elif raw_status in _NON_RETRY_TERMINAL_STATUSES:
+                        final_status = raw_status
+                    else:
+                        final_status = "failed"
                     message = str(
                         result.get("message")
                         or result.get("body")
-                        or f"{title} finished ({final_status})."
+                        or (
+                            f"{title} finished ({final_status})."
+                            if not raw_status or raw_status == final_status
+                            else f"{title} failed ({raw_status})."
+                        )
                     )
-                    error = str(result.get("error")) if result.get("error") else None
+                    error = (
+                        str(result.get("error") or raw_status or message)
+                        if final_status == "failed"
+                        else (str(result.get("error")) if result.get("error") else None)
+                    )
                 if notify_on_complete and self._notify_fn is not None:
                     try:
                         notif = self._notify_fn(

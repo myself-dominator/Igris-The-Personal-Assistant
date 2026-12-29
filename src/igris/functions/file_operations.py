@@ -44,6 +44,11 @@ _CREATE_FILE_NOLEAD_RE = re.compile(
     r"""(?:with\s+(?:content|text)\s+|containing\s+)(?:"([^"]*)"|'([^']*)'|(.+))$""",
     re.IGNORECASE | re.DOTALL,
 )
+_CREATE_EMPTY_FILE_RE = re.compile(
+    r"""^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*(?:please\s+)?)?"""
+    r"""(?:create|make|new)\s+(?:an?\s+)?(?:empty\s+)?file\s+(?:"([^"]+)"|'([^']+)'|([A-Za-z]:\\[^\s]+))[.!]?$""",
+    re.IGNORECASE,
+)
 _REPLACE_FILE_RE = re.compile(
     r"""^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*(?:please\s+)?)?"""
     r"""(?:edit\s+(?:the\s+)?file\s+(?:"([^"]+)"|'([^']+)'|([A-Za-z]:\\[^\s]+))\s+)?"""
@@ -325,6 +330,10 @@ def parse_direct_file_command(text: str) -> Optional[Dict[str, Any]]:
         path = (m.group(1) or m.group(2) or m.group(3) or "").strip()
         content = m.group(4) if m.group(4) is not None else (m.group(5) if m.group(5) is not None else (m.group(6) or ""))
         return {"operation": "create_file", "path": path, "content": content}
+    m = _CREATE_EMPTY_FILE_RE.match(raw)
+    if m:
+        path = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+        return {"operation": "create_file", "path": path, "content": ""}
     m = _LINE_OP_RE.match(raw)
     if m:
         verb = m.group(1).casefold()
