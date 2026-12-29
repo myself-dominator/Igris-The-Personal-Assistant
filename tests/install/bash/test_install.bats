@@ -28,7 +28,7 @@ setup() {
     : > "$UV_STUB_LOG"
     : > "$CURL_STUB_LOG"
 
-    # uv stub needs to fake creating a venv with a jarvis binary.
+    # uv stub needs to fake creating a venv with an igris binary.
     # Replace the stubs/uv with one that creates the venv tree on `venv` command.
     # Since we don't want to mutate the real stub, override via a per-test stub dir.
     export PER_TEST_STUBS="$TEST_TMPDIR/stubs"
@@ -50,7 +50,7 @@ case "\$1" in
         done
         if [[ -n "\$venv_path" ]]; then
             mkdir -p "\$venv_path/bin"
-            cat > "\$venv_path/bin/jarvis" <<'EOJ'
+            cat > "\$venv_path/bin/igris" <<'EOJ'
 #!/usr/bin/env bash
 # fake jarvis for tests
 echo "\$@" >> "\$JARVIS_STUB_LOG"
@@ -62,7 +62,7 @@ fi
 echo "fake jarvis: \$@"
 exit 0
 EOJ
-            chmod +x "\$venv_path/bin/jarvis"
+            chmod +x "\$venv_path/bin/igris"
             cat > "\$venv_path/bin/python" <<'EOJ'
 #!/usr/bin/env bash
 # Run the real persistence code using an interpreter with app dependencies.
@@ -172,7 +172,7 @@ default = "ollama"
 enabled = false # Previous choice.
 flush_at_size = 7
 TOML
-    run "$IGRIS_HOME/.venv/bin/jarvis" config set analytics.choice_recorded true
+    run "$IGRIS_HOME/.venv/bin/igris" config set analytics.choice_recorded true
     [ "$status" -eq 1 ]
     : > "$JARVIS_STUB_LOG"
     : > "$UV_STUB_LOG"
@@ -248,7 +248,7 @@ IDEOF
     grep -q "clone" "$GIT_STUB_LOG"
 }
 
-@test "creates jarvis symlink in ~/.local/bin" {
+@test "creates igris symlink in ~/.local/bin" {
     run bash "$SCRIPT" --no-bg-orchestrator
     [ "$status" -eq 0 ]
     [ -L "$FAKE_HOME/.local/bin/igris" ] || [ -f "$FAKE_HOME/.local/bin/igris" ]

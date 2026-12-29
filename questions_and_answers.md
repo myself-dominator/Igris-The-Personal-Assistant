@@ -1,6 +1,6 @@
 # Igris questions and answers
 
-Project history through **29 December 2026 (IST)**. This file records why we built each part of Igris, what went wrong, the steps we took, and what the results proved. It uses the available project notes, Git history, and test and cutover reports. A **synthetic test** uses sample data or substitutes for a real service. A **live check** uses an actual process, device, or authorized account. A successful check covers the specific behavior it exercised.
+Project history through **30 December 2026 (IST)**. This file records why we built each part of Igris, what went wrong, the steps we took, and what the results proved. It uses the available project notes, Git history, and test and cutover reports. A **synthetic test** uses sample data or substitutes for a real service. A **live check** uses an actual process, device, or authorized account. A successful check covers the specific behavior it exercised.
 
 ## Maintenance rule
 
@@ -459,6 +459,8 @@ Telegram and YouTube used the same polling loop. Slow feed requests could delay 
 
 The synthetic checks delivered a Telegram alert while a YouTube request was blocked and woke speech before optional email finished. All 82 focused Python tests and 80 subtests passed. Live delivery time still needs a measurement on the running desktop.
 
+A separate run over 20 sample alerts reached the mocked playback call in a median of 16 ms. This measures Igris dispatch and excludes network polling and audio generation. The reloaded Windows service answered its health, watch, and notifications endpoints. Real sender delivery and native click-through still require a live test.
+
 ### Q45. Can Igris remove the Apache 2.0 license and the OpenJarvis line?
 
 The public project can credit Yashvant as the sole Igris maintainer. The legal notice can identify the upstream project with a short heading and its copyright. A distribution that still uses source under Apache 2.0 must meet its redistribution terms, including keeping the applicable license and attribution. A separate grant from the necessary rights holders, or an independently written replacement for all inherited copyrighted material, could change the requirements for future versions.
@@ -466,6 +468,8 @@ The public project can credit Yashvant as the sole Igris maintainer. The legal n
 ### Q46. How will testing and publishing work with Master and Test?
 
 Develop and commit on Test. Keep the Q&A file up to date with each change. Review and verify the Test changes before merging to Master. Ordinary Dependabot version PRs are disabled in the configuration. GitHub handles security update PRs separately. The desktop PR workflow builds a Linux Debian package and inspects its metadata, executable, and legal notices. A passing build covers packaging. Desktop runtime behavior needs its own test on Linux.
+
+PR #16 passed the Ubuntu 22.04 Debian package check and the Windows ARM64 installer build. The wider CI run caught a stale Bash installer stub that created a binary named `jarvis` even though the installer expects `igris`. The original tested fixture changes were restored from history. The new revision still needs the hosted Bash check. Dependency audits and additional CI failures are tracked in issue #17.
 
 ## Remaining checks
 
