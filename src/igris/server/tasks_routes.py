@@ -1038,9 +1038,10 @@ def create_tasks_router() -> APIRouter:
             return await asyncio.to_thread(
                 create_file_exact, body.path, body.content, allowed_dirs=allowed_dirs, encoding=body.encoding
             )
+        filename = body.path.replace("\\", "/").rsplit("/", 1)[-1]
         job = _get_job_manager(request).submit_job(
             kind="create_file",
-            title=f"Create file: {body.path.split('\\')[-1].split('/')[-1]}",
+            title=f"Create file: {filename}",
             side_effect="file_mutation",
             payload={"path": body.path},
             work_fn=lambda _cancel: create_file_exact(
@@ -1063,9 +1064,10 @@ def create_tasks_router() -> APIRouter:
                 line=body.line,
                 allowed_dirs=allowed_dirs,
             )
+        filename = body.path.replace("\\", "/").rsplit("/", 1)[-1]
         job = _get_job_manager(request).submit_job(
             kind="edit_file",
-            title=f"Edit file: {body.path.split('\\')[-1].split('/')[-1]}",
+            title=f"Edit file: {filename}",
             side_effect="file_mutation",
             payload={"path": body.path, "action": body.action},
             work_fn=lambda _cancel: edit_file_exact(
