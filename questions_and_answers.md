@@ -479,6 +479,8 @@ Dependabot PRs `#2`–`#9` were closed without merge and their remote branches w
 
 Defensive Semgrep fixes (no suppressions) replaced `xml.etree.ElementTree` in `activity_watches.py` with `defusedxml.ElementTree` (`defusedxml==0.7.1`), replaced `ElementTree` serialization in `windows_toast.py` with explicit XML escaping, and hardened `dry_run.py` to resolve System32 via `GetSystemDirectoryW` with a minimal allowlisted environment and explicit `subprocess.run(..., shell=False)`. Compatible desktop Rust lockfile updates moved `zbus` `5.16.0` → `5.19.1`, `zbus` `6.3.0` → `6.9.0`, and `field-offset` `0.3.6` → `0.3.8`. Verification passed 46/46 focused Python tests, explicit toast XML and XXE blocking checks, `uv lock --check`, and 51/51 desktop `cargo test --locked` checks. Blocking advisories without a compatible patched release remain enforced: `pillow==13.0.0` (`GHSA-rr9w-vmjp-9cg9`, no patch), `transformers==5.17.0` (`GHSA-p9cj-vqc4-6qf6` patched in `5.25.0`, blocked by `datasets==5.0.1`, pinned `litellm==1.109.1`, and `tokenizers==0.23.2` capping `huggingface-hub<2.0`), and `eventsource-stream==0.2.3` (`RUSTSEC-2026-0733`, latest on crates.io under `rig-core 0.31.0`, no patched release).
 
+An independent run exercised the XML and dry-run changes against the existing activity and background-task fixtures. It passed 55 tests and 11 subtests. The changed modules also passed the Python 3.11 syntax check.
+
 ## Remaining checks
 
 | Check | Evidence so far | What would close it |

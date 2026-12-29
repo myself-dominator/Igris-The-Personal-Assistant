@@ -14,9 +14,9 @@ from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlsplit
-from defusedxml import ElementTree
 
 import httpx
+from defusedxml import ElementTree
 
 from igris.tasks.notification_bridge import (
     INSTAGRAM_KIND,

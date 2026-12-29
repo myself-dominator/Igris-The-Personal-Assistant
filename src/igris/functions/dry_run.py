@@ -13,6 +13,17 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from igris.functions.rust_bridge import sha256_bytes_hex, validate_script_entrypoint_arg
+from igris.tasks.app_updates import DEFAULT_BATCH_PATH, ONESHOT_FLAG as UPDATE_ALL_FLAG
+from igris.tasks.local_scripts import (
+    DEFAULT_SCRIPTS_ROOT,
+    MULTIFUNCTION_SHA256,
+    WEB_BLOCKING_LIST_FLAG,
+    WEB_BLOCKING_SHA256,
+    _is_symlink_or_reparse,
+    _validate_script_path,
+)
+
 
 def _windows_system32() -> Path:
     """Resolve Windows System32 from the OS API without trusting os.environ."""
@@ -45,17 +56,6 @@ def _minimal_windows_env(
         "TEMP": tmp_str,
         "TMP": tmp_str,
     }
-
-from igris.functions.rust_bridge import sha256_bytes_hex, validate_script_entrypoint_arg
-from igris.tasks.app_updates import DEFAULT_BATCH_PATH, ONESHOT_FLAG as UPDATE_ALL_FLAG
-from igris.tasks.local_scripts import (
-    DEFAULT_SCRIPTS_ROOT,
-    MULTIFUNCTION_SHA256,
-    WEB_BLOCKING_LIST_FLAG,
-    WEB_BLOCKING_SHA256,
-    _is_symlink_or_reparse,
-    _validate_script_path,
-)
 
 
 def dry_run_app_updates(
