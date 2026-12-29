@@ -27,6 +27,22 @@ function applyTheme() {
 
 applyTheme();
 
+// Ensure updated PWA service workers take over promptly instead of keeping
+// stale cached chat-routing bundles alive in an open tab.
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+  void navigator.serviceWorker.getRegistrations().then((regs) => {
+    for (const reg of regs) {
+      void reg.update();
+    }
+  }).catch(() => {});
+}
+
 // Fetch the API base URL from the Tauri backend before rendering.
 // This ensures JARVIS_PORT is defined in one place (the Rust backend).
 // In non-Tauri environments this is a no-op.

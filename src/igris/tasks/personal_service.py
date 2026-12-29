@@ -135,41 +135,11 @@ def assess_outbound_sensitivity(
     return bool(reasons), reasons
 
 
-def send_windows_toast(title: str, body: str) -> Dict[str, Any]:
-    """Show a native Windows desktop notification without installing external packages."""
-    if sys.platform != "win32":
-        return {"enabled": False, "status": "skipped_non_windows"}
+def send_windows_toast(title: str, body: str, *, dedup_key: str = "") -> Dict[str, Any]:
+    """Show a native Windows desktop notification via Igris's Desktop app identity."""
+    from igris.functions.windows_toast import send_native_toast
 
-    safe_title = (title or "Igris").replace("'", "''")[:120]
-    safe_body = re.sub(r"\s+", " ", (body or "")).replace("'", "''")[:240]
-    ps_script = (
-        "$ErrorActionPreference='SilentlyContinue';"
-        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
-        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;"
-        f"$t='{safe_title}';$b='{safe_body}';"
-        "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
-        "$xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>' + "
-        "[Security.SecurityElement]::Escape($t) + '</text><text>' + "
-        "[Security.SecurityElement]::Escape($b) + '</text></binding></visual></toast>');"
-        "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);"
-        "$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Windows.SystemToast.StartupApp');"
-        "$notifier.Show($toast);"
-    )
-    try:
-        popen_kwargs: Dict[str, Any] = {
-            "stdout": subprocess.DEVNULL,
-            "stderr": subprocess.DEVNULL,
-        }
-        if hasattr(subprocess, "CREATE_NO_WINDOW"):
-            popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
-            **popen_kwargs,
-        )
-        return {"enabled": True, "status": "dispatched"}
-    except Exception as exc:
-        logger.debug("Windows toast notification failed: %s", exc)
-        return {"enabled": True, "status": "error", "error": type(exc).__name__}
+    return send_native_toast(title, body, dedup_key=dedup_key)
 
 
 def send_self_email(
@@ -660,10 +630,16 @@ class PersonalService:
     ) -> Dict[str, Any]:
         """Deliver a reminder or briefing across all enabled channels safely."""
         voice_payload = speak_text or f"{title}. {body}"
+        def _dispatch_toast(t: str, b: str, dedup: str) -> Dict[str, Any]:
+            if self._toast_fn is send_windows_toast:
+                return send_windows_toast(t, b, dedup_key=dedup)
+            return self._toast_fn(t, b)
+
+        dedup_key = f"{kind}:{task_id or ''}:{hashlib.sha256((title + '|' + body).encode('utf-8')).hexdigest()[:12]}"
         channels: Dict[str, Any] = {
             "in_app": {"enabled": True, "status": "delivered"},
             "voice": {"enabled": True, "backend": "kokoro", "speed": 1.35},
-            "windows_toast": self._toast_fn(title, body),
+            "windows_toast": _dispatch_toast(title, body, dedup_key),
         }
         if speech_items is not None:
             channels["voice"]["updates"] = speech_items
@@ -725,7 +701,11 @@ class PersonalService:
             voice_cfg["status"] = "suppressed_quiet_hours"
             notification["channels"]["voice"] = voice_cfg
         try:
-            toast = self._toast_fn(notification["title"], notification["body"])
+            dedup_key = f"activity:{notification.get('id') or ''}"
+            if self._toast_fn is send_windows_toast:
+                toast = send_windows_toast(notification["title"], notification["body"], dedup_key=dedup_key)
+            else:
+                toast = self._toast_fn(notification["title"], notification["body"])
         except Exception:
             logger.exception("Activity Windows toast failed")
             toast = {"enabled": True, "status": "error"}
@@ -745,7 +725,11 @@ class PersonalService:
         """Publish an app-update outcome through the persistent feed with quiet-hours awareness."""
         quiet = speech_is_quiet(personal_preferences(self._store), now)
         try:
-            toast = self._toast_fn(title, body)
+            dedup_key = f"app_update:{status}:{hashlib.sha256((title + '|' + body).encode('utf-8')).hexdigest()[:12]}"
+            if self._toast_fn is send_windows_toast:
+                toast = send_windows_toast(title, body, dedup_key=dedup_key)
+            else:
+                toast = self._toast_fn(title, body)
         except Exception:
             logger.exception("App update Windows toast failed")
             toast = {"enabled": True, "status": "error"}
@@ -784,7 +768,11 @@ class PersonalService:
         """Publish a reviewed local script run outcome through the persistent alert path."""
         quiet = speech_is_quiet(personal_preferences(self._store), now)
         try:
-            toast = self._toast_fn(title, body)
+            dedup_key = f"script_result:{status}:{hashlib.sha256((title + '|' + body).encode('utf-8')).hexdigest()[:12]}"
+            if self._toast_fn is send_windows_toast:
+                toast = send_windows_toast(title, body, dedup_key=dedup_key)
+            else:
+                toast = self._toast_fn(title, body)
         except Exception:
             logger.exception("Script result Windows toast failed")
             toast = {"enabled": True, "status": "error"}

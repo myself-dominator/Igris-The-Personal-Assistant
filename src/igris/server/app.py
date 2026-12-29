@@ -492,6 +492,30 @@ def create_app(
                 except Exception:
                     pass
 
+    # Initialize persistent local script procedures & backend-owned job manager
+    # early so restart recovery marks any interrupted in-flight jobs right away.
+    try:
+        from igris.functions.job_runner import JobManager
+        from igris.functions.script_procedures import ScriptProcedureStore
+        from igris.tasks.personal_service import broadcast_task_event
+
+        app.state.procedure_store = ScriptProcedureStore()
+        app.state.job_manager = JobManager(
+            broadcast_fn=broadcast_task_event,
+            notify_fn=personal_service.publish_script_result_notification if personal_service is not None else None,
+        )
+
+        @app.on_event("shutdown")
+        async def _shutdown_job_manager() -> None:
+            mgr = getattr(app.state, "job_manager", None)
+            if mgr is not None:
+                try:
+                    mgr.close()
+                except Exception:
+                    pass
+    except Exception as _exc:
+        logger.debug("Job manager init skipped: %s", _exc)
+
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)

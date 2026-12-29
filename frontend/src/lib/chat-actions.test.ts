@@ -78,6 +78,13 @@ describe('planChatTask', () => {
     expect(isDirectWatchCommand('Open YouTube and watch this video')).toBe(false);
     expect(isLocalScriptCommand('List my scripts')).toBe(true);
     expect(isLocalScriptCommand('Show options in Multifunction.bat')).toBe(true);
+    expect(isLocalScriptCommand('list my procedures')).toBe(true);
+    expect(isLocalScriptCommand('dry run update all apps')).toBe(true);
+    expect(isLocalScriptCommand('list jobs')).toBe(true);
+    expect(isLocalScriptCommand('job status abc12345')).toBe(true);
+    expect(isLocalScriptCommand('cancel job abc12345')).toBe(true);
+    expect(isLocalScriptCommand('create file "C:\\Temp\\demo.txt" with content "hi"')).toBe(true);
+    expect(isLocalScriptCommand('add line "x" to "C:\\Temp\\demo.txt"')).toBe(true);
     expect(isLocalScriptCommand('show blocked websites')).toBe(true);
     expect(isLocalScriptCommand('which websites are blocked?')).toBe(true);
     expect(isLocalScriptCommand('Run script safe echo')).toBe(true);

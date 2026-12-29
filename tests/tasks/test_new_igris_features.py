@@ -253,11 +253,21 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
         self.assertFalse(blocked.success)
 
     def test_send_windows_toast_uses_no_window_and_honest_status(self) -> None:
-        with patch.object(personal_service.sys, "platform", "win32"), patch.object(personal_service.subprocess, "Popen") as popen:
-            res = send_windows_toast("Test title", "Test body")
-        self.assertEqual(res, {"enabled": True, "status": "dispatched"})
+        fake_proc = type("Proc", (), {"returncode": 0, "stdout": "SETTING=Enabled;SHOWN=1", "stderr": ""})()
+        with (
+            patch("igris.functions.windows_toast.sys.platform", "win32"),
+            patch("igris.functions.windows_toast.ensure_desktop_app_identity", return_value={"registered": True}),
+            patch(
+                "igris.functions.windows_toast.query_user_notification_state",
+                return_value={"code": 5, "name": "QUNS_ACCEPTS_NOTIFICATIONS", "dnd_active": False},
+            ),
+            patch("igris.functions.windows_toast.subprocess.run", return_value=fake_proc) as run_mock,
+        ):
+            res = send_windows_toast("Test title", "Test body", dedup_key="test-toast-no-window")
+        self.assertEqual(res["status"], "delivered_native")
+        self.assertEqual(res["aumid"], "Igris.Desktop")
         if hasattr(subprocess, "CREATE_NO_WINDOW"):
-            self.assertEqual(popen.call_args.kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(run_mock.call_args.kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
 
 
 class TestScopedFileEditTool(unittest.TestCase):

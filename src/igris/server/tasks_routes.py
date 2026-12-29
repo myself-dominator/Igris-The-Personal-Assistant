@@ -23,11 +23,16 @@ from igris.tasks.app_updates import (
     get_app_update_status,
     start_default_app_updates_async,
 )
+from igris.functions.command_router import handle_direct_command
+from igris.functions.dry_run import dry_run_app_updates, dry_run_procedure
+from igris.functions.file_operations import create_file_exact, edit_file_exact
+from igris.functions.job_runner import JobManager
+from igris.functions.rust_bridge import rust_backend_active
+from igris.functions.script_procedures import ScriptProcedureStore
 from igris.tasks.local_scripts import (
     LocalScriptRunner,
     discover_scripts,
     get_local_script_status,
-    match_script_task,
 )
 from igris.tasks.notification_bridge import (
     BRIDGE_TOKEN_HEADER,
@@ -109,6 +114,47 @@ class ScriptRunRequest(BaseModel):
     option_id: str
     params: Optional[Dict[str, str]] = None
     approval_id: str = ""
+    dry_run: bool = False
+
+
+class ScriptProcedureRequest(BaseModel):
+    procedure_id: Optional[str] = None
+    script_name: str
+    option_id: str
+    label: str
+    reviewed_sha256: str
+    entrypoint_arg: str
+    risk: str = "safe"
+    aliases: list[str] = []
+    required_params: list[str] = []
+    param_validators: Dict[str, str] = {}
+    allowed_root: Optional[str] = None
+    dry_run_supported: bool = True
+    delegate_app_updates: bool = False
+    enabled: bool = True
+    notes: str = ""
+
+
+class ScriptDryRunRequest(BaseModel):
+    script_name: Optional[str] = None
+    option_id: Optional[str] = None
+    procedure_id: Optional[str] = None
+
+
+class FileCreateRequest(BaseModel):
+    path: str
+    content: str
+    encoding: str = "utf-8"
+    sync: bool = False
+
+
+class FileEditRequest(BaseModel):
+    path: str
+    action: Literal["replace", "add_line", "remove_line"] = "replace"
+    old_text: str = ""
+    new_text: str = ""
+    line: str = ""
+    sync: bool = False
 
 
 def _personal_service(request: Request):
@@ -138,6 +184,33 @@ def _get_approval_store(request: Request) -> ApprovalStore:
         store = ApprovalStore()
         request.app.state.task_approval_store = store
     return store
+
+
+def _get_procedure_store(request: Request) -> ScriptProcedureStore:
+    store = getattr(request.app.state, "procedure_store", None)
+    if store is None:
+        store = ScriptProcedureStore()
+        request.app.state.procedure_store = store
+    return store
+
+
+def _get_job_manager(request: Request) -> JobManager:
+    mgr = getattr(request.app.state, "job_manager", None)
+    if mgr is None:
+        svc = getattr(request.app.state, "personal_service", None)
+        mgr = JobManager(
+            broadcast_fn=broadcast_task_event,
+            notify_fn=svc.publish_script_result_notification if svc is not None else None,
+        )
+        request.app.state.job_manager = mgr
+    return mgr
+
+
+def _get_allowed_dirs(request: Request) -> Optional[list[str]]:
+    cfg = getattr(request.app.state, "config", None)
+    sec = getattr(cfg, "security", None) if cfg is not None else None
+    dirs = list(getattr(sec, "allowed_dirs", None) or []) if sec is not None else []
+    return dirs or None
 
 
 def create_tasks_router() -> APIRouter:
@@ -491,82 +564,229 @@ def create_tasks_router() -> APIRouter:
                 raise HTTPException(status_code=403, detail="Untrusted browser Origin for app updates.")
 
     @router.post("/v1/tasks/app-updates/run")
-    async def app_updates_run(request: Request) -> Dict[str, Any]:
+    async def app_updates_run(request: Request, dry_run: bool = False) -> Dict[str, Any]:
         require_local_app_update_client(request)
         svc = getattr(request.app.state, "personal_service", None)
         publish_fn = svc.publish_app_update_notification if svc is not None else None
+        if dry_run:
+            proc_store = _get_procedure_store(request)
+            proc = proc_store.get_procedure("update_all_apps")
+            job = _get_job_manager(request).submit_job(
+                kind="script_dry_run",
+                title="Dry run: update all apps",
+                side_effect="safe",
+                payload={"dry_run": True},
+                work_fn=lambda _cancel: dry_run_app_updates(
+                    expected_sha256=proc.reviewed_sha256 if proc else None
+                ),
+            )
+            return {"status": job["status"], "started": True, "dry_run": True, "job_id": job["id"], "job": job}
         return start_default_app_updates_async(publish_fn=publish_fn)
 
     @router.get("/v1/tasks/scripts")
-    async def list_local_scripts() -> Dict[str, Any]:
+    async def list_local_scripts(request: Request) -> Dict[str, Any]:
+        proc_store = _get_procedure_store(request)
+        info = proc_store.list_with_status()
         return {
-            "scripts": [s.to_dict() for s in discover_scripts()],
+            **info,
+            "rust_backend_active": rust_backend_active(),
+            "recent_jobs": _get_job_manager(request).list_jobs(limit=10),
             "last_result": get_local_script_status(),
         }
 
+    @router.get("/v1/tasks/scripts/procedures")
+    async def list_script_procedures(request: Request) -> Dict[str, Any]:
+        return _get_procedure_store(request).list_with_status()
+
+    @router.post("/v1/tasks/scripts/procedures")
+    async def upsert_script_procedure(body: ScriptProcedureRequest, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        try:
+            proc = _get_procedure_store(request).upsert_procedure(body.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, "procedure": proc.to_dict()}
+
+    @router.delete("/v1/tasks/scripts/procedures/{procedure_id}")
+    async def delete_script_procedure(procedure_id: str, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        removed = _get_procedure_store(request).delete_procedure(procedure_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail="Script procedure not found.")
+        return {"ok": True, "removed": True, "procedure_id": procedure_id}
+
+    @router.post("/v1/tasks/scripts/dry-run")
+    async def run_script_dry_run(body: ScriptDryRunRequest, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        proc_store = _get_procedure_store(request)
+        proc = (
+            proc_store.get_procedure(body.procedure_id)
+            if body.procedure_id
+            else next(
+                (
+                    p
+                    for p in proc_store.list_procedures()
+                    if body.script_name
+                    and body.option_id
+                    and p.script_name.casefold() == body.script_name.casefold()
+                    and p.option_id.casefold() == body.option_id.casefold()
+                ),
+                None,
+            )
+        )
+        if proc is None:
+            return await asyncio.to_thread(dry_run_app_updates)
+        return await asyncio.to_thread(
+            dry_run_procedure,
+            script_name=proc.script_name,
+            option_id=proc.option_id,
+            entrypoint_arg=proc.entrypoint_arg,
+            reviewed_sha256=proc.reviewed_sha256,
+            risk=proc.risk,
+            root=proc.allowed_root,
+        )
+
     @router.post("/v1/tasks/scripts/command")
     async def run_script_command(body: ScriptCommandRequest, request: Request) -> Dict[str, Any]:
-        inventory = discover_scripts()
-        match = match_script_task(body.text, inventory=inventory, params=body.params)
-        if match is None:
-            return {"handled": False}
-        status = match["status"]
-        if status == "list_inventory":
-            lines = []
-            for script in inventory:
-                opts = ", ".join(
-                    f"{o.label} [{'reviewed' if o.reviewed else o.risk_hint}]"
-                    for o in script.options
-                )
-                lines.append(f"- {script.script_name}: {opts}")
-            return {
-                "handled": True,
-                "status": "list_inventory",
-                "scripts": match["scripts"],
-                "reply": "\n".join(lines) or "No scripts found in the configured Scripts folder.",
-            }
-        if status in {"ambiguous", "missing_params", "unreviewed"}:
-            return {"handled": True, "status": status, "reply": match["reply"]}
-        require_local_app_update_client(request)
-        reg = match["registration"]
         svc = getattr(request.app.state, "personal_service", None)
-        publish_fn = (
-            svc.publish_app_update_notification
-            if (svc is not None and reg.delegate_app_updates)
-            else svc.publish_script_result_notification
-            if svc is not None
-            else None
-        )
-        runner = LocalScriptRunner(
+        client_tag = (request.headers.get("x-igris-client") or "").strip().lower()
+        allow_mut = False
+        if is_loopback(request) and client_tag in {"web", "desktop", "cli"}:
+            try:
+                require_local_app_update_client(request)
+                allow_mut = True
+            except HTTPException:
+                allow_mut = False
+        return await asyncio.to_thread(
+            handle_direct_command,
+            body.text,
+            procedure_store=_get_procedure_store(request),
+            job_manager=_get_job_manager(request),
             approval_store=_get_approval_store(request),
-            publish_fn=publish_fn,
-        )
-        result = await asyncio.to_thread(
-            runner.run,
-            reg.script_name,
-            reg.option_id,
-            params=match.get("params"),
+            allowed_dirs=_get_allowed_dirs(request),
+            params=body.params,
             approval_id=body.approval_id,
+            publish_script_fn=svc.publish_script_result_notification if svc is not None else None,
+            publish_app_update_fn=svc.publish_app_update_notification if svc is not None else None,
+            allow_mutation=allow_mut,
+            async_jobs=True,
         )
-        reply = result.get("message") or result.get("body") or f"Script status: {result.get('status')}."
-        return {"handled": True, **result, "reply": reply}
 
     @router.post("/v1/tasks/scripts/run")
     async def run_reviewed_script(body: ScriptRunRequest, request: Request) -> Dict[str, Any]:
         require_local_app_update_client(request)
+        proc_store = _get_procedure_store(request)
+        if body.dry_run:
+            proc = next(
+                (
+                    p
+                    for p in proc_store.list_procedures()
+                    if p.script_name.casefold() == body.script_name.casefold()
+                    and p.option_id.casefold() == body.option_id.casefold()
+                ),
+                None,
+            )
+            if proc is None:
+                return {"status": "unreviewed", "started": False, "dry_run": True, "message": "Procedure not found in reviewed store."}
+            return await asyncio.to_thread(
+                dry_run_procedure,
+                script_name=proc.script_name,
+                option_id=proc.option_id,
+                entrypoint_arg=proc.entrypoint_arg,
+                reviewed_sha256=proc.reviewed_sha256,
+                risk=proc.risk,
+                root=proc.allowed_root,
+            )
         svc = getattr(request.app.state, "personal_service", None)
         publish_fn = svc.publish_script_result_notification if svc is not None else None
+        reviewed_opts = proc_store.reviewed_options()
         runner = LocalScriptRunner(
+            reviewed=reviewed_opts,
             approval_store=_get_approval_store(request),
             publish_fn=publish_fn,
         )
-        return await asyncio.to_thread(
-            runner.run,
-            body.script_name,
-            body.option_id,
-            params=body.params,
-            approval_id=body.approval_id,
+        job = _get_job_manager(request).submit_job(
+            kind="script_run",
+            title=f"{body.script_name}:{body.option_id}",
+            side_effect="reviewed_script",
+            payload={"script_name": body.script_name, "option_id": body.option_id},
+            work_fn=lambda _cancel: runner.run(
+                body.script_name,
+                body.option_id,
+                params=body.params,
+                approval_id=body.approval_id,
+            ),
+            notify_on_complete=False,
         )
+        return {"started": True, "status": job["status"], "job_id": job["id"], "job": job}
+
+    @router.get("/v1/tasks/jobs")
+    async def list_background_jobs(request: Request, limit: int = 25) -> Dict[str, Any]:
+        return {"jobs": _get_job_manager(request).list_jobs(limit=limit)}
+
+    @router.get("/v1/tasks/jobs/{job_id}")
+    async def get_background_job(job_id: str, request: Request) -> Dict[str, Any]:
+        job = _get_job_manager(request).get_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        return {"job": job}
+
+    @router.post("/v1/tasks/jobs/{job_id}/cancel")
+    async def cancel_background_job(job_id: str, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        res = _get_job_manager(request).cancel_job(job_id)
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail=res["message"])
+        return res
+
+    @router.post("/v1/tasks/files/create")
+    async def api_create_file_exact(body: FileCreateRequest, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        allowed_dirs = _get_allowed_dirs(request)
+        if body.sync:
+            return await asyncio.to_thread(
+                create_file_exact, body.path, body.content, allowed_dirs=allowed_dirs, encoding=body.encoding
+            )
+        job = _get_job_manager(request).submit_job(
+            kind="create_file",
+            title=f"Create file: {body.path.split('\\')[-1].split('/')[-1]}",
+            side_effect="file_mutation",
+            payload={"path": body.path},
+            work_fn=lambda _cancel: create_file_exact(
+                body.path, body.content, allowed_dirs=allowed_dirs, encoding=body.encoding
+            ),
+        )
+        return {"started": True, "status": job["status"], "job_id": job["id"], "job": job}
+
+    @router.post("/v1/tasks/files/edit")
+    async def api_edit_file_exact(body: FileEditRequest, request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        allowed_dirs = _get_allowed_dirs(request)
+        if body.sync:
+            return await asyncio.to_thread(
+                edit_file_exact,
+                body.path,
+                action=body.action,
+                old_text=body.old_text,
+                new_text=body.new_text,
+                line=body.line,
+                allowed_dirs=allowed_dirs,
+            )
+        job = _get_job_manager(request).submit_job(
+            kind="edit_file",
+            title=f"Edit file: {body.path.split('\\')[-1].split('/')[-1]}",
+            side_effect="file_mutation",
+            payload={"path": body.path, "action": body.action},
+            work_fn=lambda _cancel: edit_file_exact(
+                body.path,
+                action=body.action,
+                old_text=body.old_text,
+                new_text=body.new_text,
+                line=body.line,
+                allowed_dirs=allowed_dirs,
+            ),
+        )
+        return {"started": True, "status": job["status"], "job_id": job["id"], "job": job}
 
     def require_bridge_token(request: Request) -> None:
         if (

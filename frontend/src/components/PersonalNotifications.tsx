@@ -17,6 +17,15 @@ import type { PersonalChannelsStatus, PersonalNotification, PersonalTask } from 
 import { useAppStore } from '../lib/store';
 import { useTtsStore } from '../lib/tts';
 
+interface BackgroundJobItem {
+  id: string;
+  kind: string;
+  title: string;
+  status: string;
+  message: string;
+  created_at: string;
+}
+
 export function PersonalNotifications() {
   useIdleCheckIn();
   const [open, setOpen] = useState(false);
@@ -24,6 +33,7 @@ export function PersonalNotifications() {
   const [deletedTasks, setDeletedTasks] = useState<PersonalTask[]>([]);
   const [showDeleted, setShowDeleted] = useState(false);
   const [notifications, setNotifications] = useState<PersonalNotification[]>([]);
+  const [jobs, setJobs] = useState<BackgroundJobItem[]>([]);
   const [nextBriefing, setNextBriefing] = useState<string>('');
   const [channels, setChannels] = useState<PersonalChannelsStatus | null>(null);
   const [newTitle, setNewTitle] = useState('');
@@ -34,15 +44,17 @@ export function PersonalNotifications() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [taskData, notifData] = await Promise.all([
+      const [taskData, notifData, jobsResp] = await Promise.all([
         fetchPersonalTasks(true),
         fetchPersonalNotifications(12),
+        apiFetch('/v1/tasks/jobs?limit=8').then((r) => (r.ok ? r.json() : { jobs: [] })).catch(() => ({ jobs: [] })),
       ]);
       setTasks(taskData.tasks || []);
       setDeletedTasks(taskData.deleted_tasks || []);
       setNextBriefing(taskData.next_briefing_ist || notifData.next_briefing_ist || '');
       setChannels(taskData.channels || notifData.channels || null);
       setNotifications(notifData.notifications || []);
+      setJobs((jobsResp as { jobs?: BackgroundJobItem[] }).jobs || []);
     } catch {
       // backend may be starting
     }
@@ -117,6 +129,13 @@ export function PersonalNotifications() {
             }
             if (eventName === 'tasks_updated') {
               void loadAll();
+            } else if (eventName === 'job_updated' && dataStr) {
+              try {
+                const job = JSON.parse(dataStr) as BackgroundJobItem;
+                setJobs((prev) => [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 8));
+              } catch {
+                void loadAll();
+              }
             } else if (eventName === 'personal_notification' && dataStr) {
               try {
                 const notif = JSON.parse(dataStr) as PersonalNotification;
@@ -417,6 +436,52 @@ export function PersonalNotifications() {
                 </div>
               )}
             </div>
+
+            {jobs.length > 0 && (
+              <div className="px-4 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                <div className="text-[11px] font-semibold uppercase tracking-wide mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
+                  Background Jobs
+                </div>
+                <div className="space-y-1.5">
+                  {jobs.slice(0, 5).map((job) => (
+                    <div
+                      key={job.id}
+                      className="p-2 rounded-lg text-xs"
+                      style={{ background: 'var(--color-bg-primary)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold truncate" style={{ color: 'var(--color-text)' }}>
+                          {job.title}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] uppercase" style={{ color: 'var(--color-text-secondary)' }}>
+                            {job.status}
+                          </span>
+                          {(job.status === 'queued' || job.status === 'running') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void apiFetch(`/v1/tasks/jobs/${job.id}/cancel`, {
+                                  method: 'POST',
+                                  headers: { 'X-Igris-Client': 'web' },
+                                }).then(() => void loadAll());
+                              }}
+                              className="text-[10px] underline cursor-pointer"
+                              style={{ color: 'var(--color-error)' }}
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[11px] whitespace-pre-wrap mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+                        {job.message}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="px-4 py-2.5">
               <div className="text-[11px] font-semibold uppercase tracking-wide mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>

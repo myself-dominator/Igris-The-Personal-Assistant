@@ -191,8 +191,15 @@ function Start-IgrisService([string] $Service) {
         'Igris API' {
             $process = Start-HiddenProcess $igris @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
             $process.WaitForExit(30000) | Out-Null
-            if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
-                throw "Igris could not start. See $logDirectory\backend-launch.err.log."
+            if ($process.HasExited -and $process.ExitCode -ne 0) {
+                $recovered = $false
+                for ($w = 0; $w -lt 10; $w++) {
+                    if (Test-Service 'Igris API') { $recovered = $true; break }
+                    Start-Sleep -Seconds 2
+                }
+                if (-not $recovered) {
+                    throw "Igris could not start (exit $($process.ExitCode)). See $logDirectory\backend-launch.err.log."
+                }
             }
             Wait-Service 'Igris API' $null
         }

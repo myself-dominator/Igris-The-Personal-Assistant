@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
+import time
 import uuid
 import weakref
 from collections.abc import Iterator
@@ -321,6 +323,95 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 "Complexity analysis failed",
                 exc_info=True,
             )
+
+    # Deterministic defense-in-depth interception for clear script, procedure,
+    # dry-run, job, and exact-path file commands. Ensures stale cached clients
+    # or non-auto modes never fall through to an LLM claiming it only handles
+    # reminders.
+    if not request_body.tools and request_body.messages:
+        last_user_text = ""
+        for m in reversed(request_body.messages):
+            if m.role == "user" and m.content:
+                last_user_text = m.content
+                break
+        if last_user_text:
+            try:
+                from igris.functions.command_router import handle_direct_command
+                from igris.functions.job_runner import JobManager
+                from igris.functions.script_procedures import ScriptProcedureStore
+                from igris.tasks.personal_service import broadcast_task_event
+
+                client_host = request.client.host if request.client else ""
+                url_host = request.url.hostname or ""
+                is_local = client_host in {"127.0.0.1", "::1", "localhost"} and url_host in {"127.0.0.1", "::1", "localhost"}
+                sec_fetch = (request.headers.get("sec-fetch-site") or "").strip().lower()
+                origin = request.headers.get("origin")
+                trusted_origin = origin is None or bool(
+                    re.fullmatch(
+                        r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|tauri://localhost|https://tauri\.localhost",
+                        origin.strip().lower(),
+                    )
+                )
+                allow_mut = is_local and trusted_origin and (not sec_fetch or sec_fetch in {"same-origin", "same-site", "none"})
+                if is_local:
+                    svc = getattr(request.app.state, "personal_service", None)
+                    proc_store = getattr(request.app.state, "procedure_store", None)
+                    if proc_store is None:
+                        proc_store = ScriptProcedureStore()
+                        request.app.state.procedure_store = proc_store
+                    job_mgr = getattr(request.app.state, "job_manager", None)
+                    if job_mgr is None:
+                        job_mgr = JobManager(
+                            broadcast_fn=broadcast_task_event,
+                            notify_fn=svc.publish_script_result_notification if svc is not None else None,
+                        )
+                        request.app.state.job_manager = job_mgr
+                    approvals = svc.approvals if svc is not None else getattr(request.app.state, "task_approval_store", None)
+                    cfg_allowed = list(getattr(getattr(request.app.state, "config", None), "security", None).allowed_dirs or []) if getattr(getattr(request.app.state, "config", None), "security", None) is not None else None
+                    direct = await asyncio.to_thread(
+                        handle_direct_command,
+                        last_user_text,
+                        procedure_store=proc_store,
+                        job_manager=job_mgr,
+                        approval_store=approvals,
+                        allowed_dirs=cfg_allowed or None,
+                        publish_script_fn=svc.publish_script_result_notification if svc is not None else None,
+                        publish_app_update_fn=svc.publish_app_update_notification if svc is not None else None,
+                        allow_mutation=allow_mut,
+                        async_jobs=True,
+                    )
+                    if direct.get("handled") and direct.get("reply"):
+                        reply_text = str(direct["reply"])
+                        if request_body.stream:
+                            from igris.server.models import ChatCompletionChunk, DeltaMessage, StreamChoice
+
+                            cid = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+                            created_ts = int(time.time())
+
+                            async def _direct_sse():
+                                chunk = ChatCompletionChunk(
+                                    id=cid,
+                                    created=created_ts,
+                                    model=model or "igris-direct",
+                                    choices=[StreamChoice(index=0, delta=DeltaMessage(role="assistant", content=reply_text))],
+                                )
+                                yield f"data: {chunk.model_dump_json()}\n\n"
+                                end_chunk = ChatCompletionChunk(
+                                    id=cid,
+                                    created=created_ts,
+                                    model=model or "igris-direct",
+                                    choices=[StreamChoice(index=0, delta=DeltaMessage(), finish_reason="stop")],
+                                )
+                                yield f"data: {end_chunk.model_dump_json()}\n\n"
+                                yield "data: [DONE]\n\n"
+
+                            return StreamingResponse(_direct_sse(), media_type="text/event-stream")
+                        return ChatCompletionResponse(
+                            model=model or "igris-direct",
+                            choices=[Choice(index=0, message=ChoiceMessage(role="assistant", content=reply_text), finish_reason="stop")],
+                        )
+            except Exception:
+                logging.getLogger("igris.server").debug("Direct command interception failed", exc_info=True)
 
     if request_body.stream:
         # When the client passes `tools`, stream the model's raw

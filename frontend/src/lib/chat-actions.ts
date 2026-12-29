@@ -85,10 +85,32 @@ export function isAppUpdateRequest(request: string): boolean {
 
 export function isLocalScriptCommand(request: string): boolean {
   const text = stripLead(request);
-  if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|document(?:ed)?|mention(?:ed|s)?|means?)\b|["“”'`]/i.test(text)) {
+  if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said|document(?:ed)?|mention(?:ed|s)?|means?|tutorial|for\s+example)\b/i.test(text)) {
+    return false;
+  }
+  // Exact-path create/edit commands may contain quoted paths/content.
+  if (/^(?:create|make|new)\s+(?:a\s+)?file\s+(?:"[^"]+"|'[^']+'|[A-Za-z]:\\[^\s]+)\s+(?:with\s+(?:content|text)\s+|containing\s+)/i.test(text)) {
+    return true;
+  }
+  if (/^(?:edit\s+(?:the\s+)?file\s+|add\s+(?:the\s+|this\s+)?line\s+|remove\s+(?:the\s+|this\s+)?line\s+|replace\s+)/i.test(text)
+    && (text.includes(':\\') || /\b(?:in|to|from)\s+(?:"[^"]+"|'[^']+'|[A-Za-z]:\\[^\s]+)/i.test(text))) {
+    return true;
+  }
+  if (/["“”'`]/.test(text)) {
     return false;
   }
   if (/^(?:(?:list|show|discover|scan|what(?:\s+are)?)\s+(?:all\s+)?(?:my\s+)?(?:local\s+)?scripts?(?:\s+(?:and\s+)?options?)?(?:\s+in\s+[A-Za-z0-9_ .:\\-]+)?|(?:list|show|discover|scan)\s+(?:the\s+)?options?\s+in\s+[A-Za-z0-9_ .-]+\.(?:bat|cmd|ps1))[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:list|show|view|what(?:\s+are)?)\s+(?:all\s+)?(?:my\s+)?(?:saved\s+|local\s+|reviewed\s+)?(?:script\s+)?procedures?[?.!]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:dry[- ]?run|simulate|preview|test)\s+(?:(?:the|my)\s+)?(?:app\s+updates?|updat(?:e|ing)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)|multifunction(?:\.bat)?\s+option\s*2)[.!?]*$/i.test(text)) {
+    return true;
+  }
+  if (/^(?:list|show|view|check)\s+(?:all\s+)?(?:my\s+)?(?:background\s+|recent\s+)?jobs?[?.!]*$/i.test(text)
+    || /^(?:job\s+status|status\s+of\s+job)\s+[a-f0-9]{6,32}[?.!]*$/i.test(text)
+    || /^(?:cancel|stop|abort)\s+job\s+[a-f0-9]{6,32}[.!?]*$/i.test(text)) {
     return true;
   }
   if (/^(?:show|list|what|which)\s+(?:my\s+)?(?:websites?|sites?|urls?)\s+(?:are\s+)?blocked[?.!]*$/i.test(text)

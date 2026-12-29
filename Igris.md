@@ -345,3 +345,49 @@ Repository-level `AGENTS.md` requires updates to this guide whenever project beh
   - Real WhatsApp/Instagram alerts require signing (or Developer Mode), registering the sparse MSIX package, confirming one-time `userNotificationListener` consent, ensuring `Facebook.InstagramBeta` emits desktop notifications, and verifying one real inbound message per app.
   - Windows toast banners are suppressed while `Windows.SystemToast.StartupApp` remains `Enabled = 0`.
   - `pytest` and `ruff` are not installed in `.venv`. Live audible verification of background Telegram speech and real-world `WEB Blocking.ps1 --igris-list-blocked` execution against the user's hosts file were intentionally left to Yashvant. The Notion engineering manual is maintained separately by Codex.
+
+## 11. Modular `functions/` Package, Rust Policy Bridge, Detached Jobs & Native Toast Identity (2026-12-29)
+
+- **Root cause of `"list my scripts"` -> `"I only manage reminders"` in normal chat**:
+  - `src/igris/server/static` held an outdated bundle (`index-l7LdfmK2.js`, 2026-12-28 01:21 AM) lacking `/v1/tasks/scripts/command`, and Chrome (`PID 9324`, started 13:33:54) held the previous Workbox precached service worker from before `.igris-web` was rebuilt at 13:52:02.
+  - Requests therefore hit `POST /v1/chat/completions` directly (confirmed in `server.log`), which had no deterministic script/file interception and forwarded `"list my scripts"` to the local LLM whose system prompt mentions `task_manage` reminders.
+  - Fixed at both layers:
+    1. `frontend/vite.config.ts` enables `skipWaiting: true`, `clientsClaim: true`, and `cleanupOutdatedCaches: true`; `frontend/src/main.tsx` calls `reg.update()` and reloads once on `controllerchange`. Both `frontend/.igris-web` and `src/igris/server/static` are rebuilt to `index-IQtSI7_U.js`.
+    2. `frontend/src/components/Chat/InputArea.tsx` routes direct script/procedure/dry-run/job/exact-path-file commands whenever `actionMode !== 'windows'` and surfaces HTTP errors honestly rather than falling through to the LLM.
+    3. `src/igris/server/routes.py` (`POST /v1/chat/completions`, both streaming SSE and non-streaming JSON) now runs `igris.functions.command_router.handle_direct_command()` before invoking the LLM or server agent, guaranteeing stale tabs or direct API callers never receive a false `"I only manage reminders"` reply.
+- **Compiled Rust component (`igris_rust`)**:
+  - Added [script_policy.rs](rust/crates/igris-security/src/script_policy.rs) (exported from [igris-security/src/lib.rs](rust/crates/igris-security/src/lib.rs) and exposed via PyO3 in [igris-python/src/lib.rs](rust/crates/igris-python/src/lib.rs)) providing `validate_script_filename`, `validate_script_entrypoint_arg`, `validate_script_param_value`, `sha256_bytes_hex`, and `classify_igris_command`.
+  - Built release wheel with `maturin build --release` and installed into `.venv` (`igris_rust-0.1.0-cp312-cp312-win_amd64.whl`). `rust_backend_active()` returns `True` in runtime and tests.
+- **Functional units index (`src/igris/functions/`)**:
+
+  | Functional unit | File | Primary entry points |
+  |---|---|---|
+  | Index | [\_\_init\_\_.py](src/igris/functions/__init__.py) | `FUNCTION_UNITS` and re-exports |
+  | Rust policy bridge | [rust_bridge.py](src/igris/functions/rust_bridge.py) | `validate_script_filename`, `validate_script_entrypoint_arg`, `validate_script_param_value`, `sha256_bytes_hex`, `is_sensitive_path`, `classify_igris_command`, `rust_backend_active` |
+  | Editable script procedures | [script_procedures.py](src/igris/functions/script_procedures.py) | `ScriptProcedure`, `ScriptProcedureStore` (`~/.igris/script_procedures.json`), `validate_procedure_payload` |
+  | Exact file operations | [file_operations.py](src/igris/functions/file_operations.py) | `create_file_exact` (no overwrite, readback verified), `edit_file_exact` (preserves encoding/BOM/EOL, readback verified), `parse_direct_file_command` |
+  | Harmless dry runs | [dry_run.py](src/igris/functions/dry_run.py) | `dry_run_app_updates` (temp copy + fake `winget.cmd`, never touches real apps), `dry_run_procedure` (supports fixture `--hosts-file`) |
+  | Detached job runner | [job_runner.py](src/igris/functions/job_runner.py) | `JobManager` (`~/.igris/jobs.db`), `TERMINAL_STATUSES` |
+  | Native Windows toasts | [windows_toast.py](src/igris/functions/windows_toast.py) | `IGRIS_AUMID` (`Igris.Desktop`), `ensure_desktop_app_identity`, `query_user_notification_state`, `send_native_toast`, `clear_toast_dedup_cache` |
+  | Direct command router | [command_router.py](src/igris/functions/command_router.py) | `handle_direct_command`, `format_inventory_reply`, `format_procedures_reply`, `format_jobs_reply` |
+
+- **New API routes** ([tasks_routes.py](src/igris/server/tasks_routes.py)):
+  - `GET/POST /v1/tasks/scripts/procedures`, `DELETE /v1/tasks/scripts/procedures/{procedure_id}`
+  - `POST /v1/tasks/scripts/dry-run` (plus `?dry_run=true` on `POST /v1/tasks/app-updates/run` and `dry_run: true` on `POST /v1/tasks/scripts/run`)
+  - `GET /v1/tasks/jobs`, `GET /v1/tasks/jobs/{job_id}`, `POST /v1/tasks/jobs/{job_id}/cancel`
+  - `POST /v1/tasks/files/create`, `POST /v1/tasks/files/edit`
+  - `GET /v1/tasks/scripts` now includes `procedures`, `rust_backend_active`, `recent_jobs`, and `store_path`.
+  - [PersonalNotifications.tsx](frontend/src/components/PersonalNotifications.tsx) displays a **Background Jobs** section subscribed to `job_updated` SSE events with Cancel buttons for `queued`/`running` jobs.
+- **Detached job lifecycle & boundaries**:
+  - Accepted script, dry-run, and file jobs run on backend threads inside `JobManager` (`~/.igris/jobs.db`, WAL), completely independent of browser tab/SSE disconnects.
+  - On startup recovery (`recover_on_startup()`), any job left `queued` or `running` is marked `interrupted_uncertain` — uncertain side effects are never auto-retried. Explicit cancellation stops waiting jobs cleanly and records `cancelled`.
+  - Ordinary LLM chat streams still run inside the HTTP request coroutine; explicit interactive desktop UI control remains focus-dependent. Voice rendering, prefetch, stop/resume, and 1 PM / 9 PM IST briefings are unchanged.
+- **Native Windows toast identity & startup recovery**:
+  - Replaced disabled `Windows.SystemToast.StartupApp` (`DisabledForApplication`) with Igris's own per-user desktop AppUserModelId `Igris.Desktop` (display metadata only under `HKCU\Software\Classes\AppUserModelId\Igris.Desktop` — zero changes to Windows notification permissions, Focus Assist, DND, or privacy settings).
+  - Honors DND/Focus Assist/presentation mode via `shell32.SHQueryUserNotificationState` (`QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, `QUNS_QUIET_TIME`), handles PowerShell WinRT null `.Setting` safely, deduplicates popups per key, and records honest outcomes (`delivered_native`, `suppressed_dnd`, `suppressed_duplicate`, `blocked_by_windows_setting`, `timeout`, `error`).
+  - Verified live: first call returned `status='delivered_native'`, `setting='Enabled'`, `quns='QUNS_ACCEPTS_NOTIFICATIONS'`, `aumid='Igris.Desktop'`; duplicate returned `status='suppressed_duplicate'`.
+  - Updated [igris-startup.ps1](deploy/windows/igris-startup.ps1) to wait briefly for `/health` before reporting a launcher exit-code failure so boot recovery doesn't emit false failures while `igris.exe start` is finishing initialization; `Igris` scheduled task remains `Ready` with `-WindowStyle Hidden` and `127.0.0.1` loopback binding.
+- **Verification & limitations**:
+  - Passed 4/4 Rust `script_policy` unit tests (`cargo test -p igris-security script_policy`), release wheel build (`maturin build --release`), `py_compile`, 72/72 `unittest` tests (`test_functions_and_jobs.py`, `test_background_voice_and_scripts.py`, `test_new_igris_features.py`, `test_telegram_account.py`, `test_personalization.py`, `test_personal_tasks_and_briefings.py`), 9/9 `test_activity_watches.py` cases via `pytest` shim, 38/38 Vitest files (214/214 tests), `npx tsc --noEmit`, both web builds (`index-IQtSI7_U.js`), and `igris-startup.ps1` parse check (`STARTUP_PS_ERRORS=0`).
+  - Live Chrome PWA reload/tab behavior depends on the existing tab refreshing once to pick up the new `skipWaiting` service worker; meanwhile server-side `/v1/chat/completions` interception prevents wrong reminder-only replies even before tab refresh. Real `Multifunction.bat` bulk upgrades and real `hosts` edits were intentionally never executed.
+  - Note: Live API restarted cleanly via detached WMI launch (`PID 10304`, verified alive after shell exit). Both `http://127.0.0.1:5173/` and `http://127.0.0.1:8000/` serve `index-IQtSI7_U.js`. Proxied live checks confirmed `rust_backend_active=true`, 5 scripts, 2 verified procedures, `"list my scripts"` returns 903 chars (no reminder error), streaming SSE `"list my procedures"` returns both procedures + `[DONE]`, and `"dry run update all apps"` ran detached job `8bd786703fed4d3c` (`status="dry_run_completed"`, `modified_real_apps=false`, `silent_flag_verified=true`, `notification_id="73615f666773"`). `Igris` scheduled task `LastTaskResult` was `3221225786` (`0xC000013A`, terminated) from the earlier boot session; real sign-in persistence across a reboot still awaits Yashvant's next sign-in. Remote `igris/Test` remains diverged (both histories preserved, no force-push). Codex handles the Notion engineering manual.

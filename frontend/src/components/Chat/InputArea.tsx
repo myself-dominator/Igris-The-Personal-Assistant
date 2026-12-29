@@ -359,8 +359,8 @@ export function InputArea() {
     });
 
     const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
-    const directAppUpdate = payload.actionMode === 'auto' && isAppUpdateRequest(content);
-    const directScript = payload.actionMode === 'auto' && !directAppUpdate && isLocalScriptCommand(content);
+    const directAppUpdate = payload.actionMode !== 'windows' && isAppUpdateRequest(content);
+    const directScript = payload.actionMode !== 'windows' && !directAppUpdate && isLocalScriptCommand(content);
     const directWatch = payload.actionMode === 'auto' && !directAppUpdate && !directScript && isDirectWatchCommand(content);
     try {
       let watchHandled = false;
@@ -381,7 +381,7 @@ export function InputArea() {
         }
       }
       if (!watchHandled && directScript) {
-        setStreamState({ phase: 'Checking local scripts...' });
+        setStreamState({ phase: 'Checking local scripts & jobs...' });
         const resp = await apiFetch('/v1/tasks/scripts/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Igris-Client': 'web' },
@@ -394,6 +394,10 @@ export function InputArea() {
             accumulatedContent = data.reply;
             watchHandled = true;
           }
+        } else {
+          const errData = await resp.json().catch(() => ({})) as { detail?: string; message?: string };
+          accumulatedContent = errData.detail || errData.message || `Local script/file command failed (HTTP ${resp.status}).`;
+          watchHandled = true;
         }
       }
       if (watchHandled) {

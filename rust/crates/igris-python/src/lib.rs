@@ -55,6 +55,31 @@ fn is_sensitive_file(path: &str) -> bool {
 }
 
 #[pyfunction]
+fn validate_script_filename(name: &str) -> bool {
+    igris_security::validate_script_filename(name)
+}
+
+#[pyfunction]
+fn validate_script_entrypoint_arg(arg: &str) -> bool {
+    igris_security::validate_script_entrypoint_arg(arg)
+}
+
+#[pyfunction]
+fn validate_script_param_value(value: &str) -> bool {
+    igris_security::validate_script_param_value(value)
+}
+
+#[pyfunction]
+fn sha256_bytes_hex(data: &[u8]) -> String {
+    igris_security::sha256_bytes_hex(data)
+}
+
+#[pyfunction]
+fn classify_igris_command(text: &str) -> &'static str {
+    igris_security::classify_igris_command(text)
+}
+
+#[pyfunction]
 fn register_builtin_models() {
     igris_core::model_catalog::register_builtin_models();
 }
@@ -183,6 +208,11 @@ fn igris_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(detect_hardware, m)?)?;
     m.add_function(wrap_pyfunction!(check_ssrf, m)?)?;
     m.add_function(wrap_pyfunction!(is_sensitive_file, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_script_filename, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_script_entrypoint_arg, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_script_param_value, m)?)?;
+    m.add_function(wrap_pyfunction!(sha256_bytes_hex, m)?)?;
+    m.add_function(wrap_pyfunction!(classify_igris_command, m)?)?;
     m.add_function(wrap_pyfunction!(register_builtin_models, m)?)?;
     m.add_function(wrap_pyfunction!(classify_query, m)?)?;
     m.add_function(wrap_pyfunction!(skills::load_skill, m)?)?;
