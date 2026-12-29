@@ -481,6 +481,8 @@ Defensive Semgrep fixes (no suppressions) replaced `xml.etree.ElementTree` in `a
 
 An independent run exercised the XML and dry-run changes against the existing activity and background-task fixtures. It passed 55 tests and 11 subtests. The changed modules also passed the Python 3.11 syntax check.
 
+The desktop lockfile upgrade made three old Cargo audit exceptions stale. Removing the entries allowed the CI configuration generator to run against both Rust lockfiles. The updated dependencies remain subject to the audit.
+
 ## Remaining checks
 
 | Check | Evidence so far | What would close it |
