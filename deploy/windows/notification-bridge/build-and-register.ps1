@@ -28,6 +28,11 @@ if (-not $winmd) {
 $runtimeAsm = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll"
 $netStd = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\netstandard.dll"
 
+$win32Manifest = Join-Path $PSScriptRoot "IgrisNotificationBridge.exe.manifest"
+if (-not (Test-Path -LiteralPath $win32Manifest -PathType Leaf)) {
+    throw "Win32 application manifest not found at $win32Manifest"
+}
+
 $exePath = Join-Path $OutDir "IgrisNotificationBridge.exe"
 $refs = @(
     "/r:$winmd",
@@ -37,7 +42,7 @@ $refs = @(
 )
 if (Test-Path $netStd) { $refs += "/r:$netStd" }
 
-& $csc /nologo /target:exe "/out:$exePath" @refs (Join-Path $PSScriptRoot "IgrisNotificationBridge.cs")
+& $csc /nologo /target:exe "/out:$exePath" "/win32manifest:$win32Manifest" @refs (Join-Path $PSScriptRoot "IgrisNotificationBridge.cs")
 if ($LASTEXITCODE -ne 0) {
     throw "csc.exe failed with exit code $LASTEXITCODE"
 }
