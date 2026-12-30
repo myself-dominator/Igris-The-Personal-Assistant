@@ -25,7 +25,6 @@ interface EnergyData {
   energy_per_token_j?: number;
   avg_power_w?: number;
   cpu_temp_c?: number | null;
-  gpu_temp_c?: number | null;
 }
 
 interface TelemetryStats {
@@ -367,9 +366,6 @@ export function SystemPanel() {
           <div className="grid grid-cols-2 gap-2">
             {energy?.cpu_temp_c != null && (
               <MiniStat icon={Thermometer} label="CPU Temp" value={String(Math.round(energy.cpu_temp_c))} unit="°C" />
-            )}
-            {energy?.gpu_temp_c != null && (
-              <MiniStat icon={Thermometer} label="GPU Temp" value={String(Math.round(energy.gpu_temp_c))} unit="°C" />
             )}
             <MiniStat
               icon={Zap}

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from igris.tools.windows_desktop import WindowsDesktopTool, _format_send_keys
 
@@ -24,7 +23,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
 
     def test_send_keys_and_focus_window_validation(self):
         tool = WindowsDesktopTool(enabled=True)
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             r1 = tool.execute(action="focus_window")
             self.assertFalse(r1.success)
             self.assertIn("exact window title", r1.content)
@@ -55,8 +54,11 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                     b"",
                 )
 
-        with patch.object(sys, "platform", "win32"):
-            with patch("igris.tools.windows_desktop.subprocess.Popen", _FakeProc):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
+            with (
+                patch("igris.tools.windows_desktop.subprocess.Popen", _FakeProc),
+                patch("igris.tools.windows_desktop.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True),
+            ):
                 res = tool.execute(
                     action="open_app",
                     application="notepad",
@@ -90,7 +92,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                 content='{"action":"open_url","status":"verified","url":"https://web.whatsapp.com"}',
                 success=True,
             )
-            with self.subTest(status=status), patch.object(sys, "platform", "win32"):
+            with self.subTest(status=status), patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                 with patch.object(tool, "_run_ps", side_effect=[native, web]) as run:
                     with patch("igris.security.ssrf.check_ssrf", return_value=None):
                         result = tool.execute(action="open_app", application="whatsapp")
@@ -106,7 +108,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
 
     def test_blocks_automating_igris_self_window(self):
         tool = WindowsDesktopTool(enabled=True)
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             for action in ("focus_window", "inspect", "send_keys"):
                 kwargs = {"action": action, "window": "Igris - Google Chrome"}
                 if action == "send_keys":
@@ -136,7 +138,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                     b"",
                 )
 
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             bad = tool.execute(action="click")
             self.assertFalse(bad.success)
             self.assertIn("Screen coordinates (x, y) or a control_name/control_id", bad.content)
@@ -145,7 +147,10 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
             self.assertFalse(bad2.success)
             self.assertIn("integers", bad2.content)
 
-            with patch("igris.tools.windows_desktop.subprocess.Popen", _FakeProc):
+            with (
+                patch("igris.tools.windows_desktop.subprocess.Popen", _FakeProc),
+                patch("igris.tools.windows_desktop.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True),
+            ):
                 ok = tool.execute(action="click", x=420, y=300)
                 self.assertTrue(ok.success)
                 req = json.loads(captured["stdin"].splitlines()[0])
@@ -178,9 +183,12 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
             def read(self):
                 return json.dumps({"message": {"content": answer}}).encode("utf-8")
 
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             with patch.object(tool, "_run_ps", return_value=SimpleNamespace(success=True, content=fake_inspect)):
-                with patch("PIL.ImageGrab.grab", return_value=Image.new("RGB", (640, 480), "black")):
+                with (
+                    patch("PIL.ImageGrab.grab", return_value=Image.new("RGB", (640, 480), "black")),
+                    patch("igris.tools.windows_desktop.ctypes.windll", MagicMock(), create=True),
+                ):
                     with patch("igris.tools.windows_desktop.urllib.request.urlopen", return_value=_FakeResp()):
                         res = tool.execute(action="screenshot", question="where is button 7?")
                         for invalid in ('{"marker": 99}', '{"marker": true}', 'not json'):
@@ -222,8 +230,11 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
                     b"",
                 )
 
-        with patch.object(sys, "platform", "win32"):
-            with patch("igris.tools.windows_desktop.subprocess.Popen", _PauseProc):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
+            with (
+                patch("igris.tools.windows_desktop.subprocess.Popen", _PauseProc),
+                patch("igris.tools.windows_desktop.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True),
+            ):
                 paused = tool.execute(action="click", x=200, y=300)
                 self.assertTrue(paused.success)
                 self.assertEqual(json.loads(paused.content)["status"], "interrupted_by_user")
@@ -243,7 +254,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
             content='{"action":"open_app","status":"verified","application":"chatgpt","window":"ChatGPT - New chat"}',
             success=True,
         )
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             with patch.object(tool, "_run_ps", return_value=installed) as run:
                 res = tool.execute(action="open_app", application="ChatGPT")
         self.assertTrue(res.success)
@@ -263,7 +274,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
             }),
             success=False,
         )
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             with patch.object(tool, "_run_ps", return_value=ambig) as run_ambig:
                 res_ambig = tool.execute(action="open_app", application="word")
         self.assertFalse(res_ambig.success)
@@ -285,7 +296,7 @@ class TestWindowsDesktopExtendedActions(unittest.TestCase):
         from igris.core.types import ToolResult
 
         tool = WindowsDesktopTool(enabled=True)
-        with patch.object(sys, "platform", "win32"):
+        with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
             with patch("igris.tools.windows_desktop._list_windows_win32", return_value=["Taskbar", "Calculator"]):
                 with patch.object(tool, "_run_ps") as run_ps:
                     res = tool.execute(action="list_windows")

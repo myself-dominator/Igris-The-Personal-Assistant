@@ -414,7 +414,7 @@ class TestDesktopOrchestration(unittest.TestCase):
 
     def test_stream_managed_agent_opens_chatgpt_and_handles_multistep_and_missing(self):
         import asyncio
-        import sys
+        from types import SimpleNamespace
         from unittest.mock import patch
         from igris.agents.manager import AgentManager
         from igris.core.events import EventBus
@@ -454,7 +454,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                 # 1) Plain "open ChatGPT" verifies window directly via open_app without extra hints
                 from igris.core.types import ToolResult
 
-                with patch.object(sys, "platform", "win32"):
+                with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch(
                         "igris.tools.windows_desktop.WindowsDesktopTool._run_ps",
                         return_value=ToolResult(
@@ -478,7 +478,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                 self.assertIn("chatgpt is visible in the window", out1)
 
                 # 2) Missing non-web app fails honestly instead of claiming opened
-                with patch.object(sys, "platform", "win32"):
+                with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch(
                         "igris.tools.windows_desktop.WindowsDesktopTool._run_ps",
                         return_value=ToolResult(
@@ -524,7 +524,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(content="Opened ChatGPT and sent hello.", finish_reason="stop"),
                     StreamChunk(content="Opened ChatGPT and sent hello.", finish_reason="stop"),
                 ])
-                with patch.object(sys, "platform", "win32"):
+                with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps):
                         msg3 = mgr.send_message(agent["id"], "open ChatGPT and ask hello", mode="immediate")
                         resp3 = asyncio.run(
@@ -546,7 +546,7 @@ class TestDesktopOrchestration(unittest.TestCase):
 
     def test_calendar_url_date_parsing_control_precedence_and_save_guard(self):
         import asyncio
-        import sys
+        from types import SimpleNamespace
         from unittest.mock import patch
         from igris.agents.manager import AgentManager
         from igris.core.events import EventBus
@@ -627,7 +627,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(tool_calls=[{"index": 0, "id": "u4", "function": {"name": "windows_desktop", "arguments": '{"action":"click","control_name":"Event"}'}}], finish_reason="tool_calls"),
                     StreamChunk(content="Reached Event title.", finish_reason="stop"),
                 ])
-                with patch.object(sys, "platform", "win32"):
+                with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_unsaved):
                         msg_a = mgr.send_message(agent["id"], prompt, mode="immediate")
                         resp_a = asyncio.run(
@@ -674,7 +674,7 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(content="Saved reminder chatgpt done on 5 Jan 2027.", finish_reason="stop"),
                     StreamChunk(content="Saved reminder chatgpt done on 5 Jan 2027.", finish_reason="stop"),
                 ])
-                with patch.object(sys, "platform", "win32"):
+                with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_saved):
                         msg_b = mgr.send_message(agent["id"], prompt, mode="immediate")
                         resp_b = asyncio.run(

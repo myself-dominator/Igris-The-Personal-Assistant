@@ -25,6 +25,7 @@ Update the [Igris engineering manual](https://app.notion.com/p/4414f73f72fd81c29
 - Open or reuse a GitHub issue for each fix. Close it after verifying the fix on the intended remote branch. Keep it open when verification or publication is blocked.
 - Commit each completed project update on the local `Test` branch. Create `Test` if it does not exist.
 - Include only changes made for the current task.
+- Increment the four-part build number in `src/igris/VERSION` for each user-facing update before committing. Both the CLI and Settings read this number. Follow the separate SemVer release workflow when packaging installers.
 - Start each commit subject with an action verb and name the feature or behavior that changed. Add a body when the reason or impact needs more context.
 - After each commit, run `git push igris Test:Test` to push to `myself-dominator/Igris-The-Personal-Assistant`. Verify that the commit reached the remote `Test` branch.
 - If Git rejects the push because the branches diverged, report the divergence and preserve both histories. Never force-push.

@@ -1258,7 +1258,10 @@ export async function fetchPendingApprovals(): Promise<PendingApproval[]> {
 }
 
 export async function approveAction(actionId: string): Promise<void> {
-  const res = await apiFetch(`/v1/approvals/${actionId}/approve`, { method: 'POST' });
+  const res = await apiFetch(`/v1/approvals/${actionId}/approve`, {
+    method: 'POST',
+    headers: { 'X-Igris-Client': 'web' },
+  });
   if (!res.ok) throw new Error(`Failed: ${res.status}`);
 }
 

@@ -1,5 +1,7 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 
 from igris.tasks import activity_watches
@@ -20,6 +22,7 @@ def test_youtube_feed_uses_public_video_identity_and_publish_time():
       <entry>
         <yt:channelId>{CHANNEL}</yt:channelId><yt:videoId>{VIDEO}</yt:videoId>
         <published>2026-12-28T10:10:00Z</published><updated>2026-12-28T11:00:00Z</updated>
+        <author><name>Example Channel</name></author>
         <title>A new video</title><link href="https://unrelated.invalid/video"/>
       </entry>
       <entry>
@@ -31,9 +34,40 @@ def test_youtube_feed_uses_public_video_identity_and_publish_time():
     assert events == [
         Activity(
             VIDEO, datetime(2026, 12, 28, 10, 10, tzinfo=timezone.utc),
-            "New YouTube video", f"A new video\nhttps://www.youtube.com/watch?v={VIDEO}",
+            "New YouTube video", f"A new video\nhttps://www.youtube.com/watch?v={VIDEO}", "Example Channel",
         )
     ]
+
+
+@pytest.mark.parametrize("retry_after", [None, "300"])
+def test_youtube_falls_back_to_public_uploads_playlist_without_overriding_retry_after(monkeypatch, retry_after):
+    requests = []
+
+    async def public_resource(_client, url, *, params):
+        requests.append(params)
+        if "channel_id" in params:
+            request = httpx.Request("GET", url)
+            headers = {"Retry-After": retry_after} if retry_after else {}
+            response = httpx.Response(503, request=request, headers=headers)
+            response.raise_for_status()
+        return f"""
+        <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+          <author><name>Fallback Channel</name></author>
+          <entry><yt:channelId>{CHANNEL}</yt:channelId><yt:videoId>{VIDEO}</yt:videoId>
+            <published>2026-12-28T10:10:00Z</published><title>New upload</title>
+          </entry>
+        </feed>""".encode()
+
+    monkeypatch.setattr(activity_watches, "_get_public_resource", public_resource)
+    if retry_after:
+        with pytest.raises(httpx.HTTPStatusError) as exc:
+            asyncio.run(activity_watches._youtube_activity(CHANNEL, {}))
+        assert activity_watches._compute_youtube_backoff(exc.value, 0)[0] == 300
+        assert requests == [{"channel_id": CHANNEL}]
+    else:
+        events = asyncio.run(activity_watches._youtube_activity(CHANNEL, {}))
+        assert events[0].channel_name == "Fallback Channel"
+        assert requests == [{"channel_id": CHANNEL}, {"playlist_id": "UU" + CHANNEL[2:]}]
 
 
 @pytest.mark.parametrize("kind,target,normalized", [
@@ -76,7 +110,7 @@ def test_older_events_and_repeated_polls_are_suppressed_after_restart(tmp_path, 
     monkeypatch.setattr(activity_watches, "_youtube_activity", snapshot)
     path = tmp_path / "tasks.db"
     store = TaskStore(path)
-    store.add_activity_watch("youtube", CHANNEL, now=created)
+    store.add_activity_watch("youtube", CHANNEL, now=created, label="Takeout Channel")
     delivered = []
     ActivityWatchService(store, delivered.append).run_once()
     store.close()
@@ -85,7 +119,9 @@ def test_older_events_and_repeated_polls_are_suppressed_after_restart(tmp_path, 
     try:
         ActivityWatchService(store, delivered.append).run_once()
         assert len(delivered) == 1
-        assert store.list_notifications(kind="activity")[0]["body"] == "Fresh video"
+        notification = store.list_notifications(kind="activity")[0]
+        assert notification["body"] == "Fresh video"
+        assert notification["title"] == "YouTube · Takeout Channel"
         assert store.list_activity_watches()[0]["last_error"] is None
     finally:
         store.close()

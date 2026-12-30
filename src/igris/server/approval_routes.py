@@ -67,6 +67,36 @@ async def approve_action(action_id: str, request: Request) -> Dict[str, Any]:
     action = store.get_action(action_id)
     if action is None:
         raise HTTPException(status_code=404, detail="Action not found")
+    if action.action_type in {"winget_update", "linux_package_update"}:
+        from igris.server.tasks_routes import _get_job_manager, require_local_app_update_client
+        from igris.tasks.app_updates import run_winget_app_updates
+        from igris.tasks.linux_package_updates import run_linux_package_updates
+
+        require_local_app_update_client(request)
+        scope = action.payload.get("scope")
+        if action.action_type == "linux_package_update" and scope == "linux_packages":
+            run_update = run_linux_package_updates
+            options: Dict[str, Any] = {}
+            title = "Update Linux packages"
+        elif action.action_type == "winget_update" and scope in {"winget_all", "winget_msstore"}:
+            run_update = run_winget_app_updates
+            options = {"source": "msstore" if scope == "winget_msstore" else None}
+            title = "Update Microsoft Store apps (WinGet)" if scope == "winget_msstore" else "Update apps (WinGet)"
+        else:
+            raise HTTPException(status_code=400, detail="Invalid app update approval scope.")
+
+        job_manager = _get_job_manager(request)
+        if not store.approve_pending_action(action_id):
+            raise HTTPException(status_code=409, detail="This update approval was already decided or expired.")
+        job = job_manager.submit_job(
+            kind=f"app_update_{scope}",
+            title=title,
+            side_effect="installer",
+            payload={"scope": scope},
+            work_fn=lambda _cancel: run_update(approval_store=store, approval_id=action_id, **options),
+        )
+        return {"status": job["status"], "id": action_id, "job_id": job["id"]}
+
     store.update_status(action_id, STATUS_APPROVED)
     logger.info("Action %s approved via UI", action_id)
 

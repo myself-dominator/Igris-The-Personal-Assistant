@@ -523,3 +523,11 @@ In the follow-up live verification on `Test` (`369893f8`), `/health`, `/companio
 - Igris engineering manual, including build steps, change log, and the recorded results of the Windows switch. [Igris engineering manual](https://app.notion.com/p/4414f73f72fd81c2918bd7aff9e2abb2)
 - Project history on GitHub `Test` and the source commits for the published rename. [GitHub Test](https://github.com/myself-dominator/Igris-as-Jarvis/tree/Test) · [Rename Igris packages and Windows deployment paths](https://github.com/myself-dominator/Igris-as-Jarvis/commit/44654f11) · [Use Igris in CLI version output](https://github.com/myself-dominator/Igris-as-Jarvis/commit/ec85b885865604b6da89b6c8043186d057a693c9)
 - Igris project conversations and test reports, including the December 16 model and browser checks, December 20 tool-use comparison, December 25–27 fixes, and the December 28 IST live cutover report.
+
+## What changed in build 1.27.33.1?
+
+Public README and installer commands use `Master`, and the README maps each part of the source tree. Settings and the CLI share a four-part build number. The right panel no longer displays GPU temperature. The native app starts without an updater configuration, while signed release configurations can enable it. The companion route bypasses the main web app’s service worker navigation fallback.
+
+YouTube upload alerts now identify the publisher. If the channel feed responds with HTTP 503 and omits a retry interval, Igris tries the corresponding public uploads playlist. If YouTube remains unavailable or sends a retry interval, that watch backs off. Automated fixtures cover fallback and the named alert. Live feeds can still fail upstream.
+
+Use “run WinGet updates” for the direct Windows workflow and “dry run Linux package updates” for a package preview. Actual Linux upgrades require opt-in and existing package-management privileges. The Approve button queues an update once. Tests use synthetic package runners, so installed applications and native Linux desktop behavior need separate live verification. GitHub built a Debian desktop package and passed source installer checks on Ubuntu 22.04, Ubuntu 24.04 and Fedora 40 for the preceding Test snapshot.

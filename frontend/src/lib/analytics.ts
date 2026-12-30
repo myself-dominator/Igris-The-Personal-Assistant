@@ -47,9 +47,7 @@ const KNOWN_EVENTS = new Set<string>([
   'usage_daily_summary',
 ]);
 
-// Hardcoded app version — should match the backend.
-// TODO: wire to Vite define() so this comes from package.json at build time.
-const APP_VERSION = '0.1.0';
+const APP_VERSION = __IGRIS_BUILD_VERSION__;
 
 export interface AnalyticsIdentity {
   enabled: boolean;

@@ -24,10 +24,10 @@
          deploy/windows/igris-service.ps1).
 
     Usage (one-liner):
-      irm https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1 | iex
+      irm https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/deploy/windows/install.ps1 | iex
 
     Usage (file invocation, supports flags):
-      irm https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1 -OutFile install.ps1
+      irm https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/deploy/windows/install.ps1 -OutFile install.ps1
       .\install.ps1 -SkipService
 
     Flags (when running the file directly):
@@ -284,7 +284,7 @@ if (-not (Test-Path $installRoot)) {
 $repoUrl = if ($env:IGRIS_REPO_URL) {
     $env:IGRIS_REPO_URL
 } else {
-    'https://github.com/myself-dominator/Igris-as-Jarvis.git'
+    'https://github.com/myself-dominator/Igris-The-Personal-Assistant.git'
 }
 
 if (Test-Path (Join-Path $srcDir '.git')) {
@@ -306,7 +306,7 @@ if (Test-Path (Join-Path $srcDir '.git')) {
         }
         & $gitExe clone -- $localRepo $srcDir
     } else {
-        & $gitExe clone --branch Test --filter=blob:none $repoUrl $srcDir
+        & $gitExe clone --branch Master --filter=blob:none $repoUrl $srcDir
     }
     if ($LASTEXITCODE -ne 0) { Write-Fail "git clone failed" }
     Write-Ok "Cloned to $srcDir"

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -13,7 +14,10 @@ const apiTarget = process.env.IGRIS_VITE_PROXY_TARGET
   || process.env.VITE_API_URL
   || 'http://localhost:8000';
 
+const buildVersion = readFileSync(new URL('../src/igris/VERSION', import.meta.url), 'utf8').trim();
+
 export default defineConfig({
+  define: { __IGRIS_BUILD_VERSION__: JSON.stringify(buildVersion) },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
@@ -27,7 +31,7 @@ export default defineConfig({
       manifest: {
         name: 'Igris',
         short_name: 'Igris',
-        description: 'Local AI assistant for Windows',
+        description: 'Local AI assistant for Windows and Linux',
         theme_color: '#161618',
         background_color: '#161618',
         display: 'standalone',
@@ -41,7 +45,7 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        navigateFallbackDenylist: [/^\/v1\//, /^\/health/, /^\/dashboard/, /^\/api\//],
+        navigateFallbackDenylist: [/^\/v1\//, /^\/health/, /^\/dashboard/, /^\/api\//, /^\/companion(?:\/|$)/],
       },
     }),
   ],
@@ -79,6 +83,7 @@ export default defineConfig({
         ws: true,
       },
       '/health': apiTarget,
+      '/companion': apiTarget,
       '/api': apiTarget,
     },
   },

@@ -11,7 +11,11 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from igris.functions.dry_run import dry_run_app_updates, dry_run_procedure
+from igris.functions.dry_run import (
+    dry_run_app_updates,
+    dry_run_linux_package_updates,
+    dry_run_procedure,
+)
 from igris.functions.file_operations import (
     create_file_exact,
     edit_file_exact,
@@ -33,7 +37,13 @@ from igris.tasks.app_updates import (
     parse_app_update_intent,
     run_default_app_updates,
     run_msstore_app_updates,
+    run_winget_app_updates,
     start_default_app_updates_async,
+)
+from igris.tasks.linux_package_updates import (
+    check_linux_package_updates,
+    is_linux_package_updates_opted_in,
+    run_linux_package_updates,
 )
 from igris.tasks.local_scripts import (
     DEFAULT_SCRIPTS_ROOT,
@@ -166,7 +176,12 @@ def handle_direct_command(
     dns_flush_fn: Optional[Callable[[], Any]] = None,
     app_update_check_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     msstore_update_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    winget_update_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     app_update_run_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    linux_check_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    linux_dry_run_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    linux_update_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    linux_opt_in: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Handle clear script, app-update, web-blocking, procedure, job, and file commands."""
     intent = classify_igris_command(text)
@@ -177,6 +192,49 @@ def handle_direct_command(
     # (so stale compiled Rust regexes cannot bypass question/bare-phrase guards).
     update_kind = parse_app_update_intent(text)
     if update_kind is not None:
+        if update_kind == "linux_check":
+            fn = linux_check_fn or check_linux_package_updates
+            if async_jobs and job_manager is not None:
+                job = job_manager.submit_job(
+                    kind="app_update_check",
+                    title="Check Linux package updates",
+                    side_effect="safe",
+                    payload={"scope": "linux_check_only"},
+                    work_fn=lambda _cancel: fn(),
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_update_linux_check",
+                    "status": job["status"],
+                    "job_id": job["id"],
+                    "job": job,
+                    "reply": f"Started read-only Linux package update check as job {job['id']} (no packages will be modified).",
+                }
+            res = fn()
+            return {"handled": True, "intent": "app_update_linux_check", **res, "reply": res["message"]}
+
+        if update_kind == "linux_dry_run":
+            fn = linux_dry_run_fn or dry_run_linux_package_updates
+            if async_jobs and job_manager is not None:
+                job = job_manager.submit_job(
+                    kind="script_dry_run",
+                    title="Dry run: Linux package updates",
+                    side_effect="safe",
+                    payload={"scope": "linux_dry_run", "dry_run": True},
+                    work_fn=lambda _cancel: fn(),
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_update_linux_dry_run",
+                    "status": job["status"],
+                    "dry_run": True,
+                    "job_id": job["id"],
+                    "job": job,
+                    "reply": f"Started harmless Linux package update dry run as job {job['id']} (no real packages modified).",
+                }
+            res = fn()
+            return {"handled": True, "intent": "app_update_linux_dry_run", **res, "reply": res["message"]}
+
         if update_kind == "check":
             check_fn = app_update_check_fn or check_app_updates
             if async_jobs and job_manager is not None:
@@ -209,15 +267,88 @@ def handle_direct_command(
                 "reply": "Local client header required to update installed apps.",
             }
 
+        if update_kind == "linux_update":
+            enabled = is_linux_package_updates_opted_in() if linux_opt_in is None else bool(linux_opt_in)
+            fn = linux_update_fn or run_linux_package_updates
+            if not enabled:
+                res = fn(opt_in=False, approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
+                return {"handled": True, "intent": "app_updates_linux", **res, "reply": res["message"]}
+            if approval_id == "" and linux_update_fn is None:
+                res = fn(opt_in=True, approval_store=approval_store, approval_id="", publish_fn=publish_app_update_fn)
+                return {"handled": True, "intent": "app_updates_linux", **res, "reply": res["message"]}
+            if async_jobs and job_manager is not None:
+                job = job_manager.submit_job(
+                    kind="app_update_linux",
+                    title="Update Linux packages",
+                    side_effect="installer",
+                    payload={"scope": "linux_packages"},
+                    work_fn=lambda _cancel: fn(
+                        opt_in=True,
+                        approval_store=approval_store,
+                        approval_id=approval_id,
+                        publish_fn=publish_app_update_fn,
+                    ),
+                    notify_on_complete=False,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_linux",
+                    "status": job["status"],
+                    "job_id": job["id"],
+                    "job": job,
+                    "reply": f"Started opt-in Linux package update job {job['id']}. Verified outcome will be posted when it finishes.",
+                }
+            res = fn(opt_in=True, approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
+            return {"handled": True, "intent": "app_updates_linux", **res, "reply": res["message"]}
+
+        if update_kind == "winget":
+            fn = winget_update_fn or run_winget_app_updates
+            if approval_store is not None and not approval_id and winget_update_fn is None:
+                res = fn(approval_store=approval_store, approval_id="", publish_fn=publish_app_update_fn)
+                return {"handled": True, "intent": "app_updates_winget", **res, "reply": res["message"]}
+            if async_jobs and job_manager is not None:
+                job = job_manager.submit_job(
+                    kind="app_update_winget",
+                    title="Update apps (WinGet)",
+                    side_effect="installer",
+                    payload={"scope": "winget_all"},
+                    work_fn=lambda _cancel: fn(
+                        approval_store=approval_store,
+                        approval_id=approval_id,
+                        publish_fn=publish_app_update_fn,
+                    ),
+                    notify_on_complete=False,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_winget",
+                    "status": job["status"],
+                    "job_id": job["id"],
+                    "job": job,
+                    "reply": (
+                        f"Started direct WinGet update job {job['id']}. "
+                        f"{APP_UPDATE_SCOPE_SUMMARY} Verified outcome will be posted when it finishes."
+                    ),
+                }
+            res = fn(approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
+            return {"handled": True, "intent": "app_updates_winget", **res, "reply": res["message"]}
+
         if update_kind == "msstore":
             store_fn = msstore_update_fn or run_msstore_app_updates
+            if approval_store is not None and not approval_id and msstore_update_fn is None:
+                res = store_fn(approval_store=approval_store, approval_id="", publish_fn=publish_app_update_fn)
+                return {"handled": True, "intent": "app_updates_msstore", **res, "reply": res["message"]}
             if async_jobs and job_manager is not None:
                 job = job_manager.submit_job(
                     kind="app_update_msstore",
                     title="Update Microsoft Store apps (WinGet msstore)",
                     side_effect="installer",
                     payload={"scope": "winget_msstore"},
-                    work_fn=lambda _cancel: store_fn(publish_fn=publish_app_update_fn),
+                    work_fn=lambda _cancel: store_fn(
+                        approval_store=approval_store,
+                        approval_id=approval_id,
+                        publish_fn=publish_app_update_fn,
+                    ),
                     notify_on_complete=False,
                 )
                 return {
@@ -232,7 +363,7 @@ def handle_direct_command(
                         "Microsoft Store → Library → Get updates). Outcome will be posted when finished."
                     ),
                 }
-            res = store_fn(publish_fn=publish_app_update_fn)
+            res = store_fn(approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
             return {"handled": True, "intent": "app_updates_msstore", **res, "reply": res["message"]}
 
         # Full WinGet app-update workflow: always verify procedure, fixed target, & pinned SHA-256.

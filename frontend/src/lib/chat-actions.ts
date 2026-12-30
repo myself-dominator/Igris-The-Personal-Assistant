@@ -131,7 +131,10 @@ export function isLocalScriptCommand(request: string): boolean {
     || /^(?:show|list)\s+(?:my\s+)?blocked\s+(?:websites?|sites?|urls?)[.!?]*$/i.test(text)) {
     return true;
   }
-  if (/^(?:check(?:\s+for)?|list|show)\s+(?:available\s+)?(?:app|application|software|program|winget)\s+updates?[?.!]*$/i.test(text)
+  if (/^(?:check(?:\s+for)?|list|show)\s+(?:available\s+)?(?:app|application|software|program|winget|linux(?:\s+\w+)?)\s+updates?[?.!]*$/i.test(text)
+    || /^(?:dry[- ]?run|simulate|preview|test)\s+(?:(?:the|my)\s+)?linux\s+(?:package|app)\s+updates?[.!?]*$/i.test(text)
+    || /^(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?|my\s+)?(?:winget|linux)\s+(?:apps?|applications?|software|programs?|packages?)[.!?]*$/i.test(text)
+    || /^run\s+winget\s+(?:updates?|upgrade|update)(?:\s+--?all)?[.!?]*$/i.test(text)
     || /^(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?)?(?:microsoft\s+store|ms\s*store|windows\s+store)\s+apps?[.!?]*$/i.test(text)) {
     return true;
   }

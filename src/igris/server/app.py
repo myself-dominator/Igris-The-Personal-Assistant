@@ -469,6 +469,12 @@ def create_app(
     @app.on_event("shutdown")
     async def _shutdown_analytics() -> None:
         stop_analytics(app)
+        trace_store = getattr(app.state, "trace_store", None)
+        if trace_store is not None:
+            try:
+                trace_store.close()
+            except Exception:
+                pass
 
     # Stop the background memory service cleanly when the server shuts down.
     if memory_service is not None:

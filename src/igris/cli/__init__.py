@@ -38,7 +38,7 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     help="Igris — local AI assistant",
     invoke_without_command=True,
 )
-@click.version_option(version=igris.__version__, prog_name="igris")
+@click.version_option(version=igris.__build_version__, prog_name="igris")
 @click.option("--verbose", is_flag=True, default=False, help="Enable debug logging")
 @click.option("--quiet", is_flag=True, default=False, help="Suppress non-error output")
 @click.option(

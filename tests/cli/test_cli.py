@@ -60,7 +60,7 @@ class TestCLI:
     def test_version(self) -> None:
         result = CliRunner().invoke(cli, ["--version"])
         assert result.exit_code == 0
-        assert result.output.strip() == f"igris, version {igris.__version__}"
+        assert result.output.strip() == f"igris, version {igris.__build_version__}"
 
     def test_ask_requires_query(self) -> None:
         result = CliRunner().invoke(cli, ["ask"])

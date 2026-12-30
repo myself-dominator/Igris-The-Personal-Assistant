@@ -91,6 +91,10 @@ describe('planChatTask', () => {
     expect(isLocalScriptCommand('Show options in Multifunction.bat')).toBe(true);
     expect(isLocalScriptCommand('list my procedures')).toBe(true);
     expect(isLocalScriptCommand('dry run update all apps')).toBe(true);
+    expect(isLocalScriptCommand('Can you run Winget updates?')).toBe(true);
+    expect(isLocalScriptCommand('dry run linux package updates')).toBe(true);
+    expect(isLocalScriptCommand('update linux packages')).toBe(true);
+    expect(isLocalScriptCommand("Don't update Linux packages")).toBe(false);
     expect(isLocalScriptCommand('list jobs')).toBe(true);
     expect(isLocalScriptCommand('job status abc12345')).toBe(true);
     expect(isLocalScriptCommand('cancel job abc12345')).toBe(true);

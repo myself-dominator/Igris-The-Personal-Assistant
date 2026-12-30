@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, Literal, Optional
@@ -25,10 +26,20 @@ from igris.tasks.telegram_account import get_telegram_account_status
 from igris.tasks.app_updates import (
     APP_UPDATE_SCOPE_SUMMARY,
     get_app_update_status,
+    run_winget_app_updates,
     start_default_app_updates_async,
 )
+from igris.tasks.linux_package_updates import (
+    detect_linux_package_manager,
+    is_linux_package_updates_opted_in,
+    run_linux_package_updates,
+)
 from igris.functions.command_router import handle_direct_command
-from igris.functions.dry_run import dry_run_app_updates, dry_run_procedure
+from igris.functions.dry_run import (
+    dry_run_app_updates,
+    dry_run_linux_package_updates,
+    dry_run_procedure,
+)
 from igris.functions.file_operations import create_file_exact, edit_file_exact
 from igris.functions.job_runner import JobManager
 from igris.functions.rust_bridge import rust_backend_active
@@ -245,13 +256,34 @@ def _get_allowed_dirs(request: Request) -> Optional[list[str]]:
     return dirs or None
 
 
+def is_loopback(request: Request) -> bool:
+    hosts = {"127.0.0.1", "::1", "localhost"}
+    return bool(request.client and request.client.host in hosts and request.url.hostname in hosts)
+
+def require_local_app_update_client(request: Request) -> None:
+    if not is_loopback(request):
+        raise HTTPException(status_code=403, detail="App updates can only be triggered locally.")
+    client_tag = (request.headers.get("x-igris-client") or "").strip().lower()
+    if client_tag not in {"web", "desktop", "cli"}:
+        raise HTTPException(status_code=403, detail="Missing or invalid X-Igris-Client header.")
+    sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site and sec_fetch_site not in {"same-origin", "same-site", "none"}:
+        raise HTTPException(status_code=403, detail="Cross-site app update requests are blocked.")
+    origin = request.headers.get("origin")
+    if origin is not None:
+        origin_clean = origin.strip().lower()
+        trusted_origin = bool(
+            re.fullmatch(
+                r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|tauri://localhost|https://tauri\.localhost",
+                origin_clean,
+            )
+        )
+        if not trusted_origin:
+            raise HTTPException(status_code=403, detail="Untrusted browser Origin for app updates.")
+
 def create_tasks_router() -> APIRouter:
     router = APIRouter(tags=["tasks", "briefings"])
     shortcut_listeners: dict[asyncio.Queue[int], str] = {}
-
-    def is_loopback(request: Request) -> bool:
-        hosts = {"127.0.0.1", "::1", "localhost"}
-        return bool(request.client and request.client.host in hosts and request.url.hostname in hosts)
 
     def require_local_hotkey_helper(request: Request) -> None:
         if (not is_loopback(request)
@@ -772,34 +804,90 @@ def create_tasks_router() -> APIRouter:
 
     @router.get("/v1/tasks/app-updates/status")
     async def app_updates_status() -> Dict[str, Any]:
-        return get_app_update_status()
-
-    def require_local_app_update_client(request: Request) -> None:
-        if not is_loopback(request):
-            raise HTTPException(status_code=403, detail="App updates can only be triggered locally.")
-        client_tag = (request.headers.get("x-igris-client") or "").strip().lower()
-        if client_tag not in {"web", "desktop", "cli"}:
-            raise HTTPException(status_code=403, detail="Missing or invalid X-Igris-Client header.")
-        sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
-        if sec_fetch_site and sec_fetch_site not in {"same-origin", "same-site", "none"}:
-            raise HTTPException(status_code=403, detail="Cross-site app update requests are blocked.")
-        origin = request.headers.get("origin")
-        if origin is not None:
-            origin_clean = origin.strip().lower()
-            trusted_origin = bool(
-                re.fullmatch(
-                    r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|tauri://localhost|https://tauri\.localhost",
-                    origin_clean,
-                )
-            )
-            if not trusted_origin:
-                raise HTTPException(status_code=403, detail="Untrusted browser Origin for app updates.")
+        detected = detect_linux_package_manager() if sys.platform.startswith("linux") else None
+        return {
+            **get_app_update_status(),
+            "platform": sys.platform,
+            "linux_package_manager": detected[0].name if detected is not None else None,
+            "linux_opt_in": is_linux_package_updates_opted_in(),
+        }
 
     @router.post("/v1/tasks/app-updates/run")
-    async def app_updates_run(request: Request, dry_run: bool = False) -> Dict[str, Any]:
+    async def app_updates_run(
+        request: Request,
+        dry_run: bool = False,
+        scope: str = "",
+        approval_id: str = "",
+    ) -> Dict[str, Any]:
         require_local_app_update_client(request)
         svc = getattr(request.app.state, "personal_service", None)
         publish_fn = svc.publish_app_update_notification if svc is not None else None
+        norm_scope = (scope or "").strip().casefold()
+        if norm_scope == "linux":
+            if dry_run:
+                job = _get_job_manager(request).submit_job(
+                    kind="script_dry_run",
+                    title="Dry run: Linux package updates",
+                    side_effect="safe",
+                    payload={"dry_run": True, "scope": "linux_dry_run"},
+                    work_fn=lambda _cancel: dry_run_linux_package_updates(),
+                )
+                return {"status": job["status"], "started": True, "dry_run": True, "scope": "linux_dry_run", "job_id": job["id"], "job": job}
+            approval_store = _get_approval_store(request)
+            if not is_linux_package_updates_opted_in() or not approval_id:
+                return run_linux_package_updates(
+                    approval_store=approval_store,
+                    approval_id=approval_id,
+                    publish_fn=publish_fn,
+                )
+            job = _get_job_manager(request).submit_job(
+                kind="app_update_linux",
+                title="Update Linux packages",
+                side_effect="installer",
+                payload={"scope": "linux_packages"},
+                work_fn=lambda _cancel: run_linux_package_updates(
+                    approval_store=approval_store,
+                    approval_id=approval_id,
+                    publish_fn=publish_fn,
+                ),
+                notify_on_complete=False,
+            )
+            return {"status": job["status"], "started": True, "scope": "linux_packages", "job_id": job["id"], "job": job}
+        if norm_scope in {"winget_all", "winget_msstore"}:
+            if dry_run:
+                return {
+                    "ok": False,
+                    "status": "unsupported_dry_run",
+                    "started": False,
+                    "dry_run": True,
+                    "scope": norm_scope,
+                    "message": "Fake-shim WinGet dry runs use the reviewed Multifunction.bat recipe (omit scope).",
+                }
+            source = "msstore" if norm_scope == "winget_msstore" else None
+            approval_store = _get_approval_store(request)
+            if not approval_id:
+                return run_winget_app_updates(
+                    source=source,
+                    approval_store=approval_store,
+                    approval_id="",
+                    publish_fn=publish_fn,
+                )
+            job = _get_job_manager(request).submit_job(
+                kind="app_update_winget" if source is None else "app_update_msstore",
+                title="Update Microsoft Store apps (WinGet msstore)" if source == "msstore" else "Update apps (WinGet)",
+                side_effect="installer",
+                payload={"scope": norm_scope},
+                work_fn=lambda _cancel: run_winget_app_updates(
+                    source=source,
+                    approval_store=approval_store,
+                    approval_id=approval_id,
+                    publish_fn=publish_fn,
+                ),
+                notify_on_complete=False,
+            )
+            return {"status": job["status"], "started": True, "scope": norm_scope, "job_id": job["id"], "job": job}
+        if norm_scope:
+            raise HTTPException(status_code=400, detail=f"Unsupported app-update scope: {norm_scope!r}")
         if dry_run:
             proc_store = _get_procedure_store(request)
             proc = proc_store.get_procedure("update_all_apps")

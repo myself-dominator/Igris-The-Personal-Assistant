@@ -9,7 +9,7 @@ PowerShell, without WSL2 or Docker.
 In an elevated-or-regular PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/deploy/windows/install.ps1 | iex
 ```
 
 What it does:
@@ -39,7 +39,7 @@ absent:
 
 ```powershell
 $env:IGRIS_SKIP_SERVICE = '1'
-irm https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/deploy/windows/install.ps1 | iex
 ```
 
 The available env vars: `IGRIS_SKIP_SERVICE`, `IGRIS_SERVICE`,
@@ -139,7 +139,7 @@ uv sync --extra desktop --group desktop-native
 Or re-run the installer with `-Force`:
 
 ```powershell
-irm https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/deploy/windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/deploy/windows/install.ps1 | iex
 # (then re-run with the file directly, passing -Force)
 ```
 

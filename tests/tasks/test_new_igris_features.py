@@ -568,8 +568,8 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
 
     def test_routing_accepts_only_plain_requests_and_exact_batch_path(self) -> None:
         self.assertTrue(is_app_update_request("update all apps"))
-        self.assertTrue(is_app_update_request("Hey Igris, go to C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction.bat"))
-        self.assertTrue(is_app_update_request('goto "C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction.bat"'))
+        self.assertTrue(is_app_update_request(f"Hey Igris, go to {DEFAULT_BATCH_PATH}"))
+        self.assertTrue(is_app_update_request(f'goto "{DEFAULT_BATCH_PATH}"'))
         self.assertFalse(is_app_update_request("go to C:\\temp\\evil.bat"))
         self.assertFalse(is_app_update_request("how do I update all apps?"))
 

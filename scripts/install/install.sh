@@ -2,7 +2,7 @@
 # install.sh — Igris curl-pipe-bash installer.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/scripts/install/install.sh | bash
 #
 # Flags (only used in tests / power users):
 #   --no-bg-orchestrator   Skip the detached background orchestrator
@@ -13,7 +13,7 @@
 #
 # Environment overrides:
 #   IGRIS_HOME        Install dir (default: $HOME/.igris)
-#   IGRIS_REPO_URL    git repo URL (default: https://github.com/myself-dominator/Igris-as-Jarvis.git)
+#   IGRIS_REPO_URL    git repo URL (default: https://github.com/myself-dominator/Igris-The-Personal-Assistant.git)
 #   IGRIS_FORCE_WSL   Set 1 to force WSL detection (testing)
 
 set -euo pipefail
@@ -60,10 +60,10 @@ Igris runs on Windows via WSL2. Two paths:
 
      Open the Ubuntu shell that gets installed, then re-run:
 
-       curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh | bash
+       curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/scripts/install/install.sh | bash
 
   2. Desktop app — download the .exe from the Releases page:
-     https://github.com/myself-dominator/Igris-as-Jarvis/releases
+     https://github.com/myself-dominator/Igris-The-Personal-Assistant/releases
 
 See the WSL2 install guide for the full walkthrough:
   https://open-jarvis.github.io/OpenJarvis/getting-started/wsl2/
@@ -159,7 +159,7 @@ Two ways forward:
        Arch:          sudo pacman -S $tool
 
   2. Pre-authenticate sudo before piping (caches credentials for 5 min):
-       sudo -v && curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-as-Jarvis/Test/scripts/install/install.sh | bash
+       sudo -v && curl -fsSL https://raw.githubusercontent.com/myself-dominator/Igris-The-Personal-Assistant/Master/scripts/install/install.sh | bash
 EOF
         exit 1
     fi
@@ -230,7 +230,7 @@ fi
 # unset, $XDG_DATA_HOME/igris if XDG_DATA_HOME is set). With nothing set
 # the root is ~/.igris, so existing installs are untouched.
 IGRIS_HOME="${IGRIS_HOME:-$HOME/.igris}"
-IGRIS_REPO_URL="${IGRIS_REPO_URL:-https://github.com/myself-dominator/Igris-as-Jarvis.git}"
+IGRIS_REPO_URL="${IGRIS_REPO_URL:-https://github.com/myself-dominator/Igris-The-Personal-Assistant.git}"
 SRC_DIR="$IGRIS_HOME/src"
 VENV_DIR="$IGRIS_HOME/.venv"
 STATE_DIR="$IGRIS_HOME/.state"
@@ -282,7 +282,7 @@ Help improve Igris by sharing optional install and usage statistics.
 Data includes installation and feature usage, timings, token counts, error
 categories, environment metadata, and a random installation ID.
 Recipient: the Igris team's PostHog analytics endpoint.
-Privacy details: https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/docs/telemetry.md
+Privacy details: https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Master/docs/telemetry.md
 You can disable sharing later: igris config set analytics.enabled false
 (then restart the server and reload the app).
 Declining does not change Igris functionality.
@@ -547,7 +547,7 @@ clone_repo() {
     if [[ "$IGRIS_REPO_URL" == file://* || -e "$IGRIS_REPO_URL" ]]; then
         git clone "$IGRIS_REPO_URL" "$SRC_DIR"
     else
-        git clone --branch "${IGRIS_BRANCH:-Test}" --filter=blob:none "$IGRIS_REPO_URL" "$SRC_DIR"
+        git clone --branch "${IGRIS_BRANCH:-Master}" --filter=blob:none "$IGRIS_REPO_URL" "$SRC_DIR"
     fi
 }
 

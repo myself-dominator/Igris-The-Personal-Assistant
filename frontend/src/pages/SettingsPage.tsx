@@ -1027,7 +1027,7 @@ export function SettingsPage() {
               <p className="mb-2">
                 <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Igris</span> is a local AI assistant for Windows and Linux.
               </p>
-              <p>Maintained by Yashvant.</p>
+              <p>Build {__IGRIS_BUILD_VERSION__} · Maintained by Yashvant.</p>
               <div className="flex flex-wrap gap-3 mt-3 text-xs">
                 <a
                   href="https://github.com/myself-dominator/Igris-The-Personal-Assistant"
@@ -1038,7 +1038,7 @@ export function SettingsPage() {
                   Igris repository
                 </a>
                 <a
-                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
+                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Master/Igris.md"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}

@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from igris.functions.rust_bridge import sha256_bytes_hex, validate_script_entrypoint_arg
 from igris.tasks.app_updates import DEFAULT_BATCH_PATH, ONESHOT_FLAG as UPDATE_ALL_FLAG
+from igris.tasks.linux_package_updates import dry_run_linux_package_updates
 from igris.tasks.local_scripts import (
     DEFAULT_SCRIPTS_ROOT,
     MULTIFUNCTION_SHA256,
@@ -311,4 +312,4 @@ def dry_run_procedure(
     }
 
 
-__all__ = ["dry_run_app_updates", "dry_run_procedure"]
+__all__ = ["dry_run_app_updates", "dry_run_linux_package_updates", "dry_run_procedure"]

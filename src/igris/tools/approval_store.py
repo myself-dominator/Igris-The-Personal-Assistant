@@ -280,6 +280,17 @@ class ApprovalStore:
         ).fetchall()
         return [PendingAction.from_row(r) for r in rows]
 
+    def approve_pending_action(self, action_id: str) -> bool:
+        """Approve an unexpired pending action once, without restoring consumed requests."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._conn:
+            result = self._conn.execute(
+                "UPDATE pending_actions SET status = ?, decision_at = ? "
+                "WHERE id = ? AND status = ? AND expires_at > ?",
+                (STATUS_APPROVED, now, action_id, STATUS_PENDING, now),
+            )
+            return result.rowcount == 1
+
     def claim_approved_action(
         self,
         action_id: str,

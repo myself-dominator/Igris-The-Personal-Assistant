@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -36,6 +37,7 @@ _YOUTUBE_HANDLE = re.compile(r"@[\w.-]{3,30}\Z")
 _TELEGRAM_HANDLE = re.compile(r"@?[A-Za-z](?:[A-Za-z0-9]|_(?!_)){2,30}[A-Za-z0-9]\Z")
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _YT = "{http://www.youtube.com/xml/schemas/2015}"
+_YOUTUBE_FEED_URL = "https://www.youtube.com/feeds/videos.xml"
 _RESPONSE_LIMIT = 1_048_576
 _HTML_RESPONSE_LIMIT = 4_194_304
 _MIN_BACKOFF_SECONDS = 60
@@ -68,6 +70,7 @@ class Activity:
     published_at: datetime
     title: str
     body: str
+    channel_name: str = ""
 
 
 def normalize_watch(kind: str, target: str) -> str:
@@ -577,6 +580,7 @@ def parse_youtube_activity(data: bytes, channel: str) -> list[Activity]:
         raise ValueError("Invalid YouTube feed.")
     output: list[Activity] = []
     seen_ids: set[str] = set()
+    author = feed.findtext(f"{_ATOM}author/{_ATOM}name") or ""
     for entry in feed.findall(_ATOM + "entry"):
         if entry.findtext(_YT + "channelId") != channel:
             continue
@@ -594,7 +598,8 @@ def parse_youtube_activity(data: bytes, channel: str) -> list[Activity]:
         seen_ids.add(video_id)
         title = " ".join((entry.findtext(_ATOM + "title") or "New video").split())[:180]
         link = f"https://www.youtube.com/watch?v={video_id}"
-        output.append(Activity(video_id, published, "New YouTube video", f"{title}\n{link}"))
+        channel_name = entry.findtext(f"{_ATOM}author/{_ATOM}name") or author
+        output.append(Activity(video_id, published, "New YouTube video", f"{title}\n{link}", channel_name))
     return output
 
 
@@ -602,9 +607,17 @@ def _parse_retry_after(header_value: str | None) -> int | None:
     if not header_value:
         return None
     raw = header_value.strip()
-    if raw.isdigit():
-        return max(_MIN_BACKOFF_SECONDS, min(int(raw), _MAX_RETRY_AFTER_SECONDS))
-    return None
+    try:
+        if raw.isascii() and raw.isdigit():
+            seconds = int(raw)
+        else:
+            expires = parsedate_to_datetime(raw)
+            if expires.utcoffset() is None:
+                return None
+            seconds = int((expires - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(_MIN_BACKOFF_SECONDS, min(seconds, _MAX_RETRY_AFTER_SECONDS))
 
 
 def _compute_youtube_backoff(exc: BaseException, prior_error_count: int) -> tuple[int, str]:
@@ -653,9 +666,25 @@ async def _youtube_activity(target: str, resolved: dict[str, str]) -> list[Activ
         channel = resolved.get(target, target)
         if not _CHANNEL_ID.fullmatch(channel):
             channel = resolved[target] = await _resolve_handle_channel_id(client, target)
-        feed = await _get_public_resource(
-            client, "https://www.youtube.com/feeds/videos.xml", params={"channel_id": channel}
-        )
+        try:
+            feed = await _get_public_resource(client, _YOUTUBE_FEED_URL, params={"channel_id": channel})
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 503 or _parse_retry_after(exc.response.headers.get("Retry-After")):
+                raise
+            try:
+                # A channel's public uploads playlist uses the same ID with a UU prefix.
+                feed = await _get_public_resource(
+                    client, _YOUTUBE_FEED_URL, params={"playlist_id": "UU" + channel[2:]}
+                )
+                return parse_youtube_activity(feed, channel)
+            except httpx.HTTPStatusError as alternate:
+                if alternate.response.status_code == 429 or _parse_retry_after(
+                    alternate.response.headers.get("Retry-After")
+                ):
+                    raise
+                raise exc from None
+            except (httpx.RequestError, ValueError, ElementTree.ParseError):
+                raise exc from None
     return parse_youtube_activity(feed, channel)
 
 
@@ -822,11 +851,19 @@ class ActivityWatchService:
             for event in sorted(activities, key=lambda item: (item.published_at.timestamp(), item.event_id)):
                 if self._stop.is_set():
                     return
+                title = event.title
+                if kind == "youtube":
+                    channel_name = (
+                        " ".join(event.channel_name.split())[:120]
+                        or " ".join(str(current_watch.get("label") or "").split())[:120]
+                        or target
+                    )
+                    title = f"YouTube · {channel_name}"
                 notification = self._store.record_activity_notification(
                     watch["id"],
                     event.event_id,
                     event.published_at,
-                    event.title,
+                    title,
                     event.body,
                     now=now,
                     dedup_scope=dedup_scope,

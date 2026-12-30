@@ -16,8 +16,10 @@ Safety guarantees:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -26,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from igris.core.paths import get_config_dir
+from igris.tools.approval_store import TIER_HIGH, ApprovalStore
 
 DEFAULT_BATCH_PATH = Path.home() / "Documents" / "Attachments" / "Scripts" / "Multifunction.bat"
 ONESHOT_FLAG = "--igris-winget-update"
@@ -34,6 +37,7 @@ LOCK_FILE_NAME = "app_updates.lock"
 
 # Official WinGet HRESULT exit codes (unsigned & signed 32-bit representations).
 _WINGET_NO_UPDATE_CODES = frozenset({0x8A15002B, -1978335189, 0x8A150014, -1978335212})
+_WINGET_PARTIAL_FAILURE_CODES = frozenset({0x8A15002C, -1978335188})
 _WINGET_CANCELLED_CODES = frozenset({1223, 5, 0x8A150036, -1978335178})
 _REBOOT_REQUIRED_CODES = frozenset({3010, 1641})
 _WINGET_EXIT_RE = re.compile(r"(?m)^IGRIS_WINGET_EXIT=(-?\d+)\s*$")
@@ -77,6 +81,35 @@ _MSSTORE_UPDATE_RE = re.compile(
     r"[.!]*$",
     re.IGNORECASE,
 )
+_WINGET_DIRECT_UPDATE_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
+    r"(?:(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?)?winget\s+(?:apps?|applications?|software|programs?|packages?)"
+    r"|run\s+winget\s+(?:updates?|upgrade)(?:\s+--?all)?)"
+    r"[.!]*$",
+    re.IGNORECASE,
+)
+_LINUX_CHECK_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
+    r"(?:check(?:\s+for)?|list|show)\s+(?:available\s+)?linux\s+(?:package|app|system)?\s*updates?"
+    r"[?.!]*$",
+    re.IGNORECASE,
+)
+_LINUX_DRY_RUN_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+)?"
+    r"(?:dry[- ]?run|simulate|preview|test)\s+(?:(?:the|my)\s+)?linux\s+(?:package|app)\s+updates?"
+    r"[.!]*$",
+    re.IGNORECASE,
+)
+_LINUX_UPDATE_RE = re.compile(
+    r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
+    r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
+    r"(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?)?linux\s+(?:packages?|apps?|applications?|software)"
+    r"[.!]*$",
+    re.IGNORECASE,
+)
 _NEGATED_OR_HOWTO_RE = re.compile(
     r"\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said)\b",
     re.IGNORECASE,
@@ -99,14 +132,25 @@ _LAST_RESULT: Dict[str, Any] = {"status": "idle"}
 
 
 def parse_app_update_intent(text: str) -> Optional[str]:
-    """Classify app-update intent into ``'check'``, ``'msstore'``, ``'all'``, or ``None``."""
+    """Classify app-update intent into a deterministic scope or ``None``."""
     cleaned = " ".join((text or "").strip().split())
     if not cleaned or _NEGATED_OR_HOWTO_RE.search(cleaned):
         return None
+    if _LINUX_CHECK_RE.fullmatch(cleaned):
+        return "linux_check"
+    if _LINUX_DRY_RUN_RE.fullmatch(cleaned):
+        return "linux_dry_run"
+    if _LINUX_UPDATE_RE.fullmatch(cleaned):
+        return "linux_update"
     if _CHECK_UPDATES_RE.fullmatch(cleaned):
         return "check"
     if _MSSTORE_UPDATE_RE.fullmatch(cleaned):
         return "msstore"
+    winget_text = cleaned
+    if cleaned.endswith("?") and re.search(r"\b(?:can|could|would)\s+you\s+", cleaned, re.I):
+        winget_text = cleaned[:-1]
+    if _WINGET_DIRECT_UPDATE_RE.fullmatch(winget_text):
+        return "winget"
     if _PLAIN_UPDATE_RE.fullmatch(cleaned) or _POLITE_QUESTION_UPDATE_RE.fullmatch(cleaned) or _BATCH_PATH_RE.fullmatch(cleaned):
         return "all"
     return None
@@ -136,7 +180,11 @@ def check_app_updates(
     timeout_seconds: float = 120.0,
     exec_fn: Optional[Callable[[list[str], float], Tuple[int, str, str, bool]]] = None,
 ) -> Dict[str, Any]:
-    """Perform a read-only WinGet upgrade check without modifying installed apps."""
+    """Perform a read-only update check without modifying installed apps."""
+    if exec_fn is None and sys.platform.startswith("linux"):
+        from igris.tasks.linux_package_updates import check_linux_package_updates
+
+        return check_linux_package_updates(timeout_seconds=timeout_seconds)
     winget = _resolve_winget_exe() if exec_fn is None else "winget"
     if not winget:
         return {
@@ -174,20 +222,125 @@ def check_app_updates(
     }
 
 
-def run_msstore_app_updates(
+def _winget_approval_key(scope: str, cmd: list[str]) -> str:
+    digest = hashlib.sha256(f"{scope}|{'|'.join(cmd)}".encode("utf-8")).hexdigest()[:16]
+    return f"winget_update:{scope}:{digest}"
+
+
+def _claim_winget_approval(
     *,
+    approval_store: ApprovalStore,
+    approval_id: str,
+    scope: str,
+    cmd: list[str],
+    description: str,
+) -> Optional[Dict[str, Any]]:
+    """Enforce single-use TIER_HIGH approval bound to scope and exact argv."""
+    perm_key = _winget_approval_key(scope, cmd)
+    if not approval_id:
+        pending = approval_store.queue_action(
+            action_type="winget_update",
+            description=description,
+            payload={"scope": scope, "argv": cmd},
+            permission_key=perm_key,
+            tier=TIER_HIGH,
+            ttl_hours=1,
+        )
+        return {
+            "ok": False,
+            "status": "confirmation_required",
+            "started": False,
+            "approval_id": pending.id,
+            "scope": scope,
+            "command_preview": cmd,
+            "message": f"Approval required ({pending.id}) before running WinGet upgrade ({scope}).",
+        }
+    claimed = approval_store.claim_approved_action(
+        approval_id,
+        action_type="winget_update",
+        permission_key=perm_key,
+    )
+    if claimed is None:
+        return {
+            "ok": False,
+            "status": "approval_denied",
+            "started": False,
+            "scope": scope,
+            "message": "Approval ID is missing, unapproved, expired, already used, or does not match this WinGet request.",
+        }
+    return None
+
+
+def run_winget_app_updates(
+    *,
+    source: Optional[str] = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     lock_path: Optional[Path] = None,
+    approval_store: Optional[ApprovalStore] = None,
+    approval_id: str = "",
     exec_fn: Optional[Callable[[list[str], float], Tuple[int, str, str, bool]]] = None,
     publish_fn: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Update only WinGet's ``msstore`` source with the same lock as full updates."""
+    """Run direct WinGet upgrade (all or ``msstore``) with locking, approval, and honest receipts."""
+    if source is not None and source != "msstore":
+        return {
+            "ok": False,
+            "status": "unsupported_source",
+            "started": False,
+            "scope": "winget_invalid",
+            "message": f"Unsupported WinGet source filter: {source!r}.",
+        }
+    scope = "winget_msstore" if source == "msstore" else "winget_all"
+    winget = _resolve_winget_exe() if exec_fn is None else "winget"
+    if not winget:
+        res = {
+            "ok": False,
+            "status": "winget_missing",
+            "started": False,
+            "scope": scope,
+            "message": (
+                "WinGet was not found on this system, so packages could not be updated automatically. "
+                + (
+                    "Open Microsoft Store → Library → Get updates."
+                    if scope == "winget_msstore"
+                    else "Install or update Microsoft App Installer first."
+                )
+            ),
+        }
+        _set_last_result(res)
+        return res
+
+    cmd = [winget, "upgrade", "--all"]
+    if source == "msstore":
+        cmd.extend(["--source", "msstore"])
+    cmd.extend([
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+        "--disable-interactivity",
+        "--silent",
+    ])
+
+    if approval_store is not None:
+        gate = _claim_winget_approval(
+            approval_store=approval_store,
+            approval_id=approval_id,
+            scope=scope,
+            cmd=cmd,
+            description=(
+                "Approve WinGet Microsoft Store update (`winget upgrade --all --source msstore --silent`)"
+                if scope == "winget_msstore"
+                else "Approve WinGet update-all (`winget upgrade --all --silent`)"
+            ),
+        )
+        if gate is not None:
+            return gate
+
     if not _EXEC_LOCK.acquire(blocking=False):
         return {
             "ok": False,
             "status": "already_running",
             "started": False,
-            "scope": "winget_msstore",
+            "scope": scope,
             "message": "An app update job is already running.",
         }
     lock_handle = None
@@ -199,37 +352,11 @@ def run_msstore_app_updates(
                 "ok": False,
                 "status": "already_running",
                 "started": False,
-                "scope": "winget_msstore",
+                "scope": scope,
                 "message": "An app update job is already running in another process.",
             }
 
-        winget = _resolve_winget_exe() if exec_fn is None else "winget"
-        if not winget:
-            res = {
-                "ok": False,
-                "status": "winget_missing",
-                "started": False,
-                "scope": "winget_msstore",
-                "message": (
-                    "WinGet was not found on this system, so Microsoft Store packages could not be updated automatically. "
-                    "Open Microsoft Store → Library → Get updates."
-                ),
-            }
-            _set_last_result(res)
-            return res
-
-        cmd = [
-            winget,
-            "upgrade",
-            "--all",
-            "--source",
-            "msstore",
-            "--accept-package-agreements",
-            "--accept-source-agreements",
-            "--disable-interactivity",
-            "--silent",
-        ]
-        _set_last_result({"status": "running", "started": True, "scope": "winget_msstore"})
+        _set_last_result({"status": "running", "started": True, "scope": scope})
         start = time.monotonic()
         if exec_fn is not None:
             rc, stdout, stderr, timed_out = exec_fn(cmd, timeout_seconds)
@@ -239,10 +366,15 @@ def run_msstore_app_updates(
         scope_note = (
             "Scope: WinGet `msstore` source only. Non-WinGet Microsoft Store apps must be updated in "
             "Microsoft Store → Library → Get updates."
+            if scope == "winget_msstore"
+            else "Scope: WinGet-managed apps, including supported Microsoft Store entries. "
+            "Windows Update and drivers are separate."
         )
         if timed_out:
-            status, title, effective_rc = "timed_out", "Microsoft Store updates timed out", 124
-            body = f"Store-scoped WinGet update exceeded {int(timeout_seconds)}s and was stopped. {scope_note}"
+            status = "timed_out"
+            title = "Microsoft Store updates timed out" if scope == "winget_msstore" else "App updates timed out"
+            effective_rc = 124
+            body = f"WinGet update exceeded {int(timeout_seconds)}s and was stopped. {scope_note}"
         else:
             status, title, body, effective_rc = classify_winget_result(rc, stdout, stderr)
             body = f"{body} {scope_note}"
@@ -252,15 +384,16 @@ def run_msstore_app_updates(
                 body=body,
                 status=status,
                 speak_text=title,
-                metadata={"scope": "winget_msstore", "exit_code": effective_rc, "duration_seconds": duration},
+                metadata={"scope": scope, "exit_code": effective_rc, "duration_seconds": duration},
             )
         result = {
             "ok": status in {"completed", "no_updates"},
             "status": status,
             "started": True,
             "exit_code": effective_rc,
-            "scope": "winget_msstore",
+            "scope": scope,
             "duration_seconds": duration,
+            "title": title,
             "message": body,
         }
         _set_last_result(result)
@@ -268,6 +401,27 @@ def run_msstore_app_updates(
     finally:
         _release_file_lock(lock_handle)
         _EXEC_LOCK.release()
+
+
+def run_msstore_app_updates(
+    *,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    lock_path: Optional[Path] = None,
+    approval_store: Optional[ApprovalStore] = None,
+    approval_id: str = "",
+    exec_fn: Optional[Callable[[list[str], float], Tuple[int, str, str, bool]]] = None,
+    publish_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Update only WinGet's ``msstore`` source with the same lock as full updates."""
+    return run_winget_app_updates(
+        source="msstore",
+        timeout_seconds=timeout_seconds,
+        lock_path=lock_path,
+        approval_store=approval_store,
+        approval_id=approval_id,
+        exec_fn=exec_fn,
+        publish_fn=publish_fn,
+    )
 
 
 def _truncate_summary(text: str, *, limit: int = 320) -> str:
@@ -341,6 +495,17 @@ def classify_winget_result(
             detail += f" {snippet}"
         return ("completed", "App updates completed", detail, effective_rc)
 
+    if effective_rc in _WINGET_PARTIAL_FAILURE_CODES:
+        detail = (
+            f"WinGet finished with one or more package failures (0x8A15002C / {effective_rc}); "
+            "other packages may have updated."
+        )
+        if snippet:
+            detail += f" {snippet}"
+        if "0x8007007e" in combined:
+            detail += " At least one installer reported 0x8007007E (module not found); check Windows AppX/runtime health before retrying."
+        return ("failed", "App updates finished with failures", detail, effective_rc)
+
     if effective_rc in _WINGET_CANCELLED_CODES:
         return (
             "failed",
@@ -352,6 +517,8 @@ def classify_winget_result(
     detail = f"WinGet exited with code {effective_rc}."
     if snippet:
         detail += f" {snippet}"
+    if "0x8007007e" in combined:
+        detail += " An installer reported 0x8007007E (module not found); check Windows AppX/runtime health before retrying."
     return ("failed", "App updates failed", detail, effective_rc)
 
 
@@ -413,6 +580,11 @@ def _kill_process_tree(pid: int) -> None:
             )
         except (OSError, subprocess.SubprocessError):
             pass
+    elif hasattr(os, "killpg") and hasattr(signal, "SIGKILL"):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
 
 
 def _validate_batch_file(batch_path: Path) -> Optional[str]:
@@ -448,6 +620,7 @@ def _execute_bounded(
     cmd: str | list[str],
     *,
     timeout_seconds: float,
+    env: Optional[Dict[str, str]] = None,
 ) -> Tuple[int, str, str, bool]:
     popen_kwargs: Dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
@@ -457,8 +630,12 @@ def _execute_bounded(
         "encoding": "utf-8",
         "errors": "replace",
     }
+    if env is not None:
+        popen_kwargs["env"] = env
     if hasattr(subprocess, "CREATE_NO_WINDOW"):
         popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    elif os.name == "posix":
+        popen_kwargs["start_new_session"] = True
 
     proc = subprocess.Popen(cmd, **popen_kwargs)
     try:
@@ -728,5 +905,6 @@ __all__ = [
     "parse_app_update_intent",
     "run_default_app_updates",
     "run_msstore_app_updates",
+    "run_winget_app_updates",
     "start_default_app_updates_async",
 ]
