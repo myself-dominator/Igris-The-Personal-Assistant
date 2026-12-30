@@ -495,6 +495,12 @@ Antigravity confirmed that the dark layout and CSV picker were live on both loca
 
 The interactive Windows account reached AppX registration, but the deployment service reported a missing extension DLL. Unrelated packages produced the same AppX error. Igris itself successfully dispatched a silent synthetic Windows toast. Real incoming WhatsApp and Instagram alerts still need the bridge package registration, Windows consent, and an incoming message test.
 
+In the follow-up live verification on `Test` (`369893f8`), `/health`, `/companion`, and the CSV chooser passed on loopback (`127.0.0.1:8000` and `127.0.0.1:5173`), but launching the built `igris-desktop.exe` exited immediately on a `tauri_plugin_updater` configuration panic because `frontend/src-tauri/tauri.conf.json` no longer defines `plugins.updater` while `frontend/src-tauri/src/lib.rs` still registers the plugin unconditionally. Fixing that plugin setup and rebuilding the executable will unblock the native click-through test. The approved `DISM /CheckHealth`, `DISM /ScanHealth`, and `sfc /verifyonly` checks still need an elevated Administrator prompt (the agent session was non-elevated; read-only WER logs separately noted `WindowsWcpOtherFailure3` / `c0070306` in `delta_library.cpp`).
+
+### Q49. Why did Frontend CI run 52679186528 fail after pushing `Test`?
+
+`npm audit` flagged transitive dev dependency `minimatch` `11.0.10` under `glob@14.0.7` for `GHSA-p9q2-3w37-w9wr` (moderate CPU DoS, patched in `11.0.25`, tracked in issue `#17`). Running `npm@11.19.0 update minimatch` updated only `minimatch` to `11.0.31` and its two required dependencies (`@isaacs/nonrecursive-glob-match` `1.1.14`, `brace-expansion` `5.1.6`) without changing unrelated packages or weakening `check-audit.mjs`. Verification passed with 0 audit vulnerabilities, 5/5 audit policy tests, 219/219 Vitest tests, `tsc --noEmit`, and a clean disposable Vite production build. `Master` remains gated on the unpatched Pillow, Transformers, and `eventsource-stream` advisories.
+
 ## Remaining checks
 
 | Check | Evidence so far | What would close it |
