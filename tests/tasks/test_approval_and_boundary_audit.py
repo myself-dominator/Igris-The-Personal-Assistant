@@ -77,7 +77,7 @@ class TestHardStubbedApprovalBoundaries(unittest.TestCase):
             "upgrade everything",
             "update all apps?",
             "update microsoft store apps?",
-            r"run C:\Users\yashv\Documents\Attachments\Scripts\Multifunction.bat?",
+            r"run C:\Users\Fixture\Documents\Attachments\Scripts\Multifunction.bat?",
             "update python packages",
             "don't update all apps",
             "how do I update all apps?",

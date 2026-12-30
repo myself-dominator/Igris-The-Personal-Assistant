@@ -20,6 +20,7 @@ from igris.server.analytics_routes import (
     router as analytics_router,
 )
 from igris.server.api_routes import include_all_routes
+from igris.server.companion import router as companion_router
 from igris.server.comparison import comparison_router
 from igris.server.connectors_router import create_connectors_router
 from igris.server.dashboard import dashboard_router
@@ -522,6 +523,7 @@ def create_app(
     app.include_router(create_connectors_router())
     app.include_router(create_digest_router())
     app.include_router(create_tasks_router())
+    app.include_router(companion_router)
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)

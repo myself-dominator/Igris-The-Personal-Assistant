@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101116">
+  <title>Igris Companion</title>
+  <style>
+    :root { color-scheme: dark; background: #101116; color: #f4f3fa; font: 16px system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    main { width: min(100% - 2rem, 55rem); margin: clamp(1rem, 6vw, 4rem) auto; }
+    h1 { font-size: clamp(1.65rem, 4vw, 2.35rem); margin: 0 0 .8rem; }
+    h2 { font-size: 1rem; margin: 0 0 .8rem; }
+    p, small { color: #bab9cc; line-height: 1.5; }
+    section, article { background: #191a23; border: 1px solid #343548; border-radius: .8rem; padding: 1rem; margin-block: 1rem; min-width: 0; }
+    .actions, form { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; }
+    .cards article { margin: 0; }
+    label { display: grid; gap: .35rem; flex: 1 1 12rem; min-width: 0; }
+    input, button { border-radius: .5rem; min-height: 2.75rem; font: inherit; }
+    input { min-width: 0; width: 100%; padding: .55rem; background: #101116; border: 1px solid #565774; color: inherit; }
+    button { border: 1px solid #565774; padding: .5rem .85rem; background: #27283a; color: inherit; cursor: pointer; }
+    button[type=submit], #generate { background: #a995ff; border-color: #a995ff; color: #171223; font-weight: 650; }
+    button:disabled { opacity: .6; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #bcaaff; outline-offset: 2px; }
+    output { display: block; margin-top: .75rem; font: 1.15rem ui-monospace, monospace; overflow-wrap: anywhere; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { overflow-wrap: anywhere; border-block-start: 1px solid #343548; padding: .6rem 0; }
+    li small { display: block; }
+  </style>
+  <script src="/companion/client.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Igris Companion</h1>
+    <p id="status" role="status" aria-live="polite">Checking connection…</p>
+    <section id="pc" hidden>
+      <h2>Pair a phone</h2>
+      <p>Open this companion through your private HTTPS address on the phone. Enter the code within five minutes.</p>
+      <div class="actions">
+        <button id="generate" type="button">Create pairing code</button>
+        <button id="revoke" type="button">Revoke paired devices</button>
+      </div>
+      <output id="pair-code" aria-live="polite"></output>
+    </section>
+    <section id="phone" hidden>
+      <h2>Connect to Igris</h2>
+      <form id="redeem">
+        <label>Code shown on the PC
+          <input id="code" required minlength="16" maxlength="16" autocomplete="one-time-code" autocapitalize="none" spellcheck="false">
+        </label>
+        <button type="submit">Connect</button>
+      </form>
+    </section>
+    <section id="activity" hidden>
+      <div class="actions">
+        <h2>Activity on this PC</h2>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+      <div class="cards">
+        <article><h2>Tasks</h2><ul id="tasks"></ul></article>
+        <article><h2>Background jobs</h2><ul id="jobs"></ul></article>
+        <article><h2>Recent notifications</h2><ul id="notifications"></ul></article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

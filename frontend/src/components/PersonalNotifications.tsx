@@ -344,7 +344,7 @@ export function PersonalNotifications() {
   const badgeCount = tasks.length + unreadCount;
 
   return (
-    <div ref={containerRef} className="fixed top-2 right-22 z-40">
+    <div ref={containerRef} className="relative z-40">
       <button
         onClick={() => {
           setOpen((o) => !o);
@@ -371,10 +371,8 @@ export function PersonalNotifications() {
 
       {open && (
         <div
-          className="absolute right-0 top-full mt-1 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+          className="fixed sm:absolute top-12 sm:top-full left-2 right-2 sm:left-auto sm:right-0 sm:mt-1 sm:w-[370px] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.5rem)] sm:max-h-[min(540px,calc(100dvh-4.5rem))] rounded-xl shadow-2xl overflow-hidden flex flex-col z-50"
           style={{
-            width: '370px',
-            maxHeight: '540px',
             background: 'var(--color-bg-secondary)',
             border: '1px solid var(--color-border)',
           }}
@@ -431,7 +429,7 @@ export function PersonalNotifications() {
                 border: '1px solid var(--color-border)',
               }}
             />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type={daily ? 'time' : 'text'}
                 aria-label={daily ? 'Daily reminder time in IST' : 'Reminder time in IST'}
@@ -439,7 +437,7 @@ export function PersonalNotifications() {
                 placeholder="Time in IST (e.g. today 6 PM)"
                 value={newRemindAt}
                 onChange={(e) => setNewRemindAt(e.target.value)}
-                className="flex-1 text-xs px-2.5 py-1.5 rounded-lg outline-none"
+                className="flex-1 min-w-[140px] text-xs px-2.5 py-1.5 rounded-lg outline-none"
                 style={{
                   background: 'var(--color-bg-primary)',
                   color: 'var(--color-text)',

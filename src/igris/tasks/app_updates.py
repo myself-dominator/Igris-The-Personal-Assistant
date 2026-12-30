@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from igris.core.paths import get_config_dir
 
-DEFAULT_BATCH_PATH = Path(r"C:\Users\yashv\Documents\Attachments\Scripts\Multifunction.bat")
+DEFAULT_BATCH_PATH = Path.home() / "Documents" / "Attachments" / "Scripts" / "Multifunction.bat"
 ONESHOT_FLAG = "--igris-winget-update"
 DEFAULT_TIMEOUT_SECONDS = 1800
 LOCK_FILE_NAME = "app_updates.lock"
@@ -85,8 +85,8 @@ _BATCH_PATH_RE = re.compile(
     r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
     r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
     r"(?:go\s*to|run|open|execute)\s+['\"]?"
-    r"(C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction\.bat)"
-    r"['\"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?"
+    + re.escape(str(DEFAULT_BATCH_PATH))
+    + r"['\"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?"
     r"[.!]*$",
     re.IGNORECASE,
 )

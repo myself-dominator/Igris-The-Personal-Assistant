@@ -919,15 +919,15 @@ export function InputArea() {
   };
 
   return (
-    <div className="px-4 pb-4 pt-2" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
+    <div className="px-3 sm:px-4 pb-3 sm:pb-4 pt-2 min-w-0" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <select
             aria-label="Action target"
             value={actionMode}
             onChange={(event) => setActionMode(event.target.value as typeof actionMode)}
             disabled={modelLoading}
-            className="rounded-full border px-2 py-1 text-xs"
+            className="rounded-full border px-2 py-1 text-xs max-w-full min-w-0"
             style={{ background: 'var(--color-bg)', color: 'var(--color-text)', borderColor: 'var(--color-border)' }}
           >
             <option value="auto">Auto</option>
@@ -1015,7 +1015,7 @@ export function InputArea() {
                 <Clock size={11} aria-hidden />
                 {visibleQueuedMessages.length > 1 ? `Queued #${idx + 1}` : 'Queued'}
               </span>
-              <span className="flex-1 truncate" title={item.content}>
+              <span className="flex-1 min-w-0 truncate" title={item.content}>
                 {item.content}
               </span>
               {!streamState.isStreaming && (
@@ -1060,7 +1060,7 @@ export function InputArea() {
         </div>
       )}
       <div
-        className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
+        className="flex items-end gap-1.5 sm:gap-2 rounded-2xl px-3 sm:px-4 py-2 sm:py-3 transition-shadow min-w-0"
         style={{
           background: 'var(--color-input-bg)',
           border: '1px solid var(--color-input-border)',
@@ -1080,7 +1080,7 @@ export function InputArea() {
                 : 'Message Igris...'
           }
           rows={1}
-          className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
+          className="flex-1 min-w-0 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
           disabled={modelLoading}
         />
@@ -1101,7 +1101,7 @@ export function InputArea() {
             {voiceState === 'paused' ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
           </button>
         )}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           {!isCurrentChatStreaming && (
             <MicButton
               state={speechState}

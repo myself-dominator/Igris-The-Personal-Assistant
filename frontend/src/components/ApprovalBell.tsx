@@ -83,7 +83,7 @@ export function ApprovalBell() {
   const count = approvals.length;
 
   return (
-    <div ref={containerRef} className="fixed top-2 right-12 z-40">
+    <div ref={containerRef} className="relative z-40">
       {/* Bell trigger */}
       <button
         onClick={() => setOpen(o => !o)}
@@ -113,10 +113,8 @@ export function ApprovalBell() {
       {/* Dropdown */}
       {open && (
         <div
-          className="absolute right-0 top-full mt-1 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+          className="fixed sm:absolute top-12 sm:top-full left-2 right-2 sm:left-auto sm:right-0 sm:mt-1 sm:w-[340px] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.5rem)] sm:max-h-[min(500px,calc(100dvh-4.5rem))] rounded-xl shadow-2xl overflow-hidden flex flex-col z-50"
           style={{
-            width: '340px',
-            maxHeight: '500px',
             background: 'var(--color-bg-secondary)',
             border: '1px solid var(--color-border)',
           }}

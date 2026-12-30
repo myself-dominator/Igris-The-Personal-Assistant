@@ -75,6 +75,17 @@ const SAMPLE_SOURCES: WatchSourcesMap = {
 };
 
 describe('ActivityTrackingSection', () => {
+  it('offers a native file chooser alongside pasted subscription text', () => {
+    const html = renderToStaticMarkup(
+      <ActivityTrackingView watches={[]} sources={null} importOpen onImportFile={() => {}} />,
+    );
+
+    expect(html).toContain('Choose a subscriptions file');
+    expect(html).toContain('type="file"');
+    expect(html).toContain('accept=".csv,.opml,.xml,.txt,text/csv"');
+    expect(html).toContain('aria-label="YouTube subscriptions import text"');
+  });
+
   it('groups targets by source and computes checkbox states accurately', () => {
     const watches: ActivityWatch[] = [
       makeWatch({ id: 'yt1', kind: 'youtube', target: '@chan1', paused: false }),

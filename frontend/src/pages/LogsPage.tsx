@@ -30,14 +30,14 @@ export function LogsPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden px-6 py-10">
-      <div className="max-w-4xl mx-auto w-full flex flex-col flex-1 overflow-hidden">
+    <div className="flex-1 flex flex-col overflow-hidden px-4 sm:px-6 py-6 sm:py-10">
+      <div className="max-w-4xl mx-auto w-full min-w-0 flex flex-col flex-1 overflow-hidden">
         <header className="mb-6 shrink-0">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
               Logs
             </h1>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
                 {logEntries.length} entries
               </span>

@@ -62,8 +62,8 @@ describe('planChatTask', () => {
 
   it('routes plain app update requests and the exact Multifunction.bat path without executing other scripts', () => {
     expect(isAppUpdateRequest('update all apps')).toBe(true);
-    expect(isAppUpdateRequest('go to C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction.bat')).toBe(true);
-    expect(isAppUpdateRequest('goto "C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction.bat"')).toBe(true);
+    expect(isAppUpdateRequest('go to C:\\Users\\Fixture\\Documents\\Attachments\\Scripts\\Multifunction.bat')).toBe(true);
+    expect(isAppUpdateRequest('goto "C:\\Users\\Fixture\\Documents\\Attachments\\Scripts\\Multifunction.bat"')).toBe(true);
     expect(isAppUpdateRequest('go to C:\\temp\\other.bat')).toBe(false);
     expect(isAppUpdateRequest('goto "C:\\temp\\other.bat"')).toBe(false);
     expect(isAppUpdateRequest('how do I update all apps?')).toBe(false);
@@ -157,7 +157,7 @@ describe('planChatTask', () => {
     expect(route('Open Gmail')).toBe('windows');
     expect(route('How do I connect my Gmail?')).toBe('chat');
     expect(route("what's in my connectors")).toBe('research');
-    expect(route('in drive there is aadhar card of yashvant open it and tell number inside it')).toBe('research');
+    expect(route('in drive there is aadhar card of Fixtureant open it and tell number inside it')).toBe('research');
     expect(route('can you see whats in drive')).toBe('research');
     expect(route(connectorFollowup("what's there", 'Can you access my Gmail?'))).toBe('research');
     expect(connectorFollowup('Open YouTube', 'Read Gmail')).toBe('Open YouTube');
@@ -258,7 +258,7 @@ describe('planChatTask', () => {
   it('routes laptop folder browsing and file sharing requests to Files & Share Agent', () => {
     expect(chatActionTarget('See files and folders on my Desktop')).toBe('files');
     expect(chatActionTarget('Send report.pdf to colleague@example.com')).toBe('files');
-    expect(chatActionTarget('how many folders are in C:\\Users\\yashv\\Documents\\Repos\\Igris')).toBe('files');
+    expect(chatActionTarget('how many folders are in C:\\Users\\Fixture\\Documents\\Repos\\Igris')).toBe('files');
     expect(chatActionTarget('make it full screen')).toBe('windows');
     expect(chatActionTarget('pause the video')).toBe('windows');
     expect(chatActionTarget('search for bbs story time on yt')).toBe('browser');

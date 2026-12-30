@@ -11,6 +11,8 @@ Safety guarantees:
 from __future__ import annotations
 
 import io
+import subprocess
+import sys
 import tempfile
 import unittest
 import wave
@@ -65,8 +67,8 @@ _VOICES_PAYLOAD = {
     "voices": [
         {"id": "alloy", "voice_id": "alloy", "name": "Alloy", "type": "openai_alias"},
         {
-            "id": "4df4077d",
-            "voice_id": "4df4077d",
+            "id": "b13579fa",
+            "voice_id": "b13579fa",
             "name": "My Voice",
             "type": "profile",
             "language": "Auto",
@@ -119,7 +121,7 @@ class TestVoiceStudioTTSBackend(unittest.TestCase):
             self.assertTrue(backend.health())
             self.assertFalse(backend.health())
             self.assertFalse(backend.health())
-            self.assertEqual(backend.available_voices(), ["4df4077d", "demo0001"])
+            self.assertEqual(backend.available_voices(), ["b13579fa", "demo0001"])
             for call in mock_get.call_args_list:
                 self.assertIs(call.kwargs.get("follow_redirects"), False)
 
@@ -130,8 +132,8 @@ class TestVoiceStudioTTSBackend(unittest.TestCase):
             return_value=_mock_response(200, json_body=_VOICES_PAYLOAD),
         ):
             self.assertEqual(backend.default_profile, DEFAULT_VOICESTUDIO_PROFILE)
-            self.assertEqual(backend.resolve_profile("my voice"), ("4df4077d", "My Voice"))
-            self.assertEqual(backend.resolve_profile("4df4077d"), ("4df4077d", "My Voice"))
+            self.assertEqual(backend.resolve_profile("my voice"), ("b13579fa", "My Voice"))
+            self.assertEqual(backend.resolve_profile("b13579fa"), ("b13579fa", "My Voice"))
             # OpenAI alias or unknown Kokoro voice must never resolve to a profile.
             with self.assertRaises(RuntimeError):
                 backend.resolve_profile("alloy")
@@ -170,7 +172,7 @@ class TestVoiceStudioTTSBackend(unittest.TestCase):
         ):
             result = backend.synthesize("Hello Yashvant.", voice_id="My Voice", speed=9.0)
 
-        self.assertEqual(result.voice_id, "4df4077d")
+        self.assertEqual(result.voice_id, "b13579fa")
         self.assertEqual(result.sample_rate, 24000)
         self.assertAlmostEqual(result.duration_seconds, 0.2, places=3)
         self.assertEqual(result.metadata["profile_name"], "My Voice")
@@ -180,7 +182,7 @@ class TestVoiceStudioTTSBackend(unittest.TestCase):
             {
                 "model": "tts-1",
                 "input": "Hello Yashvant.",
-                "voice": "4df4077d",
+                "voice": "b13579fa",
                 "response_format": "wav",
                 "speed": 4.0,
             },
@@ -214,7 +216,17 @@ class TestVoiceStudioDiscoveryFallbackAndRoutes(unittest.TestCase):
         self._tmpdir.cleanup()
 
     def test_registry_order_and_no_warmup_synthesis_for_voicestudio(self) -> None:
-        self.assertTrue(TTSRegistry.contains("voicestudio"))
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import igris.speech; from igris.core.registry import TTSRegistry; "
+                "assert TTSRegistry.contains('voicestudio')",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=20,
+        )
         self.assertEqual(TTS_BACKEND_ORDER[:2], ("kokoro", "voicestudio"))
         self.assertEqual(BACKEND_DEFAULT_VOICE["voicestudio"], "My Voice")
         self.assertNotIn("voicestudio", _LOCAL_TTS_BACKENDS)
@@ -250,9 +262,9 @@ class TestVoiceStudioDiscoveryFallbackAndRoutes(unittest.TestCase):
         wav_bytes = _make_wav()
         vs_backend = MagicMock()
         vs_backend.backend_id = "voicestudio"
-        vs_backend.available_voices.return_value = ["4df4077d", "demo0001"]
+        vs_backend.available_voices.return_value = ["b13579fa", "demo0001"]
         vs_backend.synthesize.return_value = TTSResult(
-            audio=wav_bytes, format="wav", voice_id="4df4077d", sample_rate=24000
+            audio=wav_bytes, format="wav", voice_id="b13579fa", sample_rate=24000
         )
 
         app = FastAPI()
@@ -275,11 +287,11 @@ class TestVoiceStudioDiscoveryFallbackAndRoutes(unittest.TestCase):
         with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
             health = client.get("/v1/speech/tts/health").json()
             self.assertEqual(health["backend"], "voicestudio")
-            self.assertEqual(health["voices"], ["4df4077d", "demo0001"])
+            self.assertEqual(health["voices"], ["b13579fa", "demo0001"])
 
             ok = client.post("/v1/speech/synthesize", json={"text": "Synthetic check", "personal": True})
             self.assertEqual(ok.status_code, 200)
-            self.assertEqual(ok.headers["x-voice-id"], "4df4077d")
+            self.assertEqual(ok.headers["x-voice-id"], "b13579fa")
             self.assertEqual(vs_backend.synthesize.call_args.kwargs["voice_id"], "My Voice")
 
             # Runtime VoiceStudio failure falls back once to Kokoro bm_george (never leaks "My Voice").
@@ -305,12 +317,12 @@ class TestVoiceStudioDiscoveryFallbackAndRoutes(unittest.TestCase):
             self.assertEqual(denied.status_code, 503)
             cloud_backend.synthesize.assert_not_called()
 
-            # Personal preferences accept "My Voice" and "4df4077d" while rejecting unsafe strings.
+            # Personal preferences accept "My Voice" and "b13579fa" while rejecting unsafe strings.
             self.assertEqual(
                 client.put("/v1/tasks/preferences", json={"voice_id": "My Voice"}).status_code, 200
             )
             self.assertEqual(
-                client.put("/v1/tasks/preferences", json={"voice_id": "4df4077d"}).status_code, 200
+                client.put("/v1/tasks/preferences", json={"voice_id": "b13579fa"}).status_code, 200
             )
             for bad in ("../bad", "   ", "bad\nname", "/etc/passwd"):
                 self.assertEqual(
@@ -322,7 +334,7 @@ class TestVoiceStudioDiscoveryFallbackAndRoutes(unittest.TestCase):
         wav_ko = _make_wav(frames=1200)
         fake_vs = MagicMock()
         fake_vs.health.return_value = True
-        fake_vs.synthesize.return_value = TTSResult(audio=wav_vs, format="wav", voice_id="4df4077d")
+        fake_vs.synthesize.return_value = TTSResult(audio=wav_vs, format="wav", voice_id="b13579fa")
         fake_ko = MagicMock()
         fake_ko.synthesize.return_value = TTSResult(audio=wav_ko, format="wav", voice_id="bm_george")
         played: list[bytes] = []
@@ -342,7 +354,11 @@ class TestVoiceStudioDiscoveryFallbackAndRoutes(unittest.TestCase):
             SND_NODEFAULT=2,
             PlaySound=lambda audio, _flags: played.append(audio),
         )
-        with patch.dict("sys.modules", {"winsound": fake_winsound}):
+        with (
+            patch.dict("sys.modules", {"winsound": fake_winsound}),
+            patch("igris.tasks.personal_service.sys", SimpleNamespace(platform="win32")),
+            patch("igris.tasks.personal_service.windows_playback_is_idle", return_value=True),
+        ):
             svc._play_windows_item("Hello", None)
             fake_vs.synthesize.assert_called_once()
             self.assertEqual(fake_vs.synthesize.call_args.kwargs["voice_id"], "My Voice")

@@ -48,7 +48,7 @@ from igris.tools.approval_store import (
     ApprovalStore,
 )
 
-DEFAULT_SCRIPTS_ROOT = Path(r"C:\Users\yashv\Documents\Attachments\Scripts")
+DEFAULT_SCRIPTS_ROOT = DEFAULT_BATCH_PATH.parent
 MULTIFUNCTION_SHA256 = "3161dfe634ff124387ec4345a7c65537e7513ed95c5acd80bd3533728d03fba7"
 WEB_BLOCKING_SHA256 = "e28f2f7c1af4cc83ec000417b20eb8bd606efc9326f79b778e2cc409921449bc"
 WEB_BLOCKING_LIST_FLAG = "--igris-list-blocked"

@@ -20,6 +20,8 @@ Update the [Igris engineering manual](https://app.notion.com/p/4414f73f72fd81c29
 ## Git workflow
 
 - Use Antigravity for Igris work whenever it is available. Give it a bounded task, coordinate edits, and independently verify the result.
+- Before losing session capacity, give available Antigravity a concrete handoff covering unfinished work, verification steps and shared-file boundaries. Keep its running work active and check its results when you resume.
+- Keep GitHub branches limited to `Master` and `Test`. Get Yashvant's explicit permission before creating any additional GitHub branch.
 - Open or reuse a GitHub issue for each fix. Close it after verifying the fix on the intended remote branch. Keep it open when verification or publication is blocked.
 - Commit each completed project update on the local `Test` branch. Create `Test` if it does not exist.
 - Include only changes made for the current task.

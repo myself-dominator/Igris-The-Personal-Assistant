@@ -2285,8 +2285,8 @@ export function DataSourcesPage() {
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-10">
-      <div className="max-w-5xl mx-auto">
+    <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
+      <div className="max-w-5xl mx-auto min-w-0">
       <header className="mb-6">
         <h1 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
           Data Sources, Channels &amp; Memory
@@ -2297,7 +2297,7 @@ export function DataSourcesPage() {
       </header>
 
       <div
-        className="flex gap-1 mb-6"
+        className="flex flex-wrap gap-1 mb-6"
         style={{ borderBottom: '1px solid var(--color-border)' }}
       >
         {tabs.map((tab) => {
@@ -2306,7 +2306,7 @@ export function DataSourcesPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className="relative px-4 py-2.5 text-sm transition-colors cursor-pointer"
+              className="relative px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm whitespace-nowrap transition-colors cursor-pointer"
               style={{
                 color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
                 fontWeight: isActive ? 600 : 400,

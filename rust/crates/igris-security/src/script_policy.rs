@@ -58,7 +58,7 @@ static DRY_RUN_APP_UPDATES_RE: Lazy<Regex> = Lazy::new(|| {
 
 static APP_UPDATES_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r#"(?i)^(?:(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2)|(?:go\s*to|run|open|execute)\s+['"]?C:\\Users\\yashv\\Documents\\Attachments\\Scripts\\Multifunction\.bat['"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?)[.!?]*$"#,
+        r#"(?i)^(?:(?:update|upgrade)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2)|(?:go\s*to|run|open|execute)\s+['"]?C:\\Users\\Fixture\\Documents\\Attachments\\Scripts\\Multifunction\.bat['"]?(?:\s+(?:and\s+)?(?:run\s+)?(?:option\s*2|update(?:\s+all)?(?:\s+apps)?))?)[.!?]*$"#,
     )
     .expect("valid app updates regex")
 });
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(classify_igris_command("dry run update all apps"), "dry_run_app_updates");
         assert_eq!(classify_igris_command("update all apps"), "app_updates");
         assert_eq!(
-            classify_igris_command(r#"goto "C:\Users\yashv\Documents\Attachments\Scripts\Multifunction.bat""#),
+            classify_igris_command(r#"goto "C:\Users\Fixture\Documents\Attachments\Scripts\Multifunction.bat""#),
             "app_updates"
         );
         assert_eq!(classify_igris_command("list jobs"), "job_list");

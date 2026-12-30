@@ -177,6 +177,7 @@ export interface ActivityTrackingViewProps {
   onToggleImport?: () => void;
   importText?: string;
   onImportTextChange?: (value: string) => void;
+  onImportFile?: (file: File) => void;
   onSubmitImport?: () => void;
   importResult?: WatchImportResponse | null;
   importError?: string;
@@ -205,6 +206,7 @@ export function ActivityTrackingView({
   onToggleImport,
   importText = '',
   onImportTextChange,
+  onImportFile,
   onSubmitImport,
   importResult = null,
   importError = '',
@@ -409,13 +411,30 @@ export function ActivityTrackingView({
                 style={{ background: 'var(--color-bg)', border: '1px solid var(--color-border)' }}
               >
                 <p className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>
-                  Paste Google Takeout <code>subscriptions.csv</code>, YouTube OPML XML, or one channel ID / @handle / HTTPS URL per line. Existing watches and paused states are preserved.
+                  Choose a Google Takeout <code>subscriptions.csv</code> or paste its contents below. You can also use an OPML export or a list of channels.
                 </p>
+                {onImportFile && (
+                  <label className="block min-w-0 text-xs">
+                    <span className="mb-1 block">Choose a subscriptions file</span>
+                    <input
+                      type="file"
+                      accept=".csv,.opml,.xml,.txt,text/csv"
+                      disabled={Boolean(busyKey)}
+                      className="block w-full min-w-0 text-xs file:mr-2 file:rounded-md file:border-0 file:px-2 file:py-1 file:cursor-pointer disabled:opacity-50"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = '';
+                        if (file) onImportFile(file);
+                      }}
+                    />
+                  </label>
+                )}
                 <textarea
                   aria-label="YouTube subscriptions import text"
                   rows={4}
                   value={importText}
                   onChange={(e) => onImportTextChange?.(e.target.value)}
+                  disabled={Boolean(busyKey)}
                   placeholder="Channel Id,Channel Url,Channel Title&#10;UC...,https://www.youtube.com/channel/UC...,Channel Name"
                   className="w-full text-xs px-2.5 py-2 rounded-md outline-none resize-y"
                   style={{
@@ -427,7 +446,7 @@ export function ActivityTrackingView({
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <button
                     type="button"
-                    disabled={busyKey === 'import:youtube' || !importText.trim()}
+                    disabled={Boolean(busyKey) || !importText.trim()}
                     onClick={() => onSubmitImport?.()}
                     className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md font-medium cursor-pointer disabled:opacity-50"
                     style={{
@@ -436,7 +455,7 @@ export function ActivityTrackingView({
                     }}
                   >
                     <Upload size={12} />
-                    {busyKey === 'import:youtube' ? 'Importing...' : 'Import'}
+                    {busyKey === 'import:youtube' ? 'Importing…' : busyKey === 'read:youtube' ? 'Reading…' : 'Import'}
                   </button>
                   {importResult && (
                     <span className="text-[11px]" style={{ color: 'var(--color-success)' }}>
@@ -877,6 +896,29 @@ export function ActivityTrackingSection() {
     }
   };
 
+  const handleImportFile = async (file: File) => {
+    if (busyKey) return;
+    setImportError('');
+    setImportResult(null);
+    if (file.size > 2 * 1024 * 1024) {
+      setImportError('Choose a subscriptions file smaller than 2 MB.');
+      return;
+    }
+    setBusyKey('read:youtube');
+    try {
+      const contents = await file.text();
+      if (!contents.trim()) {
+        setImportError('This subscriptions file is empty.');
+        return;
+      }
+      setImportText(contents);
+    } catch {
+      setImportError('Could not read this file. Choose it again or paste the export text.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <ActivityTrackingView
       watches={watches}
@@ -900,6 +942,7 @@ export function ActivityTrackingSection() {
       onToggleImport={() => setImportOpen((o) => !o)}
       importText={importText}
       onImportTextChange={setImportText}
+      onImportFile={(file) => void handleImportFile(file)}
       onSubmitImport={() => void handleSubmitImport()}
       importResult={importResult}
       importError={importError}

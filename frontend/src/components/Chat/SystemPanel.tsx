@@ -290,10 +290,8 @@ export function SystemPanel() {
 
   return (
     <div
-      className="flex flex-col h-full overflow-y-auto"
+      className="flex flex-col h-full overflow-y-auto w-[min(280px,90vw)] lg:w-[280px]"
       style={{
-        width: 280,
-        minWidth: 280,
         background: 'var(--color-bg)',
         borderLeft: '1px solid var(--color-border)',
       }}
@@ -327,6 +325,7 @@ export function SystemPanel() {
           onClick={toggleSystemPanel}
           className="p-1 rounded-md transition-colors cursor-pointer"
           style={{ color: 'var(--color-text-tertiary)' }}
+          aria-label="Close system panel"
           title="Close panel"
         >
           <X size={14} />

@@ -483,6 +483,18 @@ An independent run exercised the XML and dry-run changes against the existing ac
 
 The desktop lockfile upgrade made three old Cargo audit exceptions stale. Removing the entries allowed the CI configuration generator to run against both Rust lockfiles. The updated dependencies remain subject to the audit.
 
+### Q47. Can I import YouTube subscriptions directly and see Igris activity on my phone?
+
+Activity Tracking now has a file chooser next to the paste box. After selecting `subscriptions.csv`, confirm the preview and press **Import**. The dark interface adjusts to narrow portrait and landscape screens.
+
+The PC can issue a five-minute, one-use code at `/companion`. A phone uses the code over private HTTPS to read task titles, job status and notification titles from the same backend. The PC can revoke paired devices. Chat history remains in each browser profile. Desktop automation permissions stay on the PC. Tests checked pairing, reuse rejection, revocation, and shared data. A real phone still needs a private HTTPS connection to the PC.
+
+Antigravity confirmed that the dark layout and CSV picker were live on both local web entry points. It also removed unused Hermes 8B from Ollama after checking the saved agents and active model. Qwen remains the local default.
+
+### Q48. Why did Windows still reject the sender bridge after Developer Mode was enabled?
+
+The interactive Windows account reached AppX registration, but the deployment service reported a missing extension DLL. Unrelated packages produced the same AppX error. Igris itself successfully dispatched a silent synthetic Windows toast. Real incoming WhatsApp and Instagram alerts still need the bridge package registration, Windows consent, and an incoming message test.
+
 ## Remaining checks
 
 | Check | Evidence so far | What would close it |

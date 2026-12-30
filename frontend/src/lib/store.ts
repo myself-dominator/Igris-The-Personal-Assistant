@@ -101,7 +101,7 @@ function saveConversations(store: ConversationStore): void {
   localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
 }
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'dark';
 
 interface Settings {
   theme: ThemeMode;
@@ -126,7 +126,7 @@ interface Settings {
 
 function loadSettings(): Settings {
   const defaults: Settings = {
-    theme: 'system',
+    theme: 'dark',
     apiUrl: '',
     apiKey: '',
     fontSize: 'default',
@@ -143,7 +143,7 @@ function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
-    const parsed = { ...defaults, ...JSON.parse(raw) };
+    const parsed = { ...defaults, ...JSON.parse(raw), theme: 'dark' as const };
     if (parsed.defaultModel === 'qwen3.5:4b-q4_K_M' || parsed.defaultModel === 'qwen3.5:9b') {
       parsed.defaultModel = 'qwen3.5:4b';
     }
@@ -312,8 +312,8 @@ export const useAppStore = create<AppState>((set, get) => {
     settings: loadSettings(),
 
     commandPaletteOpen: false,
-    sidebarOpen: true,
-    systemPanelOpen: true,
+    sidebarOpen: typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+    systemPanelOpen: typeof window !== 'undefined' ? window.innerWidth >= 1200 : true,
 
     optInEnabled: localStorage.getItem(OPTIN_KEY) === 'true',
     optInDisplayName: localStorage.getItem(OPTIN_NAME_KEY) || '',
@@ -605,7 +605,7 @@ export const useAppStore = create<AppState>((set, get) => {
     // �� Settings ���������������������������������������������������
 
     updateSettings: (partial: Partial<Settings>) => {
-      const updated = { ...get().settings, ...partial };
+      const updated = { ...get().settings, ...partial, theme: 'dark' as const };
       saveSettings(updated);
       set({ settings: updated });
     },
