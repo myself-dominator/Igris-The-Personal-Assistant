@@ -84,3 +84,8 @@ def test_returns_install_info_dataclass():
     assert isinstance(info, InstallInfo)
     assert info.kind in {"pypi", "uv-tool", "editable-git", "unknown"}
     assert info.upgrade_command
+
+
+def test_public_install_defaults_point_to_canonical_master():
+    assert PROJECT_REPOSITORY == "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+    assert PROJECT_BRANCH == "Master"

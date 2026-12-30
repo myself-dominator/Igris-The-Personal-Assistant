@@ -444,10 +444,11 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
                 assert done is not None
                 self.assertEqual(done["status"], "dry_run_completed")
 
-            r_wg = client.post(
-                "/v1/tasks/app-updates/run?scope=winget_all",
-                headers={"X-Igris-Client": "web"},
-            )
+            with patch("igris.tasks.app_updates._resolve_winget_exe", return_value="winget"):
+                r_wg = client.post(
+                    "/v1/tasks/app-updates/run?scope=winget_all",
+                    headers={"X-Igris-Client": "web"},
+                )
             self.assertEqual(r_wg.status_code, 200)
             self.assertEqual(r_wg.json()["status"], "confirmation_required")
             self.assertTrue(r_wg.json()["approval_id"])

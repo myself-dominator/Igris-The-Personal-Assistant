@@ -452,8 +452,10 @@ class TestDesktopOrchestration(unittest.TestCase):
                     return "".join(chunks)
 
                 # 1) Plain "open ChatGPT" verifies window directly via open_app without extra hints
+                from igris.agents.tool_resolver import ensure_registries_populated
                 from igris.core.types import ToolResult
 
+                ensure_registries_populated()
                 with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch(
                         "igris.tools.windows_desktop.WindowsDesktopTool._run_ps",
@@ -627,6 +629,9 @@ class TestDesktopOrchestration(unittest.TestCase):
                     StreamChunk(tool_calls=[{"index": 0, "id": "u4", "function": {"name": "windows_desktop", "arguments": '{"action":"click","control_name":"Event"}'}}], finish_reason="tool_calls"),
                     StreamChunk(content="Reached Event title.", finish_reason="stop"),
                 ])
+                from igris.agents.tool_resolver import ensure_registries_populated
+
+                ensure_registries_populated()
                 with patch("igris.tools.windows_desktop.sys", SimpleNamespace(platform="win32")):
                     with patch("igris.tools.windows_desktop.WindowsDesktopTool._run_ps", _fake_ps_unsaved):
                         msg_a = mgr.send_message(agent["id"], prompt, mode="immediate")

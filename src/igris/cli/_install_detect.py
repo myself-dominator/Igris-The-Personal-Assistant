@@ -4,10 +4,10 @@ command (and run the right upgrade command for ``igris self-update``).
 Three install paths are supported today:
 
 - **PyPI** (``pip install igris``). The package lives somewhere
-  inside ``site-packages``. Upgrade with ``pip install --upgrade git+https://github.com/myself-dominator/Igris-as-Jarvis.git@Test``.
+  inside ``site-packages``. Upgrade with ``pip install --upgrade git+https://github.com/myself-dominator/Igris-The-Personal-Assistant.git@Master``.
 - **uv tool** (``uv tool install igris``). Lives in a uv-managed
   isolated venv under ``~/.local/share/uv/tools/``. Upgrade with
-  ``uv tool install --force git+https://github.com/myself-dominator/Igris-as-Jarvis.git@Test``.
+  ``uv tool install --force git+https://github.com/myself-dominator/Igris-The-Personal-Assistant.git@Master``.
 - **Editable git checkout** (``uv sync`` / ``pip install -e .`` from a
   cloned repo). The package's ``__file__`` is inside a working tree
   with a ``.git`` directory at the repo root. ``igris self-update`` repairs
@@ -26,8 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-PROJECT_REPOSITORY = "https://github.com/myself-dominator/Igris-as-Jarvis.git"
-PROJECT_BRANCH = "Test"
+PROJECT_REPOSITORY = "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+PROJECT_BRANCH = "Master"
+SUPPORTED_UPDATE_BRANCHES = frozenset({"Master", "Test"})
 _SOURCE_SPEC = f"git+{PROJECT_REPOSITORY}@{PROJECT_BRANCH}"
 
 
