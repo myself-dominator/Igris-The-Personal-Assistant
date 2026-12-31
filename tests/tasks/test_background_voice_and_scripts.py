@@ -49,6 +49,51 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
             calendar_fetcher=lambda: ([], None),
         )
 
+    def test_one_digest_for_backlog_and_separate_important_alert(self) -> None:
+        now = datetime(2026, 12, 29, 13, 0, tzinfo=IST)
+        for index in range(30):
+            self.store.record_notification(
+                kind="activity",
+                title="Queued update",
+                body="Update",
+                speak_text="Details stay in the inbox.",
+                channels={"source_app": "Telegram"},
+                now=now + timedelta(seconds=index),
+            )
+        self.store.record_notification(
+            kind="activity",
+            title="Important alert",
+            body="Important",
+            speak_text="Important alert.",
+            channels={"source_app": "Telegram"},
+            followup_minutes=15,
+            now=now + timedelta(seconds=31),
+        )
+        with (
+            patch(
+                "igris.tasks.personal_service.windows_playback_is_idle",
+                return_value=True,
+            ),
+            patch.object(self.svc, "_play_windows_item", return_value=True) as play,
+        ):
+            self.assertEqual(
+                self.svc._play_pending_windows_voice(now=now + timedelta(minutes=1)), 2
+            )
+            self.assertEqual(
+                self.svc._play_pending_windows_voice(now=now + timedelta(minutes=2)), 0
+            )
+
+        messages = [call.args[0] for call in play.call_args_list]
+        self.assertIn("30 unread updates", messages[0])
+        self.assertIn("Important alert.", messages[1])
+        self.assertEqual(
+            sum(
+                not row["acknowledged"]
+                for row in self.store.list_notifications(limit=50)
+            ),
+            31,
+        )
+
     def test_speaks_all_update_kinds_once(
         self,
     ) -> None:
@@ -139,16 +184,22 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
                 now=now + timedelta(seconds=50), max_items=10
             )
 
-        self.assertEqual(count1, 8)
+        # 6 ordinary updates collapse into 1 bounded source-count digest;
+        # the reminder and briefing remain individual utterances.
+        self.assertEqual(count1, 3)
         self.assertEqual(count2, 0)
+        self.assertEqual(len(self.store.list_notifications(kind="activity")), 4)
+        self.assertEqual(len(self.store.list_notifications(kind="script_result")), 1)
+        self.assertEqual(len(self.store.list_notifications(kind="app_update")), 1)
         joined = "\n".join(spoken_busy + spoken_idle)
         for expected in (
-            "New Telegram message. From @alice",
-            "New YouTube video. Launch clip",
-            "New WhatsApp message. From Alice",
-            "New Instagram message. From Bob",
-            "Script completed: Check status",
-            "App updates: up to date",
+            "You have 6 unread updates:",
+            "1 from Instagram",
+            "1 from Scripts",
+            "1 from Telegram",
+            "1 from WhatsApp",
+            "2 from other sources",
+            "Open the bell to review each item.",
             "Reminder: Drink water.",
             "Task. Drink water.",
         ):
@@ -212,11 +263,23 @@ class TestBackgroundVoiceAllUpdates(unittest.TestCase):
                 side_effect=lambda txt, _vid: spoken.append(txt),
             ),
         ):
-            self.svc._play_pending_windows_voice(
+            count1 = self.svc._play_pending_windows_voice(
                 now=now + timedelta(minutes=2), max_items=25
             )
-        self.assertIn("From @sender24", "\n".join(spoken))
-        self.assertIn("From @bob", "\n".join(spoken))
+            count2 = self.svc._play_pending_windows_voice(
+                now=now + timedelta(minutes=3), max_items=25
+            )
+        self.assertEqual(count1, 1)
+        self.assertEqual(count2, 0)
+        self.assertEqual(
+            spoken,
+            [
+                "You have 6 unread updates: 6 from Telegram. "
+                "Open the bell to review each item."
+            ],
+        )
+        # All individual inbox entries stay preserved in SQLite.
+        self.assertEqual(len(self.store.list_notifications(limit=50)), 26)
 
     def test_busy_speaker_retains_unheard_update_until_idle_after_ten_minutes(
         self,

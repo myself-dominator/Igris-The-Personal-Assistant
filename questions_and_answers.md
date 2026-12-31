@@ -565,3 +565,44 @@ Build 1.27.33.3 has no quota-reset connector. This is planned after the verified
 ## Is there a free option to run Igris around the clock?
 
 Oracle Cloud's Always Free Ampere A1 is a possible Linux host when it is available in your home region. Oracle can reclaim idle instances. Check Linux ARM64 package compatibility and keep backups before relying on it. A server can run scheduled work while the Windows PC is off. Windows tools and local speaker playback need the Windows session. See [the Linux deployment guide](docs/deployment/systemd.md).
+## How does Igris 1.27.33.5 handle a notification backlog?
+
+When the speaker becomes available, Igris combines three or more ordinary
+unheard alerts into one short announcement. Each alert stays in the bell.
+Important alerts and reminders can still speak individually. Turn on the
+media-pause option in Personal Preferences to let important announcements
+briefly pause a supported player. Chat and alerts share one playback lease
+across the browser and native app when they use the same backend.
+
+## How do the app, browser, and phone share a profile?
+
+The browser and native app share local history when both point to the same
+Igris backend. An older browser profile must be opened once to import its
+history. The paired mobile web companion currently shows activity. Native
+Android history and separate-user sync follow the
+[device sync roadmap](docs/deployment/device-sync.md).
+
+## What is the igris-qa-apt-20261230 Linux environment?
+
+It is a disposable Debian 13 WSL2 guest created for release testing. Igris
+installed 58 real APT upgrades there without changing the host's packages, and
+the guest is still used for Linux verification. It is separate from the Igris
+desktop app and is unnecessary for day-to-day use.
+
+## What was verified and what stays open for Igris 1.27.33.5?
+
+Local verification passed locked Ruff `0.17.5` (`10/10` Python files),
+`72` focused Python `3.12` tests (`4` skipped, `7` subtests passed, covering
+native PipeWire/PulseAudio, chat history, backlog digest, audio lease, media
+controls, and voice routes), TypeScript, all `228` Vitest tests (`40/40`
+files), and the production Vite build (`precache 33 entries`). Static Windows
+WinRT enumeration passed read-only with SHA-256 session fingerprinting and
+environment-passed base64 IDs (zero PowerShell source interpolation), and an
+isolated WSL2 disposable D-Bus fake MPRIS player passed a `Pause`/`Play`
+round-trip via `busctl`. `desktop.yml` YAML parsed cleanly, local NSIS `7z`
+inspection confirmed `igris-desktop.exe`, `legal/LICENSE`, and `legal/NOTICE`,
+and the local Linux `.deb` confirmed `Exec=igris-desktop %U` with zero missing
+`ldd` libraries. Real WhatsApp/Instagram user-message delivery (pending
+selected senders and actual messages), live Windows player pause/resume, and
+signed installers remain unverified; `Master` and the running app stay
+unchanged while PR `#16` checks run.

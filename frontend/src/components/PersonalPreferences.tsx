@@ -42,6 +42,11 @@ export function PersonalPreferences() {
                 onChange={(event) => setPrefs({ ...prefs, idle_check_ins: event.target.checked })} />
               Offer help when Igris is idle
             </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={prefs.pause_media_for_important_alerts === true}
+                onChange={(event) => setPrefs({ ...prefs, pause_media_for_important_alerts: event.target.checked })} />
+              Pause supported music apps for important alerts
+            </label>
             <label>Voice ID
               <input className="block w-full" type="text" list="personal-voice-options" value={prefs.voice_id ?? ''} placeholder="Use the configured voice"
                 onChange={(event) => setPrefs({ ...prefs, voice_id: event.target.value.trim() || undefined })} />

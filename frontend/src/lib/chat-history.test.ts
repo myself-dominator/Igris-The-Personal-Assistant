@@ -3,7 +3,7 @@ import type { Conversation } from '../types';
 import { createChatSync, isAssistantRename, renameAssistant, type HistoryChange } from './chat-history';
 import { apiFetch, getBase } from './api';
 
-vi.mock('./api', () => ({ apiFetch: vi.fn(), getBase: vi.fn() }));
+vi.mock('./api', () => ({ apiFetch: vi.fn(), getBase: vi.fn(), isTauri: () => false }));
 
 const conversation: Conversation = {
   id: 'legacy', title: 'Legacy chat', createdAt: 1, updatedAt: 2, model: 'demo',

@@ -1400,6 +1400,62 @@ export interface PersonalPreferences {
   first_priority?: 'email' | 'calendar' | 'tasks';
   quiet_start?: string;
   quiet_end?: string;
+  pause_media_for_important_alerts?: boolean;
+}
+
+export type AudioLeaseOwner = 'chat' | 'notification' | 'check_in';
+
+export interface AudioLease {
+  token: string;
+  owner: AudioLeaseOwner;
+  client_id: string;
+  expires_at: string;
+  ttl_seconds: number;
+}
+
+/**
+ * Acquire the server-owned speech lease shared across tabs and windows.
+ * Returns null when another speaker holds the lease (409), or undefined on
+ * older servers that do not expose the lease route yet (404).
+ */
+export async function acquireSpeechLease(
+  owner: AudioLeaseOwner,
+  clientId: string,
+): Promise<AudioLease | null | undefined> {
+  const response = await apiFetch('/v1/tasks/voice/lease', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ owner, client_id: clientId }),
+  });
+  if (response.status === 409) return null;
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error('Could not acquire speech lease.');
+  return response.json();
+}
+
+export async function renewSpeechLease(token: string): Promise<boolean> {
+  const response = await apiFetch('/v1/tasks/voice/lease/renew', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  return response.ok;
+}
+
+export async function releaseSpeechLease(
+  token: string,
+  options?: { keepalive?: boolean },
+): Promise<void> {
+  try {
+    await apiFetch('/v1/tasks/voice/lease/release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+      keepalive: options?.keepalive === true,
+    });
+  } catch {
+    // Best-effort release; server TTL cleans up stale leases automatically.
+  }
 }
 
 export async function claimIdleCheckIn(): Promise<{ text: string; voice_id: string } | null> {
@@ -1427,8 +1483,15 @@ interface PersonalPlayback {
   items: { key: string; text: string }[];
 }
 
-export async function claimPersonalSpeech(id: string, manual = false): Promise<PersonalPlayback | null> {
-  const suffix = manual ? '?manual=true' : '';
+export async function claimPersonalSpeech(
+  id: string,
+  manual = false,
+  clientId = '',
+): Promise<PersonalPlayback | null> {
+  const params = new URLSearchParams();
+  if (manual) params.set('manual', 'true');
+  if (clientId) params.set('client_id', clientId);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
   const response = await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(id)}/voice${suffix}`, { method: 'POST' });
   if (!response.ok) throw new Error('Could not prepare notification speech.');
   return (await response.json()).playback;

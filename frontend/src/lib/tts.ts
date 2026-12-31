@@ -1,11 +1,32 @@
 import { create } from 'zustand';
-import { synthesizeSpeech, fetchTtsHealth } from './api';
+import {
+  acquireSpeechLease,
+  fetchTtsHealth,
+  releaseSpeechLease,
+  renewSpeechLease,
+  synthesizeSpeech,
+  type AudioLeaseOwner,
+} from './api';
 import { toSpeakableText } from './message-text';
 import { startElementAnalyser, stopVoiceAnalyser } from './voice-level';
 
 export type TtsState = 'idle' | 'loading' | 'speaking' | 'paused';
 
 const SPEECH_SPEED = 1.35;
+const LEASE_RENEW_INTERVAL_MS = 15_000;
+
+function createClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const clientId = createClientId();
+
+export function getTtsClientId(): string {
+  return clientId;
+}
 
 /**
  * Voice output is a single shared resource: one utterance at a time, for the
@@ -25,7 +46,17 @@ interface TtsStore {
   available: boolean | null;
   /** Last message spoken by autoplay, so a re-render never repeats it. */
   autoSpokenId: string | null;
-  speak: (id: string, text: string, options?: { voiceId?: string; personal?: boolean; onComplete?: (played: boolean) => void }) => Promise<void>;
+  speak: (
+    id: string,
+    text: string,
+    options?: {
+      voiceId?: string;
+      personal?: boolean;
+      owner?: AudioLeaseOwner;
+      leaseToken?: string;
+      onComplete?: (played: boolean) => void;
+    },
+  ) => Promise<void>;
   queueSpeech: (id: string, text: string) => void;
   pause: () => void;
   resume: () => void;
@@ -46,7 +77,98 @@ let prefetch: Promise<Blob | null> | null = null;
 let stoppedId: string | null = null;
 let playbackVoice: string | undefined;
 let personalPlayback: boolean | undefined;
+let playbackOwner: AudioLeaseOwner = 'chat';
+let activeLeaseToken: string | null = null;
+let borrowedLease = false;
+let leaseRenewTimer: ReturnType<typeof setInterval> | null = null;
+let unloadBound = false;
 let onPlaybackComplete: ((played: boolean) => void) | undefined;
+
+function stopLeaseRenewal(): void {
+  if (leaseRenewTimer !== null) {
+    clearInterval(leaseRenewTimer);
+    leaseRenewTimer = null;
+  }
+}
+
+function handlePageUnload(): void {
+  stopLeaseRenewal();
+  if (activeLeaseToken) {
+    const tokenToRelease = activeLeaseToken;
+    activeLeaseToken = null;
+    borrowedLease = false;
+    void releaseSpeechLease(tokenToRelease, { keepalive: true });
+  }
+}
+
+function bindUnloadListener(): void {
+  if (unloadBound || typeof window === 'undefined') return;
+  unloadBound = true;
+  window.addEventListener('pagehide', handlePageUnload);
+  window.addEventListener('beforeunload', handlePageUnload);
+}
+
+function unbindUnloadListener(): void {
+  if (!unloadBound || typeof window === 'undefined') return;
+  unloadBound = false;
+  window.removeEventListener('pagehide', handlePageUnload);
+  window.removeEventListener('beforeunload', handlePageUnload);
+}
+
+function releaseHeldLease(keepalive = false): void {
+  stopLeaseRenewal();
+  if (!activeLeaseToken) return;
+  const tokenToRelease = activeLeaseToken;
+  const isBorrowed = borrowedLease;
+  activeLeaseToken = null;
+  borrowedLease = false;
+  if (!isBorrowed) {
+    void releaseSpeechLease(tokenToRelease, { keepalive });
+  }
+}
+
+function startLeaseRenewal(mine: number, leaseToken: string): void {
+  stopLeaseRenewal();
+  bindUnloadListener();
+  leaseRenewTimer = setInterval(() => {
+    if (mine !== token || activeLeaseToken !== leaseToken) {
+      stopLeaseRenewal();
+      return;
+    }
+    void renewSpeechLease(leaseToken).then((ok) => {
+      if (!ok && mine === token && activeLeaseToken === leaseToken) {
+        useTtsStore.getState().stop();
+      }
+    }).catch(() => {
+      if (mine === token && activeLeaseToken === leaseToken) {
+        useTtsStore.getState().stop();
+      }
+    });
+  }, LEASE_RENEW_INTERVAL_MS);
+}
+
+async function ensureLease(mine: number): Promise<boolean> {
+  if (activeLeaseToken) {
+    startLeaseRenewal(mine, activeLeaseToken);
+    return true;
+  }
+  const lease = await acquireSpeechLease(playbackOwner, clientId);
+  if (mine !== token || useTtsStore.getState().state === 'paused') {
+    if (lease?.token) void releaseSpeechLease(lease.token, { keepalive: true });
+    return false;
+  }
+  if (lease === undefined) {
+    // Legacy server without /v1/tasks/voice/lease; allow single-tab playback.
+    return true;
+  }
+  if (lease === null) {
+    return false;
+  }
+  activeLeaseToken = lease.token;
+  borrowedLease = false;
+  startLeaseRenewal(mine, lease.token);
+  return true;
+}
 
 /** Split cumulative streaming text at an early phrase/sentence boundary, then flush the tail. */
 export function takeSpeechChunk(text: string, offset: number, finished: boolean): string {
@@ -152,6 +274,7 @@ function releaseAudio(): void {
 
 function teardown(played = false): void {
   releaseAudio();
+  releaseHeldLease(true);
   queuedText = [];
   prefetch = null;
   if (controller) {
@@ -160,6 +283,7 @@ function teardown(played = false): void {
   }
   playbackVoice = undefined;
   personalPlayback = undefined;
+  playbackOwner = 'chat';
   const complete = onPlaybackComplete;
   onPlaybackComplete = undefined;
   complete?.(played);
@@ -174,6 +298,29 @@ function prefetchNext(): void {
 }
 
 async function startAudio(el: HTMLAudioElement, mine: number, id: string): Promise<void> {
+  let leaseOk = false;
+  try {
+    leaseOk = await ensureLease(mine);
+  } catch (error) {
+    if (mine !== token || audio !== el || useTtsStore.getState().state === 'paused') return;
+    teardown();
+    useTtsStore.setState({
+      state: 'idle', speakingId: null, errorId: id,
+      error: error instanceof Error ? error.message : 'Playback failed',
+    });
+    return;
+  }
+  if (mine !== token || audio !== el || useTtsStore.getState().state === 'paused') return;
+  if (!leaseOk) {
+    teardown();
+    useTtsStore.setState({
+      state: 'idle',
+      speakingId: null,
+      errorId: id,
+      error: 'Another window is currently speaking.',
+    });
+    return;
+  }
   startElementAnalyser(el);
   try {
     await el.play();
@@ -284,6 +431,11 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     teardown();
     playbackVoice = options?.voiceId;
     personalPlayback = options?.personal;
+    playbackOwner = options?.owner ?? 'chat';
+    if (options?.leaseToken) {
+      activeLeaseToken = options.leaseToken;
+      borrowedLease = true;
+    }
     onPlaybackComplete = options?.onComplete;
     queuedText = remaining;
     set({ state: 'loading', speakingId: id, error: null, errorId: null });
@@ -297,6 +449,9 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     if (get().state === 'idle' || get().state === 'paused') return;
     set({ state: 'paused' });
     stopVoiceAnalyser();
+    if (!borrowedLease) {
+      releaseHeldLease(false);
+    }
     if (audio) {
       audio.pause();
       audio.currentTime = 0;
@@ -321,6 +476,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
 /** Test seam: reset module-level playback handles between cases. */
 export function __resetTtsForTests(): void {
   teardown();
+  unbindUnloadListener();
   token = 0;
   stoppedId = null;
   healthProbe = null;

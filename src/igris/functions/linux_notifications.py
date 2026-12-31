@@ -1,4 +1,4 @@
-"""Linux desktop delivery through the local notification and audio services."""
+"""Linux desktop delivery via notify-send, PulseAudio, and native PipeWire."""
 
 import json
 import shutil
@@ -38,38 +38,81 @@ def send_linux_notification(title: str, body: str) -> dict[str, object]:
     }
 
 
-def linux_playback_is_idle() -> bool:
-    executable = shutil.which("pactl")
+def _audio_snapshot(program: str, *arguments: str) -> list[dict] | None:
+    executable = shutil.which(program)
     if not executable:
-        return False
+        return None
     try:
         result = subprocess.run(
-            [executable, "--format=json", "list", "sink-inputs"],
+            [executable, *arguments],
             check=True,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=2,
         )
-        streams = json.loads(result.stdout)
+        entries = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-    return isinstance(streams, list) and all(
-        isinstance(stream, dict) and stream.get("corked") is True for stream in streams
+        return None
+    if not isinstance(entries, list) or any(
+        not isinstance(row, dict) for row in entries
+    ):
+        return None
+    return entries
+
+
+def _pulse_idle() -> bool | None:
+    streams = _audio_snapshot("pactl", "--format=json", "list", "sink-inputs")
+    return (
+        None
+        if streams is None
+        else all(stream.get("corked") is True for stream in streams)
     )
 
 
-def play_linux_notification(wav: bytes) -> bool:
-    executable = shutil.which("paplay")
-    if not executable:
+def _pipewire_idle() -> bool | None:
+    objects = _audio_snapshot("pw-dump", "-N")
+    if not objects:
+        return None
+    for obj in objects:
+        if obj.get("type") != "PipeWire:Interface:Node":
+            continue
+        info = obj.get("info")
+        if not isinstance(info, dict) or not isinstance(info.get("props"), dict):
+            return False
+        if info["props"].get("media.class") == "Stream/Output/Audio" and info.get(
+            "state"
+        ) not in {"suspended", "idle"}:
+            return False
+    return True
+
+
+def linux_playback_is_idle() -> bool:
+    pulse = _pulse_idle()
+    if pulse is False:
         return False
+    pipewire = _pipewire_idle()
+    return pipewire is not False and (pulse is True or pipewire is True)
+
+
+def play_linux_notification(wav: bytes) -> bool:
     try:
         with tempfile.NamedTemporaryFile(suffix=".wav") as audio:
             audio.write(wav)
             audio.flush()
-            if not linux_playback_is_idle():
+            pulse = _pulse_idle()
+            pipewire = _pipewire_idle() if pulse is not False else None
+            if pulse is False or pipewire is False:
+                return False
+            paplay = shutil.which("paplay") if pulse is True else None
+            pw_play = shutil.which("pw-play") if pipewire is True else None
+            if paplay:
+                command = [paplay, "--client-name=Igris", audio.name]
+            elif pw_play:
+                command = [pw_play, audio.name]
+            else:
                 return False
             result = subprocess.run(
-                [executable, "--client-name=Igris", audio.name],
+                command,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=120,

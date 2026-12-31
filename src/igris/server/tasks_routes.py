@@ -98,6 +98,16 @@ class PersonalPreferencesRequest(BaseModel):
     first_priority: Optional[Literal["email", "calendar", "tasks"]] = None
     quiet_start: Optional[str] = None
     quiet_end: Optional[str] = None
+    pause_media_for_important_alerts: Optional[bool] = None
+
+
+class AudioLeaseRequest(BaseModel):
+    owner: Literal["chat", "notification", "check_in"] = "chat"
+    client_id: str = ""
+
+
+class AudioLeaseTokenRequest(BaseModel):
+    token: str
 
 
 class VoiceProgressRequest(BaseModel):
@@ -415,6 +425,38 @@ def create_tasks_router() -> APIRouter:
     def idle_check_in(request: Request) -> Dict[str, Any]:
         return {"prompt": _personal_service(request).claim_idle_check_in()}
 
+    @router.post("/v1/tasks/voice/lease")
+    def acquire_voice_lease(
+        body: AudioLeaseRequest, request: Request
+    ) -> Dict[str, Any]:
+        lease = _personal_service(request).acquire_audio_lease(
+            body.owner, body.client_id
+        )
+        if lease is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Another window or announcement is currently speaking.",
+            )
+        return lease
+
+    @router.post("/v1/tasks/voice/lease/renew")
+    def renew_voice_lease(
+        body: AudioLeaseTokenRequest, request: Request
+    ) -> Dict[str, Any]:
+        lease = _personal_service(request).renew_audio_lease(body.token)
+        if lease is None:
+            raise HTTPException(
+                status_code=409,
+                detail="The audio lease has expired or belongs to another caller.",
+            )
+        return lease
+
+    @router.post("/v1/tasks/voice/lease/release")
+    def release_voice_lease(
+        body: AudioLeaseTokenRequest, request: Request
+    ) -> Dict[str, bool]:
+        return {"ok": _personal_service(request).release_audio_lease(body.token)}
+
     @router.post("/v1/tasks/voice/progress")
     def voice_progress(body: VoiceProgressRequest, request: Request) -> Dict[str, bool]:
         if not _personal_service(request).finish_voice(body.token, body.key):
@@ -425,10 +467,15 @@ def create_tasks_router() -> APIRouter:
 
     @router.post("/v1/tasks/notifications/{notif_id}/voice")
     def notification_voice(
-        notif_id: str, request: Request, manual: bool = False
+        notif_id: str,
+        request: Request,
+        manual: bool = False,
+        client_id: str = "",
     ) -> Dict[str, Any]:
         return {
-            "playback": _personal_service(request).claim_voice(notif_id, manual=manual)
+            "playback": _personal_service(request).claim_voice(
+                notif_id, manual=manual, client_id=client_id
+            )
         }
 
     @router.get("/v1/tasks")

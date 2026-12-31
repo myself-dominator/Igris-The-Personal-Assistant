@@ -17,7 +17,7 @@ import {
 } from '../lib/api';
 import type { PersonalChannelsStatus, PersonalNotification, PersonalTask } from '../lib/api';
 import { useAppStore } from '../lib/store';
-import { useTtsStore } from '../lib/tts';
+import { getTtsClientId, useTtsStore } from '../lib/tts';
 
 interface BackgroundJobItem {
   id: string;
@@ -110,7 +110,7 @@ export function PersonalNotifications() {
       return;
     }
     try {
-      const playback = await claimPersonalSpeech(notif.id, manual);
+      const playback = await claimPersonalSpeech(notif.id, manual, getTtsClientId());
       if (!playback) {
         if (manual) toast.info('No speech is ready for this notification.');
         return;
@@ -123,6 +123,8 @@ export function PersonalNotifications() {
             void tts.speak(`notif-${notif.id}`, item.text, {
               voiceId: playback.voice_id,
               personal: true,
+              owner: 'notification',
+              leaseToken: playback.token,
               onComplete: resolve,
             });
           });
@@ -166,7 +168,11 @@ export function PersonalNotifications() {
               if (line.startsWith('event:')) eventName = line.slice(6).trim();
               else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
             }
-            if (eventName === 'tasks_updated') {
+            if (eventName === 'chat_history_changed') {
+              if (document.visibilityState === 'visible') {
+                void useAppStore.getState().syncConversations();
+              }
+            } else if (eventName === 'tasks_updated') {
               void loadAll();
             } else if (eventName === 'job_updated' && dataStr) {
               try {

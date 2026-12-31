@@ -35,6 +35,11 @@ BRIEFING_HOURS_IST: Tuple[int, ...] = (13, 21)  # 1:00 PM and 9:00 PM IST
 _BRIEFING_CATCHUP_MINUTES = 30
 _UNACKNOWLEDGED_FOLLOWUP_MINUTES = 15
 _VOICE_AUDIO_RETRY_SECONDS = 5.0
+_AUDIO_LEASE_TTL_SECONDS = 45.0
+_ORDINARY_DIGEST_THRESHOLD = 3
+_ORDINARY_DIGEST_KINDS = frozenset({"activity", "app_update", "script_result"})
+_VOICE_BACKLOG_SCAN_LIMIT = 500
+_DIGEST_MAX_SOURCES = 5
 _IDLE_CHECK_IN_INTERVAL = timedelta(hours=2)
 
 
@@ -638,6 +643,7 @@ class PersonalService:
         tts_backend: str = "kokoro",
         voicestudio_url: str = "",
         voicestudio_model: str = "",
+        media_controller: Any = None,
     ) -> None:
         self._store = task_store or TaskStore()
         self._owns_store = task_store is None
@@ -660,6 +666,7 @@ class PersonalService:
         self._voicestudio_model = voicestudio_model
         self._native_tts: Any = None
         self._voicestudio_tts: Any = None
+        self._media_controller = media_controller
         self._lock = threading.RLock()
         self._tick_lock = threading.Lock()
         self._voice_claim: Optional[Dict[str, Any]] = None
@@ -688,13 +695,111 @@ class PersonalService:
             if not windows_playback_is_idle():
                 return None
             with self._lock:
-                if self._voice_claim and self._voice_claim["expires"] > now:
+                self._evict_expired_voice_claim(now)
+                if self._voice_claim is not None:
                     return None
                 self._store.set_state("last_idle_check_in", now.isoformat())
             return {
                 "text": "Can I help with anything?",
                 "voice_id": prefs.get("voice_id") or "",
             }
+
+    def _evict_expired_voice_claim(self, now: datetime) -> None:
+        if (
+            self._voice_claim
+            and self._voice_claim["owner"] != "windows_voice"
+            and self._voice_claim["expires"] <= now
+        ):
+            self._voice_claim = None
+
+    def acquire_audio_lease(
+        self,
+        owner: str,
+        client_id: str,
+        *,
+        ttl_seconds: float = _AUDIO_LEASE_TTL_SECONDS,
+        now: Optional[datetime] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Acquire the server-owned speech lease shared by chat, tabs, and alerts."""
+        current_now = now or datetime.now(timezone.utc)
+        expires = current_now + timedelta(seconds=max(5.0, float(ttl_seconds)))
+        clean_owner = (owner or "chat").strip() or "chat"
+        clean_client = (client_id or "").strip()
+        with self._lock:
+            self._evict_expired_voice_claim(current_now)
+            existing = self._voice_claim
+            if existing is not None:
+                same_caller = (
+                    clean_client
+                    and existing.get("client_id") == clean_client
+                    and existing.get("owner") == clean_owner
+                )
+                if not same_caller:
+                    return None
+                existing["expires"] = expires
+                return {
+                    "token": existing["token"],
+                    "owner": existing["owner"],
+                    "client_id": existing["client_id"],
+                    "expires_at": expires.isoformat(),
+                    "ttl_seconds": max(5.0, float(ttl_seconds)),
+                }
+            token = uuid.uuid4().hex
+            self._voice_claim = {
+                "token": token,
+                "owner": clean_owner,
+                "client_id": clean_client,
+                "expires": expires,
+                "keys": set(),
+            }
+            return {
+                "token": token,
+                "owner": clean_owner,
+                "client_id": clean_client,
+                "expires_at": expires.isoformat(),
+                "ttl_seconds": max(5.0, float(ttl_seconds)),
+            }
+
+    def renew_audio_lease(
+        self,
+        token: str,
+        *,
+        ttl_seconds: float = _AUDIO_LEASE_TTL_SECONDS,
+        now: Optional[datetime] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Extend an active server-owned audio lease matching *token*."""
+        current_now = now or datetime.now(timezone.utc)
+        expires = current_now + timedelta(seconds=max(5.0, float(ttl_seconds)))
+        with self._lock:
+            self._evict_expired_voice_claim(current_now)
+            claim = self._voice_claim
+            if not claim or token != claim["token"]:
+                return None
+            claim["expires"] = expires
+            return {
+                "token": claim["token"],
+                "owner": claim["owner"],
+                "client_id": claim["client_id"],
+                "expires_at": expires.isoformat(),
+                "ttl_seconds": max(5.0, float(ttl_seconds)),
+            }
+
+    def release_audio_lease(self, token: str) -> bool:
+        """Release the server-owned audio lease if held by *token*."""
+        with self._lock:
+            claim = self._voice_claim
+            if not claim or token != claim["token"]:
+                return False
+            self._voice_claim = None
+        self._voice_wake.set()
+        return True
+
+    def _get_media_controller(self) -> Any:
+        if self._media_controller is None:
+            from igris.tasks.media_session import MediaSessionController
+
+            self._media_controller = MediaSessionController()
+        return self._media_controller
 
     def login_briefing(self) -> Optional[Dict[str, Any]]:
         """Prepare a local voice briefing without initiating email or toast delivery."""
@@ -722,10 +827,190 @@ class PersonalService:
         self._voice_wake.set()
         return notification
 
-    def claim_voice(
-        self, notif_id: str, *, manual: bool = False, background: bool = False
+    def _eligible_voice_items(
+        self,
+        notif_id: str,
+        preferences: Dict[str, Any],
+        now: datetime,
+        *,
+        manual: bool = False,
+    ) -> Optional[Tuple[Dict[str, Any], List[Dict[str, str]]]]:
+        notification = self._store.notification(notif_id)
+        if not notification or (
+            not manual
+            and (
+                notification["acknowledged"]
+                or (
+                    notification["task_id"]
+                    and notification.get("task_status") != "active"
+                )
+            )
+        ):
+            return None
+        voice = notification["channels"].get("voice", {})
+        if not manual and (
+            voice.get("enabled") is False
+            or (
+                voice.get("status") == "suppressed_quiet_hours"
+                and not notification.get("followup_claimed")
+            )
+        ):
+            return None
+        items = voice.get("updates")
+        if items is None:
+            identity = (
+                (notif_id, "followup")
+                if notification.get("followup_claimed")
+                else (notif_id,)
+            )
+            source = notification["channels"].get("source_app") or "Igris"
+            text = notification["speak_text"]
+            if source.casefold() not in text.casefold():
+                text = f"{source}. {text}"
+            if notification.get("followup_claimed") and not manual:
+                text = f"Still unread. {text}"
+            items = [_speech_item("notification", text, *identity)]
+        elif notification["kind"] != "reminder":
+            topics = self._store.muted_update_topics()
+            items = [
+                item
+                for item in items
+                if not _update_is_muted(topics, item["source"], item["text"])
+            ]
+            if notification["kind"] == "briefing" and not {
+                "email",
+                "calendar",
+                "tasks",
+            }.issubset(topics):
+                if notification.get("followup_claimed") and not manual:
+                    items = [
+                        *items,
+                        _speech_item(
+                            "notification",
+                            "Your Igris briefing is still unread.",
+                            notif_id,
+                            "followup",
+                        ),
+                    ]
+                elif not items:
+                    items = [
+                        _speech_item(
+                            "notification",
+                            "Your scheduled Igris briefing is ready.",
+                            notif_id,
+                        )
+                    ]
+        unheard = self._store.unheard(items)
+        items = list(
+            {
+                item["key"]: item for item in (unheard or (items if manual else []))
+            }.values()
+        )
+        if not items:
+            return None
+        priority = preferences.get("first_priority")
+        items.sort(key=lambda item: item["source"] != priority)
+        return notification, items
+
+    @staticmethod
+    def _digest_source_label(notification: Dict[str, Any]) -> str:
+        source = str(notification["channels"].get("source_app") or "").strip()
+        if notification["kind"] == "script_result" and source in {"", "Igris"}:
+            return "Scripts"
+        if notification["kind"] == "app_update" and source in {"", "Igris"}:
+            return "App updates"
+        return source or "Igris"
+
+    @classmethod
+    def _format_ordinary_digest(cls, notifications: List[Dict[str, Any]]) -> str:
+        counts: Dict[str, int] = {}
+        for notification in notifications:
+            label = cls._digest_source_label(notification)
+            counts[label] = counts.get(label, 0) + 1
+        ordered = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0].lower()))
+        if len(ordered) > _DIGEST_MAX_SOURCES:
+            shown = ordered[: _DIGEST_MAX_SOURCES - 1]
+            other_total = sum(count for _, count in ordered[_DIGEST_MAX_SOURCES - 1 :])
+            parts = [f"{count} from {label}" for label, count in shown]
+            parts.append(f"{other_total} from other sources")
+        else:
+            parts = [f"{count} from {label}" for label, count in ordered]
+        if len(parts) == 1:
+            summary = parts[0]
+        elif len(parts) == 2:
+            summary = f"{parts[0]} and {parts[1]}"
+        else:
+            summary = ", ".join(parts[:-1]) + f", and {parts[-1]}"
+        total = len(notifications)
+        return (
+            f"You have {total} unread updates: {summary}. "
+            "Open the bell to review each item."
+        )
+
+    def _claim_ordinary_digest(
+        self, notif_ids: List[str], *, now: datetime
     ) -> Optional[Dict[str, Any]]:
-        """Serialize automatic playback across the browser and Windows startup."""
+        with self._lock:
+            preferences = personal_preferences(self._store)
+            if speech_is_quiet(preferences, now):
+                return None
+            lease_now = datetime.now(timezone.utc)
+            self._evict_expired_voice_claim(lease_now)
+            if self._voice_claim is not None:
+                return None
+            selected: List[Dict[str, Any]] = []
+            keys: List[str] = []
+            seen_keys: set[str] = set()
+            for notif_id in notif_ids:
+                eligible = self._eligible_voice_items(notif_id, preferences, now)
+                if eligible is None:
+                    continue
+                notification, items = eligible
+                if not self._is_ordinary_voice_notification(notification):
+                    continue
+                selected.append(notification)
+                for item in items:
+                    if item["key"] not in seen_keys:
+                        seen_keys.add(item["key"])
+                        keys.append(item["key"])
+            if len(selected) < _ORDINARY_DIGEST_THRESHOLD or not keys:
+                return None
+            token = uuid.uuid4().hex
+            lease_now = datetime.now(timezone.utc)
+            self._voice_claim = {
+                "token": token,
+                "owner": "windows_voice",
+                "client_id": "",
+                "expires": lease_now + timedelta(seconds=_AUDIO_LEASE_TTL_SECONDS),
+                "keys": set(keys),
+            }
+            return {
+                "token": token,
+                "text": self._format_ordinary_digest(selected),
+                "voice_id": preferences.get("voice_id"),
+            }
+
+    @staticmethod
+    def _is_ordinary_voice_notification(notification: Dict[str, Any]) -> bool:
+        return notification["kind"] in _ORDINARY_DIGEST_KINDS and not notification[
+            "channels"
+        ].get("voice_priority")
+
+    def _record_heard_digest(self, token: str) -> None:
+        with self._lock:
+            claim = self._voice_claim
+            if claim and claim["token"] == token:
+                self._store.record_heard(list(claim["keys"]))
+
+    def claim_voice(
+        self,
+        notif_id: str,
+        *,
+        manual: bool = False,
+        background: bool = False,
+        client_id: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Serialize automatic playback across browser tabs and background workers."""
         with self._lock:
             now = datetime.now(timezone.utc)
             preferences = personal_preferences(self._store)
@@ -734,87 +1019,21 @@ class PersonalService:
             if self._background_voice and not manual and not background:
                 # One background worker owns automatic speech and checks system audio.
                 return None
-            if self._voice_claim and self._voice_claim["expires"] > now:
+            self._evict_expired_voice_claim(now)
+            if self._voice_claim is not None:
                 return None
-            notification = self._store.notification(notif_id)
-            if not notification or (
-                not manual
-                and (
-                    notification["acknowledged"]
-                    or (
-                        notification["task_id"]
-                        and notification.get("task_status") != "active"
-                    )
-                )
-            ):
-                return None
-            voice = notification["channels"].get("voice", {})
-            if not manual and (
-                voice.get("enabled") is False
-                or (
-                    voice.get("status") == "suppressed_quiet_hours"
-                    and not notification.get("followup_claimed")
-                )
-            ):
-                return None
-            items = voice.get("updates")
-            if items is None:
-                identity = (
-                    (notif_id, "followup")
-                    if notification.get("followup_claimed")
-                    else (notif_id,)
-                )
-                source = notification["channels"].get("source_app") or "Igris"
-                text = notification["speak_text"]
-                if source.casefold() not in text.casefold():
-                    text = f"{source}. {text}"
-                if notification.get("followup_claimed") and not manual:
-                    text = f"Still unread. {text}"
-                items = [_speech_item("notification", text, *identity)]
-            elif notification["kind"] != "reminder":
-                topics = self._store.muted_update_topics()
-                items = [
-                    item
-                    for item in items
-                    if not _update_is_muted(topics, item["source"], item["text"])
-                ]
-                if notification["kind"] == "briefing" and not {
-                    "email",
-                    "calendar",
-                    "tasks",
-                }.issubset(topics):
-                    if notification.get("followup_claimed") and not manual:
-                        items = [
-                            *items,
-                            _speech_item(
-                                "notification",
-                                "Your Igris briefing is still unread.",
-                                notif_id,
-                                "followup",
-                            ),
-                        ]
-                    elif not items:
-                        items = [
-                            _speech_item(
-                                "notification",
-                                "Your scheduled Igris briefing is ready.",
-                                notif_id,
-                            )
-                        ]
-            unheard = self._store.unheard(items)
-            items = list(
-                {
-                    item["key"]: item for item in (unheard or (items if manual else []))
-                }.values()
+            eligible = self._eligible_voice_items(
+                notif_id, preferences, now, manual=manual
             )
-            if not items:
+            if eligible is None:
                 return None
-            priority = preferences.get("first_priority")
-            items.sort(key=lambda item: item["source"] != priority)
+            notification, items = eligible
             token = uuid.uuid4().hex
             self._voice_claim = {
                 "token": token,
-                "expires": now + timedelta(minutes=10),
+                "owner": "windows_voice" if background else "notification",
+                "client_id": (client_id or "").strip(),
+                "expires": now + timedelta(seconds=_AUDIO_LEASE_TTL_SECONDS),
                 "keys": {item["key"] for item in items},
             }
             tone = preferences.get("tone")
@@ -836,22 +1055,33 @@ class PersonalService:
                 "token": token,
                 "items": items,
                 "voice_id": preferences.get("voice_id"),
+                "important": bool(
+                    notification.get("followup_claimed")
+                    or notification["channels"].get("important")
+                    or notification["kind"] == "reminder"
+                ),
             }
 
     def finish_voice(self, token: str, key: Optional[str] = None) -> bool:
+        release = False
         with self._lock:
+            now = datetime.now(timezone.utc)
+            self._evict_expired_voice_claim(now)
             claim = self._voice_claim
             if not claim or token != claim["token"]:
                 return False
             if key is None:
                 self._voice_claim = None
+                release = True
             elif key not in claim["keys"]:
                 return False
             else:
                 self._store.record_heard([key])
                 claim["keys"].remove(key)
-                claim["expires"] = datetime.now(timezone.utc) + timedelta(minutes=10)
-            return True
+                claim["expires"] = now + timedelta(seconds=_AUDIO_LEASE_TTL_SECONDS)
+        if release:
+            self._voice_wake.set()
+        return True
 
     @property
     def store(self) -> TaskStore:
@@ -1264,24 +1494,78 @@ class PersonalService:
     def _play_pending_windows_voice(self, *, now: datetime, max_items: int = 25) -> int:
         self._voice_waiting_for_audio = False
         pending = self._store.recent_voice_notifications(
-            now=now, since=self._voice_floor, limit=max_items
+            now=now, since=self._voice_floor, limit=_VOICE_BACKLOG_SCAN_LIMIT
         )
         if not pending:
             return 0
         prefs = personal_preferences(self._store)
         if speech_is_quiet(prefs, now):
             return 0
+        pause_media = prefs.get("pause_media_for_important_alerts") is True
+
+        # Separate ordinary announcements eligible for a single bounded digest
+        # from individual items (reminders, briefings, and one-time follow-ups).
+        ordinary_ids: List[str] = []
+        individual_ids: List[str] = []
+        for notif_id in pending:
+            notif = self._store.notification(notif_id)
+            if not notif:
+                continue
+            if self._is_ordinary_voice_notification(notif):
+                ordinary_ids.append(notif_id)
+            else:
+                individual_ids.append(notif_id)
+
+        use_digest = len(ordinary_ids) >= _ORDINARY_DIGEST_THRESHOLD
+        ordered_individual = individual_ids if use_digest else pending
 
         spoken = 0
         audio_idle = windows_playback_is_idle()
         deferred = 0 if audio_idle else len(pending)
-        for notif_id in pending:
-            if not audio_idle or spoken >= max_items or self._stop_event.is_set():
+
+        if audio_idle and use_digest and not self._stop_event.is_set():
+            digest = self._claim_ordinary_digest(ordinary_ids, now=now)
+            if digest is not None:
+                try:
+                    if (
+                        self._play_windows_item(digest["text"], digest["voice_id"])
+                        is False
+                    ):
+                        deferred += 1
+                        audio_idle = False
+                    elif not self._stop_event.is_set():
+                        self._record_heard_digest(digest["token"])
+                        spoken += 1
+                finally:
+                    self.finish_voice(digest["token"])
+
+        for notif_id in ordered_individual:
+            if spoken >= max_items or self._stop_event.is_set():
                 break
+            notif = self._store.notification(notif_id)
+            interrupt_media = bool(
+                not audio_idle
+                and pause_media
+                and notif
+                and (
+                    notif.get("followup_claimed")
+                    or notif["channels"].get("important")
+                    or notif["kind"] == "reminder"
+                )
+            )
+            if not audio_idle and not interrupt_media:
+                continue
             playback = self.claim_voice(notif_id, background=True)
             if playback is None:
                 continue
+            paused_sessions: List[str] = []
             try:
+                if interrupt_media:
+                    paused_sessions = (
+                        self._get_media_controller().pause_supported_playing()
+                    )
+                    if not paused_sessions or not windows_playback_is_idle():
+                        continue
                 for item in playback["items"]:
                     current = self._store.notification(notif_id)
                     if (
@@ -1299,13 +1583,21 @@ class PersonalService:
                         is False
                     ):
                         deferred += 1
-                        audio_idle = False
+                        if not paused_sessions:
+                            audio_idle = False
                         break
                     if not self._stop_event.is_set():
                         self.finish_voice(playback["token"], item["key"])
                         spoken += 1
+                else:
+                    if paused_sessions and deferred > 0:
+                        deferred -= 1
             finally:
-                self.finish_voice(playback["token"])
+                try:
+                    if paused_sessions:
+                        self._get_media_controller().resume_sessions(paused_sessions)
+                finally:
+                    self.finish_voice(playback["token"])
 
         self._voice_waiting_for_audio = bool(deferred)
         if deferred:

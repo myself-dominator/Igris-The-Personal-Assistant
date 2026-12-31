@@ -111,6 +111,13 @@ def _response(data: dict) -> JSONResponse:
     return JSONResponse(data, headers=_NO_CACHE)
 
 
+def _notify_chat_history_changed() -> None:
+    from igris.tasks.personal_service import broadcast_task_event
+
+    # Local clients fetch the revision through the private history route.
+    broadcast_task_event("chat_history_changed", {})
+
+
 def _next_revision(db: sqlite3.Connection) -> int:
     return db.execute("SELECT COALESCE(MAX(revision), 0) + 1 FROM chats").fetchone()[0]
 
@@ -161,18 +168,17 @@ def changes(request: Request, after: int = Query(0, ge=0)) -> JSONResponse:
 def _merge(chat_id: str, patch: ChatPatch, old: str | None) -> str:
     existing = json.loads(old) if old else {}
     messages = {turn["id"]: turn for turn in existing.get("messages", [])}
+    use_existing_metadata = old is not None and (
+        patch.import_only or patch.updatedAt < existing["updatedAt"]
+    )
     for turn in patch.messages:
         if not patch.import_only or turn.id not in messages:
             messages[turn.id] = turn.model_dump(exclude_none=True)
     return json.dumps(
         {
             "id": chat_id,
-            "title": existing.get("title", patch.title)
-            if patch.import_only and old
-            else patch.title,
-            "model": existing.get("model", patch.model)
-            if patch.import_only and old
-            else patch.model,
+            "title": existing["title"] if use_existing_metadata else patch.title,
+            "model": existing["model"] if use_existing_metadata else patch.model,
             "createdAt": existing.get("createdAt", patch.createdAt),
             "updatedAt": max(existing.get("updatedAt", 0), patch.updatedAt),
             "messages": sorted(messages.values(), key=lambda turn: turn["timestamp"]),
@@ -221,6 +227,8 @@ def _write_chat(chat_id: str, patch: ChatPatch) -> JSONResponse:
             raise HTTPException(413, "This conversation is too large to share.")
         if payload != old:
             _save_row(db, chat_id, payload)
+    if payload != old:
+        _notify_chat_history_changed()
     return _response({"saved": True})
 
 
@@ -232,8 +240,11 @@ def delete_chat(chat_id: str, request: Request) -> JSONResponse:
     with _database() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT payload FROM chats WHERE id=?", (chat_id,)).fetchone()
-        if row is None or row[0] is not None:
+        changed = row is None or row[0] is not None
+        if changed:
             _save_row(db, chat_id, None)
+    if changed:
+        _notify_chat_history_changed()
     return _response({"deleted": True})
 
 
@@ -251,6 +262,7 @@ def clear_all(request: Request) -> JSONResponse:
             "SELECT id FROM chats WHERE payload IS NOT NULL"
         ).fetchall():
             _save_row(db, chat_id, None)
+    _notify_chat_history_changed()
     return _response({"deleted": True})
 
 
@@ -289,4 +301,5 @@ def rename_profile(body: RenameRequest, request: Request) -> JSONResponse:
             "ON CONFLICT(id) DO UPDATE SET name=excluded.name",
             (name,),
         )
+    _notify_chat_history_changed()
     return _response({"assistant_name": name})

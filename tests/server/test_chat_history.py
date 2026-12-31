@@ -6,15 +6,23 @@ from igris.server import chat_history
 
 def test_shared_chats_merge_across_sessions_and_respect_deletion(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_history, "get_config_dir", lambda: tmp_path)
+    invalidations = []
+    monkeypatch.setattr(
+        chat_history, "_notify_chat_history_changed", lambda: invalidations.append(True)
+    )
     app = FastAPI()
     app.include_router(chat_history.router)
 
     route = "/v1/chat-history"
-    headers = {"X-Igris-Client": "web", "Origin": "http://127.0.0.1:5173"}
     kwargs = {
         "base_url": "http://127.0.0.1:8000",
         "client": ("127.0.0.1", 49152),
-        "headers": headers,
+    }
+    browser = {"X-Igris-Client": "web", "Origin": "http://127.0.0.1:5173"}
+    desktop = {
+        "X-Igris-Client": "desktop",
+        "Origin": "http://tauri.localhost",
+        "Sec-Fetch-Site": "cross-site",
     }
     original = {
         "title": "First test chat",
@@ -26,7 +34,10 @@ def test_shared_chats_merge_across_sessions_and_respect_deletion(tmp_path, monke
         ],
     }
 
-    with TestClient(app, **kwargs) as first, TestClient(app, **kwargs) as second:
+    with (
+        TestClient(app, headers=browser, **kwargs) as first,
+        TestClient(app, headers=desktop, **kwargs) as second,
+    ):
         assert first.put(route + "/example", json=original).status_code == 200
         changes = second.get(route).json()["changes"]
         revision = changes[0]["revision"]
@@ -52,6 +63,18 @@ def test_shared_chats_merge_across_sessions_and_respect_deletion(tmp_path, monke
         messages = changed[0]["conversation"]["messages"]
         assert [message["content"] for message in messages] == ["Question", "Answer"]
         assert "audio" not in messages[1]
+        renamed = {
+            **original,
+            "title": "Renamed in desktop",
+            "updatedAt": 10,
+            "messages": [],
+        }
+        assert second.put(route + "/example", json=renamed).status_code == 200
+        assert first.put(route + "/example", json=original).status_code == 200
+        revised = first.get(route).json()["changes"][0]["conversation"]
+        assert revised["title"] == "Renamed in desktop"
+        assert len(revised["messages"]) == 2
+        assert len(invalidations) == 3
         assert second.delete(route + "/example").status_code == 200
         assert first.put(route + "/example", json=stale).json()["ignored"]
         assert first.get(route).json()["changes"][0]["conversation"] is None

@@ -1004,6 +1004,8 @@ class TaskStore:
         timestamp = _now_utc(now)
         now_iso = timestamp.isoformat()
         channels = {**(channels or {}), "important": followup_minutes is not None}
+        if followup_minutes is not None:
+            channels["voice_priority"] = True
         with self._lock:
             self._conn.execute(
                 """
@@ -1053,6 +1055,7 @@ class TaskStore:
                 return False
             channels = json.loads(row["channels_json"] or "{}")
             channels["important"] = True
+            channels["voice_priority"] = True
             self._conn.execute(
                 "UPDATE task_notifications SET channels_json = ? WHERE id = ?",
                 (json.dumps(channels), notif_id),

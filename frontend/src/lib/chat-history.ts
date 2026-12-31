@@ -1,8 +1,7 @@
 import type { ChatMessage, Conversation } from '../types';
-import { apiFetch, getBase } from './api';
+import { apiFetch, getBase, isTauri } from './api';
 
 const URL_PATH = '/v1/chat-history';
-const HEADERS = { 'X-Igris-Client': 'web', 'Content-Type': 'application/json' };
 const HISTORY_DELETE_KEY = 'igris-pending-chat-deletions';
 
 export interface HistoryChange {
@@ -43,7 +42,10 @@ async function request<T>(path = '', options?: RequestInit): Promise<T> {
   try {
     response = await apiFetch(URL_PATH + path, {
       ...options,
-      headers: HEADERS,
+      headers: {
+        'X-Igris-Client': isTauri() ? 'desktop' : 'web',
+        'Content-Type': 'application/json',
+      },
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -167,13 +169,16 @@ export function createChatSync(
   }
 
   function refresh(): Promise<void> {
-    if (!syncing) syncing = flush().catch(() => {}).finally(() => { syncing = undefined; });
+    if (syncing) {
+      runAgain = true;
+    } else {
+      syncing = flush().catch(() => {}).finally(() => { syncing = undefined; });
+    }
     return syncing;
   }
 
   function scheduleWrite() {
     if (!enabled) return;
-    runAgain = true;
     void refresh();
   }
 

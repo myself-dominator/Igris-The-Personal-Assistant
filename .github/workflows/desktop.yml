@@ -30,6 +30,49 @@ permissions:
   contents: write
 
 jobs:
+  test-windows-x64:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Use the reviewed npm toolchain
+        run: npm install --global npm@11.19.0
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'frontend/src-tauri -> target'
+      - name: Build the unsigned Windows x64 preview
+        working-directory: frontend
+        run: npx tauri build --bundles nsis
+      - name: Inspect the preview payload
+        shell: pwsh
+        run: |
+          $bundle = 'frontend/src-tauri/target/release/bundle/nsis'
+          $packages = @(Get-ChildItem -LiteralPath $bundle -Filter '*_x64-setup.exe' -File)
+          if ($packages.Count -ne 1) { throw 'Expected one Windows x64 NSIS package' }
+          $destination = Join-Path $env:RUNNER_TEMP 'igris-nsis-payload'
+          & 7z x $packages[0].FullName "-o$destination" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the NSIS package' }
+          foreach ($file in 'igris-desktop.exe', 'legal/LICENSE', 'legal/NOTICE') {
+            if (!(Test-Path -LiteralPath (Join-Path $destination $file) -PathType Leaf)) {
+              throw "Missing package file: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-test-installer
+          path: frontend/src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+          if-no-files-found: error
+
   # Build an unsigned test installer on PRs; this job never publishes releases
   # or uses signing credentials. Exercise the existing x64 backend on ARM too.
   test-windows-arm64:
@@ -183,6 +226,21 @@ jobs:
           grep -q '/igris-desktop$' <<< "$contents"
           grep -q '/legal/LICENSE$' <<< "$contents"
           grep -q '/legal/NOTICE$' <<< "$contents"
+          unpacked="$(mktemp -d)"
+          dpkg-deb --extract "${packages[0]}" "$unpacked"
+          launcher="$(find "$unpacked/usr/share/applications" -name '*.desktop' -print -quit)"
+          test -n "$launcher"
+          grep -Eq '^Exec=(/usr/bin/)?igris-desktop([[:space:]]|$)' "$launcher"
+          libraries="$(ldd "$unpacked/usr/bin/igris-desktop")"
+          printf '%s\n' "$libraries"
+          if grep -q 'not found' <<< "$libraries"; then exit 1; fi
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: linux-x64-test-installer
+          path: frontend/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
 
   # Remove stale artifacts from the desktop-edge rolling pre-release so that
   # only the current build's files are available for download. (The stable

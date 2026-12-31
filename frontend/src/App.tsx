@@ -69,10 +69,12 @@ export default function App() {
     };
     refresh();
     window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', refresh);
     const interval = window.setInterval(refresh, 5000);
     return () => {
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);
       window.clearInterval(interval);
     };

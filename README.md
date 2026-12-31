@@ -66,6 +66,13 @@ Open [the local web app](http://127.0.0.1:8000/). On Debian or Ubuntu, install t
 
 The Windows `.exe` installer provides the desktop window and bundled interface. It can connect to a compatible Igris backend that is already running on your PC. A fresh standalone setup also needs the backend, Python dependencies, and an inference engine or configured model endpoint. The source install provides that backend and supports development. Bundled Ollama availability varies by release target, and model weights are downloaded separately. Check [GitHub Releases](https://github.com/myself-dominator/Igris-The-Personal-Assistant/releases) for verified packages.
 
+The Desktop Build & Release workflow also provides unsigned test installers
+for Windows x64 and ARM64 and for Debian-compatible Linux x64 systems. Open
+the pull request's successful desktop workflow and download the appropriate
+package from its **Artifacts** section. Use the test package with your existing
+backend on the same machine. See the [device sync roadmap](docs/deployment/device-sync.md)
+for the Android client and per-user pairing plan.
+
 ### Desktop build
 
 Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), including a recent Rust toolchain, Windows WebView2 and C++ Build Tools, or the Linux WebKitGTK, GTK, tray, and D-Bus development packages. From `frontend/`, run `npm ci` and then `npm run tauri -- build`. Linux builds can select `--bundles deb` for a Debian package. Start the local backend from the same checkout before opening the desktop app to reuse its configuration and saved data.

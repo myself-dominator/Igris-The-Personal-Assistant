@@ -589,6 +589,51 @@ Verified with `npm@11.19.0 audit --json` (0 vulnerabilities), `node scripts/chec
 - Upstream `vite-plugin-pwa` (`2.0.0`) and `workbox-build` (`7.4.1`) are already latest, and `workbox-build` is the only consumer of `glob` (calling `globSync` only). Updated the narrowly scoped `frontend/package.json` override from `workbox-build.glob: "^14.0.4"` to `"^15.0.14"` (requiring Node `20 || >=22`, matching `engines.node >=22.22`) and regenerated `frontend/package-lock.json` against the live npm registry (resolving `glob@15.0.20`, `minimatch@11.0.31`, and `path-scurry@4.1.8`).
 - Incremented `src/igris/VERSION` to `1.27.33.4`. Clean isolated verification on Node `22.24.0` / npm `11.19.0` passed `npm ci` (`564` packages), live `npm audit --audit-level=low` (`0` vulnerabilities), `npx tsc --noEmit`, `npm test` (`40/40` files, `224/224` tests), and `npm run build` (`precache 33 entries`, `sw.js` and `workbox-9c191d2f.js` verified containing `index.html`, `igris-mark.svg`, JS bundles, and `manifest.webmanifest`). Issue `#17` and PR `#16` stay open until all required remote checks on the new `Test` head pass; actual WhatsApp/Instagram user-message delivery and signed installers remain unverified.
 
+## Build 1.27.33.5
+
+- A backlog of three or more ordinary unread voice alerts produces one short
+  summary with counts by source. Each alert remains in the bell. Reminders
+  and explicitly prioritized alerts retain individual delivery. Eligible
+  watched-message follow-ups can be counted in a summary. The summary marks
+  its entries heard together after playback succeeds.
+- The backend grants one audio lease to chat speech, the desktop notification
+  worker, manual notification playback or a check-in. Browser tabs and the
+  native app share that lease on the same backend. Text and audio prefetch
+  continue independently. The voice indicator fades between colors and
+  respects reduced-motion preferences.
+- Personal Preferences offers an opt-in to pause supported media briefly for
+  important alerts and resume only the session Igris paused. Linux speech can
+  check native PipeWire as well as PulseAudio and can use `pw-play`. Linux
+  notifications still depend on the desktop notification service, and media
+  pause requires a supported player. Full Linux desktop parity remains open.
+- The browser and native app receive a content-free history-change event and
+  fetch private revisions from the same local backend. Reconnecting or
+  bringing a window forward also refreshes history. Late replies add their
+  messages without changing a newer chat title.
+- Pull request builds package Windows x64 and ARM64 and Linux x64 desktop
+  installers. Local desktop chat sharing uses one user's backend. Native
+  Android and remote sync across isolated users remain in the
+  [device sync roadmap](docs/deployment/device-sync.md).
+- **Verified (local `1.27.33.5` pre-push):** `desktop.yml` YAML parsed cleanly;
+  locked `ruff 0.17.5 check` and `format --check` passed on all 10 edited/new
+  Python files; focused Python `3.12` suite (`test_linux_notifications.py`,
+  `test_chat_history.py`, `test_voice_coordination.py`,
+  `test_background_voice_and_scripts.py`, `test_personalization.py`,
+  `test_windows_audio.py`, `test_voice_shortcut_bridge.py`,
+  `test_voicestudio_tts.py`, `test_speech_routes.py`) passed `72` tests
+  (`4` skipped, `7` subtests passed). Frontend (Node `22.24.0`) passed
+  `tsc --noEmit`, Vitest `40/40` files (`228/228` tests), and production
+  `vite build` (`precache 33 entries`). Static Windows WinRT enumeration
+  succeeded read-only (`SESSION_COUNT=1`, SHA-256 fingerprint populated;
+  nonexistent/empty-fp/bad-base64 inputs rejected via env vars with no source
+  interpolation). Disposable WSL2 `dbus-run-session` + `busctl` (`systemd 257`)
+  completed an isolated fake MPRIS `Pause`/`Play` round-trip and skipped `Play`
+  when already playing. Local NSIS `7z x` check confirmed `igris-desktop.exe`,
+  `legal/LICENSE`, and `legal/NOTICE`; local `.deb` (`Igris_1.0.1_amd64.deb`)
+  confirmed `Exec=igris-desktop %U` and zero missing `ldd` libraries. Real
+  Windows live-player `TryPauseAsync`/`TryPlayAsync`, signed installers, and
+  real WhatsApp/Instagram user-message delivery remain unverified.
+
 ### Performance and packaging plan
 
 1. Record cold and warm startup time, median and p95 time to first token, speech start, notification receipt, peak memory and idle CPU on Windows and Linux. Use the existing [benchmark harness](docs/user-guide/benchmarks.md) for inference latency and throughput. Keep model, prompt samples and context fixed when comparing versions. Time the automation job separately so package downloads and inference do not obscure Igris latency.

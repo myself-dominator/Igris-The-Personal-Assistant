@@ -54,6 +54,7 @@ export function useIdleCheckIn() {
         await useTtsStore.getState().speak(CHECK_IN_ID, prompt.text, {
           voiceId: prompt.voice_id || undefined,
           personal: true,
+          owner: 'check_in',
         });
       } catch {
         // An optional check-in should stay silent when the service is unavailable.

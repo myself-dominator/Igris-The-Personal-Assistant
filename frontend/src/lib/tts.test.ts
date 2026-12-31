@@ -1,15 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./api', () => ({
-  synthesizeSpeech: vi.fn(),
+  acquireSpeechLease: vi.fn(),
   fetchTtsHealth: vi.fn(),
+  releaseSpeechLease: vi.fn(),
+  renewSpeechLease: vi.fn(),
+  synthesizeSpeech: vi.fn(),
 }));
 
-import { synthesizeSpeech, fetchTtsHealth } from './api';
+import {
+  acquireSpeechLease,
+  fetchTtsHealth,
+  releaseSpeechLease,
+  renewSpeechLease,
+  synthesizeSpeech,
+} from './api';
 import { useTtsStore, __resetTtsForTests, shouldAutoplayFinishedReply, takeSpeechChunk } from './tts';
 
 const synth = vi.mocked(synthesizeSpeech);
 const health = vi.mocked(fetchTtsHealth);
+const acquireLease = vi.mocked(acquireSpeechLease);
+const renewLease = vi.mocked(renewSpeechLease);
+const releaseLease = vi.mocked(releaseSpeechLease);
 
 /** Minimal HTMLAudioElement stand-in; jsdom cannot decode or play real audio. */
 class FakeAudio {
@@ -56,6 +68,18 @@ beforeEach(() => {
 
   synth.mockReset();
   health.mockReset();
+  acquireLease.mockReset();
+  renewLease.mockReset();
+  releaseLease.mockReset();
+  acquireLease.mockResolvedValue({
+    token: 'lease-1',
+    owner: 'chat',
+    client_id: 'tab-1',
+    expires_at: '2026-12-31T12:00:45Z',
+    ttl_seconds: 45,
+  });
+  renewLease.mockResolvedValue(true);
+  releaseLease.mockResolvedValue(undefined);
 
   // Reset the store first: it tears down whatever the previous test left
   // playing, and that teardown revokes a URL. Clearing the ledgers afterwards
@@ -380,5 +404,99 @@ describe('autoplay gating', () => {
     expect(synth).not.toHaveBeenCalled();
     expect(useTtsStore.getState().state).toBe('idle');
     expect(useTtsStore.getState().autoSpokenId).toBe('interrupted-msg');
+  });
+
+  it('blocks overlapping playback on 409 lease conflict while keeping synthesis independent', async () => {
+    acquireLease.mockResolvedValueOnce(null);
+    synth.mockResolvedValueOnce(new Blob(['wav']));
+    const complete = vi.fn();
+
+    await useTtsStore.getState().speak('busy-msg', 'Hello there.', { onComplete: complete });
+
+    expect(synth).toHaveBeenCalledTimes(1);
+    expect(FakeAudio.instances[0].playCalls).toBe(0);
+    expect(useTtsStore.getState().state).toBe('idle');
+    expect(useTtsStore.getState().error).toBe('Another window is currently speaking.');
+    expect(complete).toHaveBeenCalledWith(false);
+  });
+
+  it('releases the acquired lease on stop, pause, completion, and pagehide', async () => {
+    synth.mockResolvedValue(new Blob(['wav']));
+
+    await useTtsStore.getState().speak('m-stop', 'First sentence.');
+    expect(acquireLease).toHaveBeenCalledTimes(1);
+    useTtsStore.getState().stop();
+    expect(releaseLease).toHaveBeenCalledWith('lease-1', { keepalive: true });
+
+    releaseLease.mockClear();
+    acquireLease.mockResolvedValueOnce({
+      token: 'lease-2',
+      owner: 'chat',
+      client_id: 'tab-1',
+      expires_at: '2026-12-31T12:00:45Z',
+      ttl_seconds: 45,
+    });
+    await useTtsStore.getState().speak('m-pause', 'Second sentence.');
+    useTtsStore.getState().pause();
+    expect(releaseLease).toHaveBeenCalledWith('lease-2', { keepalive: false });
+
+    const listeners = new Map<string, Set<() => void>>();
+    const fakeWindow = {
+      addEventListener: (event: string, fn: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(fn);
+      },
+      removeEventListener: (event: string, fn: () => void) => {
+        listeners.get(event)?.delete(fn);
+      },
+      dispatch: (event: string) => {
+        for (const fn of listeners.get(event) ?? []) fn();
+      },
+    };
+    vi.stubGlobal('window', fakeWindow);
+    releaseLease.mockClear();
+    acquireLease.mockResolvedValueOnce({
+      token: 'lease-3',
+      owner: 'chat',
+      client_id: 'tab-1',
+      expires_at: '2026-12-31T12:00:45Z',
+      ttl_seconds: 45,
+    });
+    await useTtsStore.getState().speak('m-unload', 'Third sentence.');
+    fakeWindow.dispatch('pagehide');
+    expect(releaseLease).toHaveBeenCalledWith('lease-3', { keepalive: true });
+    __resetTtsForTests();
+  });
+
+  it('renews an active lease periodically and stops playback if renewal fails', async () => {
+    vi.useFakeTimers();
+    try {
+      synth.mockResolvedValue(new Blob(['wav']));
+      renewLease.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await useTtsStore.getState().speak('m-renew', 'Long spoken reply.');
+      expect(useTtsStore.getState().state).toBe('speaking');
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(renewLease).toHaveBeenCalledTimes(1);
+      expect(useTtsStore.getState().state).toBe('speaking');
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(renewLease).toHaveBeenCalledTimes(2);
+      expect(useTtsStore.getState().state).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reuses a caller-borrowed notification lease without double-acquiring or premature release', async () => {
+    synth.mockResolvedValue(new Blob(['wav']));
+    await useTtsStore.getState().speak('notif-1', 'Alert text.', {
+      owner: 'notification',
+      leaseToken: 'notif-lease',
+      personal: true,
+    });
+    expect(acquireLease).not.toHaveBeenCalled();
+    FakeAudio.instances[0].onended?.();
+    expect(releaseLease).not.toHaveBeenCalled();
   });
 });
