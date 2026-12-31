@@ -763,3 +763,18 @@
   background: var(--color-accent);
   text-decoration: none;
 }
+.pending-prompt {
+  animation: pending-prompt-color 4s ease-in-out infinite;
+}
+
+@keyframes pending-prompt-color {
+  50% {
+    background-color: color-mix(in srgb, var(--color-user-bubble) 91%, var(--color-accent) 9%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending-prompt {
+    animation: none;
+  }
+}

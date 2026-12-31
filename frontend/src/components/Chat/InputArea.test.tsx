@@ -120,6 +120,6 @@ describe('InputArea queued typing while working', () => {
 
     expect(html).toContain('Send queued message now');
     expect(html).toContain('Message Igris...');
-    expect(html).toContain('to send');
+    expect(html).not.toContain('Shift+Enter for new line');
   });
 });

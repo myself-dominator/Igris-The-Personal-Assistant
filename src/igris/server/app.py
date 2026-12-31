@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
-import pathlib
 import threading
 import time
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import PlainTextResponse
 
 from igris.server.analytics_routes import (
     configure_analytics,
@@ -134,33 +132,6 @@ def _restore_sendblue_bindings(app: FastAPI) -> None:
                 return  # Only need one SendBlue binding
     except Exception as exc:
         logger.debug("SendBlue binding restore skipped: %s", exc)
-
-
-# No-cache headers applied to static file responses
-_NO_CACHE_HEADERS = {
-    "Cache-Control": "no-cache, no-store, must-revalidate",
-    "Pragma": "no-cache",
-    "Expires": "0",
-}
-
-
-class _NoCacheStaticFiles(StaticFiles):
-    """StaticFiles subclass that adds no-cache headers to every response."""
-
-    async def __call__(self, scope, receive, send):
-        async def _send_with_headers(message):
-            if message["type"] == "http.response.start":
-                extra = [(k.encode(), v.encode()) for k, v in _NO_CACHE_HEADERS.items()]
-                # Remove etag and last-modified
-                existing = [
-                    (k, v)
-                    for k, v in message.get("headers", [])
-                    if k.lower() not in (b"etag", b"last-modified")
-                ]
-                message = {**message, "headers": existing + extra}
-            await send(message)
-
-        await super().__call__(scope, receive, _send_with_headers)
 
 
 def create_app(
@@ -600,30 +571,12 @@ def create_app(
         except Exception as exc:
             logger.debug("Webhook routes init skipped: %s", exc)
 
-    # Serve static frontend assets if the static/ directory exists
-    static_dir = pathlib.Path(__file__).parent / "static"
-    if static_dir.is_dir():
-        assets_dir = static_dir / "assets"
-        if assets_dir.is_dir():
-            app.mount(
-                "/assets",
-                _NoCacheStaticFiles(directory=assets_dir),
-                name="static-assets",
-            )
-
-        @app.get("/{full_path:path}")
-        async def spa_catch_all(full_path: str):
-            """Serve static files directly, fall back to index.html for SPA routes."""
-            if full_path:
-                candidate = (static_dir / full_path).resolve()
-                # Path traversal prevention
-                resolved_root = static_dir.resolve()
-                if candidate.is_relative_to(resolved_root) and candidate.is_file():
-                    return FileResponse(candidate, headers=_NO_CACHE_HEADERS)
-            return FileResponse(
-                static_dir / "index.html",
-                headers=_NO_CACHE_HEADERS,
-            )
+    @app.get("/", include_in_schema=False)
+    async def desktop_entry() -> PlainTextResponse:
+        return PlainTextResponse(
+            "Open Igris Desktop from your application menu.",
+            headers={"Cache-Control": "no-store"},
+        )
 
     return app
 

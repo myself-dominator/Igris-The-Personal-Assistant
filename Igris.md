@@ -32,7 +32,11 @@ Repository documentation now uses `Igris.md` for setup and troubleshooting. Publ
 
 ## 1. System Architecture
 
-Igris runs as a local FastAPI backend paired with a React + Vite frontend (served from `src/igris/server/static` in production or `frontend/` in dev mode via `igris gui`) and an Automation Workbench feed.
+Igris pairs a FastAPI backend with a React interface packaged inside the Tauri
+desktop app. Open the installed app from the system menu or run `igris gui`.
+The desktop shell starts its managed backend after setup or connects to an
+existing backend. The server keeps its API, local automation services, and
+paired phone activity view.
 
 | Layer | Location | Purpose |
 |---|---|---|
@@ -42,7 +46,7 @@ Igris runs as a local FastAPI backend paired with a React + Vite frontend (serve
 | Approval Queue Routes | [approval_routes.py](src/igris/server/approval_routes.py) | `/v1/approvals/pending`, `/approve`, `/deny` |
 | Speech & API Routes | [api_routes.py](src/igris/server/api_routes.py) | `/v1/speech/synthesize`, `/v1/speech/tts/health`, connectors, research |
 | Ollama Engine Adapter | [ollama.py](src/igris/engine/ollama.py) | `/api/chat` client, streaming tool-call parsing, malformed tool arg sanitization |
-| Frontend Web App | [frontend/src](frontend/src) | React UI, task router, queued input, early-start TTS, system panel, approvals |
+| Desktop interface | [frontend/src](frontend/src) | React UI, task router, queued input, early-start TTS, system panel, approvals |
 | Automation Workbench Sync | [sync_workbench.py](scripts/sync_workbench.py), [workbench_sync.py](src/igris/server/workbench_sync.py) | Exports live state to `%USERPROFILE%\Documents\automation-workbench-feed.js` |
 
 ---
@@ -78,7 +82,7 @@ Igris runs as a local FastAPI backend paired with a React + Vite frontend (serve
 - In the Codex Windows session, the app catalog returned zero entries and Calculator returned only a launch request. Live ChatGPT cold launch and multi-step desktop execution through the updated running service remain unverified. The project virtual environment could not start from this session.
 
 ### Frontend Smart Routing ([chat-actions.ts](frontend/src/lib/chat-actions.ts) & [InputArea.tsx](frontend/src/components/Chat/InputArea.tsx))
-When **Auto Switch** is enabled (and Action Target is set to `Auto`), `planChatTask()` classifies every prompt before dispatch:
+`planChatTask()` classifies each new prompt automatically before dispatch:
 
 | Task Type | Trigger Examples | Routed Target | Model Selection |
 |---|---|---|---|
@@ -633,6 +637,71 @@ Verified with `npm@11.19.0 audit --json` (0 vulnerabilities), `node scripts/chec
   confirmed `Exec=igris-desktop %U` and zero missing `ldd` libraries. Real
   Windows live-player `TryPauseAsync`/`TryPlayAsync`, signed installers, and
   real WhatsApp/Instagram user-message delivery remain unverified.
+
+### Published 1.27.33.5 preview checks
+
+GitHub passed all six workflows for Test commit
+`83c6b1273afcdf672c06d2f05b0a1abe5a0f1279`, including the Windows x64,
+Windows ARM64, and Linux x64 preview packages and the dependency/security
+checks. The Linux record covers a disposable Debian guest and package
+inspection. The preview packages are unsigned.
+
+## Build 1.27.33.6
+
+- Igris starts as a native desktop app. The backend root directs users to the
+  installed app. Product builds, the Python wheel, and Docker images omit
+  browser chat and service-worker assets. Existing history files stay on
+  disk. This upgrade does not import old browser profiles. The separately
+  paired phone activity endpoint remains available.
+- The chat window adapts to portrait layouts and panel changes. It uses one
+  microphone control, automatic prompt routing, immediate text rendering,
+  a logo on assistant replies, and device-local time. Hover or focus the
+  clock for hours, minutes, and seconds. Generation speed excludes the time
+  to first token when the stream reports that time.
+- The bell displays notifications and approvals. Unread alerts stay above
+  seen alerts, and bulk read works through the backend. Open a source when
+  there is a validated link, or view the notice in Igris. Briefing scheduling
+  and example announcements are accessible from the app.
+- Logs retain the last 7 or 30 days of desktop activity, up to 5,000 entries.
+  Chat text, search text, tool arguments, and raw tool errors stay out of
+  this log. Backend service logs remain separately available via the host's
+  service log or log files.
+- Add, edit, or delete saved memories from **Data Sources → Memory**.
+  Memory settings affect desktop chat retrieval and honor the server-wide
+  context setting. Configure Telegram private bot chat on the backend and
+  verify its status under **Messaging Channels**. Opening that tab no longer
+  creates a managed agent automatically.
+- Approvals and notifications share a speech lease with chat replies. Replies
+  can queue behind an existing announcement for up to 15 seconds while the
+  text stays usable. This does not require disabling the speaker or closing
+  the desktop window.
+- Local TypeScript, frontend tests, production UI build, and Windows startup
+  script parsing passed during development.
+- **Verified (local `1.27.33.6` pre-push):** locked `ruff 0.17.5 check` and
+  `format --check` passed on all `15` changed/new Python files; focused
+  Debian Python `3.12` suite (`test_desktop_entry.py`, `test_routes.py`,
+  `test_channel_routes.py`, `test_packaging.py`, `test_gui_cmd.py`,
+  `test_notification_center_127336.py`, `test_personal_tasks_and_briefings.py`,
+  `test_background_voice_and_scripts.py`, `test_voice_coordination.py`,
+  `test_personalization.py`, `test_approval_routes.py`, `test_chat_history.py`,
+  `test_linux_notifications.py`) passed `180` tests (`4` skipped). Clean
+  isolated `npm@11.19.0 ci` (`Node v22.24.0`, `264` packages added, `271`
+  audited) and `npm audit --audit-level=low` reported `0` vulnerabilities;
+  `tsc --noEmit`, Vitest `41/41` files (`232/232` tests), and
+  `npm run build:tauri` (`89` files in `dist/`) passed. Notification source
+  links reject custom HTTPS ports (including explicit `:443`), credentials,
+  redirect/auth paths or query keys, and non-YouTube/Telegram hosts; footer
+  shows `Igris Desktop` plus the Desktop alerts toggle; tone sample preview
+  supports opt-in playback through leased TTS. Existing local `.deb`
+  (`Igris_1.0.1_amd64.deb`) passed `Exec=igris-desktop %U` and `ldd` checks
+  (`0` missing libraries). The approved Windows Notification Bridge
+  (`Igris.NotificationBridge_r9fadbk17c7fe`, `PID 17592`) was restored under
+  its existing registration with metadata-only heartbeat advancing `+10.09s`
+  (`supported_ready`, `watched_senders=0`). Portrait/landscape live browser
+  click smoke (no headless Chromium cached in WSL2), final package launch on
+  the new commit, live Windows speaker interruption, Telegram round-trip,
+  signed installers, and live WhatsApp/Instagram sender cases remain
+  unverified.
 
 ### Performance and packaging plan
 

@@ -1,11 +1,9 @@
 # Device sync roadmap
 
-Windows and Linux can use the same Igris interface from the native desktop app
-and a local browser. Point both at the same local backend. Each window sends
-completed chat turns to that backend and refreshes when history changes. Open
-an older browser profile once to import its history. The paired mobile web
-companion currently shows activity. Chat transcripts and desktop controls
-remain local.
+The native desktop app is the primary Igris interface on Windows and Linux.
+Each desktop window sends completed turns to its backend and refreshes when
+history changes. The paired phone companion currently shows activity. Desktop
+controls and chat transcripts stay with the backend and trusted desktop clients.
 
 ## Android client
 
@@ -39,7 +37,7 @@ Android client.
    including when one phone switches between accounts. Give offline cached
    data an expiry because revocation cannot reach a disconnected phone.
 4. Verify on a Windows laptop, a packaged Linux app, and a physical Android
-   device. Test browser-to-desktop and phone-to-desktop changes, offline
+   device. Test desktop-to-phone and phone-to-desktop changes, offline
    edits, deletion, expired or revoked pairing, and attempts to access a
    second profile. For writes, retry the same operation ID after a lost
    response and verify it applies exactly once. Publish an Android installer

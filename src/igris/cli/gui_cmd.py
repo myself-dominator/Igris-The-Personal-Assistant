@@ -454,7 +454,31 @@ def _ensure_frontend_dependencies(frontend: Path, npm: str) -> None:
         )
 
 
-@click.command()
+@click.command(name="gui")
+def desktop() -> None:
+    """Open the installed Igris desktop app."""
+    executable = shutil.which("igris-desktop")
+    try:
+        if executable:
+            subprocess.Popen([executable], start_new_session=sys.platform != "win32")
+            return
+        if sys.platform == "win32":
+            for variable in ("APPDATA", "ProgramData"):
+                if not (base := os.environ.get(variable)):
+                    continue
+                programs = Path(base) / "Microsoft/Windows/Start Menu/Programs"
+                for shortcut in (programs / "Igris.lnk", programs / "Igris/Igris.lnk"):
+                    if shortcut.is_file():
+                        os.startfile(str(shortcut))
+                        return
+    except OSError as exc:
+        raise click.ClickException("Could not launch Igris Desktop.") from exc
+    raise click.ClickException(
+        "Install Igris Desktop and open it from your application menu."
+    )
+
+
+@click.command(name="dev-web", hidden=True)
 @click.option(
     "--frontend-port", default=5173, show_default=True, type=click.IntRange(1, 65535)
 )

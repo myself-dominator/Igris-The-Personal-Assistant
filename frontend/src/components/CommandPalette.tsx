@@ -167,8 +167,8 @@ export function CommandPalette() {
       try {
         await preloadModel(modelId, owner);
         addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `${modelId} loaded` });
-      } catch (e: any) {
-        addLogEntry({ timestamp: Date.now(), level: 'error', category: 'model', message: `Failed to load ${modelId}: ${e.message}` });
+      } catch {
+        addLogEntry({ timestamp: Date.now(), level: 'error', category: 'model', message: `Failed to load ${modelId}` });
       } finally {
         setModelLoading(false);
       }
@@ -198,7 +198,7 @@ export function CommandPalette() {
       setPullError(e.message || 'Download failed');
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'error', category: 'model',
-        message: `Download failed for ${modelId}: ${e.message}`,
+        message: `Download failed for ${modelId}`,
       });
     } finally {
       setPulling(null);

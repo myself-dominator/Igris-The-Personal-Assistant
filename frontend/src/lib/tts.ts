@@ -14,6 +14,8 @@ export type TtsState = 'idle' | 'loading' | 'speaking' | 'paused';
 
 const SPEECH_SPEED = 1.35;
 const LEASE_RENEW_INTERVAL_MS = 15_000;
+const CHAT_LEASE_WAIT_MS = 15_000;
+const CHAT_LEASE_RETRY_MS = 350;
 
 function createClientId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -54,6 +56,7 @@ interface TtsStore {
       personal?: boolean;
       owner?: AudioLeaseOwner;
       leaseToken?: string;
+      waitForLease?: boolean;
       onComplete?: (played: boolean) => void;
     },
   ) => Promise<void>;
@@ -83,6 +86,7 @@ let borrowedLease = false;
 let leaseRenewTimer: ReturnType<typeof setInterval> | null = null;
 let unloadBound = false;
 let onPlaybackComplete: ((played: boolean) => void) | undefined;
+let waitForLease = false;
 
 function stopLeaseRenewal(): void {
   if (leaseRenewTimer !== null) {
@@ -284,6 +288,7 @@ function teardown(played = false): void {
   playbackVoice = undefined;
   personalPlayback = undefined;
   playbackOwner = 'chat';
+  waitForLease = false;
   const complete = onPlaybackComplete;
   onPlaybackComplete = undefined;
   complete?.(played);
@@ -301,6 +306,13 @@ async function startAudio(el: HTMLAudioElement, mine: number, id: string): Promi
   let leaseOk = false;
   try {
     leaseOk = await ensureLease(mine);
+    const deadline = Date.now() + CHAT_LEASE_WAIT_MS;
+    while (!leaseOk && waitForLease && mine === token && audio === el
+      && useTtsStore.getState().state !== 'paused' && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, CHAT_LEASE_RETRY_MS));
+      if (mine !== token || audio !== el || useTtsStore.getState().state === 'paused') return;
+      leaseOk = await ensureLease(mine);
+    }
   } catch (error) {
     if (mine !== token || audio !== el || useTtsStore.getState().state === 'paused') return;
     teardown();
@@ -408,7 +420,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
   queueSpeech: (id, text) => {
     if (id === stoppedId || get().errorId === id) return;
     if (get().speakingId !== id) {
-      void get().speak(id, text);
+      void get().speak(id, text, { waitForLease: true });
       return;
     }
     const trimmed = toSpeakableText(text);
@@ -432,6 +444,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     playbackVoice = options?.voiceId;
     personalPlayback = options?.personal;
     playbackOwner = options?.owner ?? 'chat';
+    waitForLease = options?.waitForLease === true;
     if (options?.leaseToken) {
       activeLeaseToken = options.leaseToken;
       borrowedLease = true;

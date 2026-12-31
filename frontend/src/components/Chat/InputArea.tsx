@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Search, Pause, Play, Sparkles, Clock, Pencil, X, AudioLines } from 'lucide-react';
+import { Send, Square, Search, Pause, Play, Clock, Pencil, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId, type QueuedChatMessage } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
@@ -89,14 +89,6 @@ function useResearchCorpusSync(enabled: boolean): {
 
 export function InputArea() {
   const [input, setInput] = useState('');
-  const [actionMode, setActionMode] = useState<'windows' | 'files' | 'auto'>('auto');
-  const [autoSwitch, setAutoSwitch] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('igris-auto-switch') !== 'false';
-    } catch {
-      return true;
-    }
-  });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -372,11 +364,7 @@ export function InputArea() {
       timestamp: Date.now(),
       level: 'info',
       category: 'chat',
-      message: payload.autoSwitch
-        ? `Auto Switch (${routePlan.reason}): "${content.slice(0, 70)}${content.length > 70 ? '...' : ''}"`
-        : payload.deepResearch
-          ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
-          : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${activeModel}`,
+      message: runResearch ? 'Started research request' : 'Started chat request',
     });
 
     const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
@@ -527,7 +515,7 @@ export function InputArea() {
               timestamp: Date.now(),
               level: 'info',
               category: 'tool',
-              message: `Search: "${trace.query}"${trace.person ? ` (person: ${trace.person})` : ''}`,
+              message: 'Started research search',
             });
           } else if (ev.type === 'search_result') {
             const pending = [...researchTraces].reverse().find((t) => t.status === 'pending');
@@ -599,7 +587,7 @@ export function InputArea() {
               timestamp: Date.now(),
               level: 'error',
               category: 'chat',
-              message: `Deep Research error: ${compactErr}`,
+              message: 'Research request failed',
             });
             toast.error(compactErr, { duration: 10000 });
           } else if (ev.type === 'done') {
@@ -663,7 +651,7 @@ export function InputArea() {
             updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
             useAppStore.getState().addLogEntry({
               timestamp: Date.now(), level: 'info', category: 'tool',
-              message: `Calling ${data.tool}(${serializeToolCallArguments(data.arguments)})`,
+              message: `Calling ${data.tool}`,
             });
           } catch {}
         } else if (eventName === 'error') {
@@ -688,7 +676,7 @@ export function InputArea() {
                   timestamp: Date.now(),
                   level: 'error',
                   category: 'tool',
-                  message: `Tool ${data.tool} error: ${formatErrorText(data.result || 'Tool execution failed', { area: 'tool' })}`,
+                  message: `Tool ${data.tool} failed`,
                 });
               }
             }
@@ -753,7 +741,7 @@ export function InputArea() {
           : clarifiedMd;
         useAppStore.getState().addLogEntry({
           timestamp: Date.now(), level: 'error', category: 'chat',
-          message: `Stream error: ${clarifiedText}`,
+          message: 'Chat stream failed',
         });
         toast.error(clarifiedText, { duration: 10000 });
       }
@@ -770,6 +758,7 @@ export function InputArea() {
         accumulatedContent = finishIgrisReply(accumulatedContent, content, routePlan, Boolean(driveInventory));
       }
       const totalMs = Date.now() - startTime;
+      const generationMs = ttftMs == null ? 0 : totalMs - ttftMs;
       const appState = useAppStore.getState();
       const selectedOwner = appState.models.find((m) => m.id === activeModel)?.owned_by;
       const engineLabel = resolveChatEngine({
@@ -783,8 +772,8 @@ export function InputArea() {
         model_id: activeModel,
         total_ms: totalMs,
         ttft_ms: ttftMs,
-        tokens_per_sec: usage?.completion_tokens
-          ? usage.completion_tokens / (totalMs / 1000)
+        tokens_per_sec: usage?.completion_tokens && generationMs >= 100
+          ? usage.completion_tokens / (generationMs / 1000)
           : undefined,
         complexity_score: complexity?.score,
         complexity_tier: complexity?.tier,
@@ -870,8 +859,8 @@ export function InputArea() {
         id: generateId(),
         conversationId: appState.activeId,
         content,
-        actionMode,
-        autoSwitch,
+        actionMode: 'auto',
+        autoSwitch: true,
         deepResearch,
         speakReply,
         queuedAt: Date.now(),
@@ -884,12 +873,12 @@ export function InputArea() {
     await dispatchMessage({
       content,
       conversationId: appState.activeId,
-      actionMode,
-      autoSwitch,
+      actionMode: 'auto',
+      autoSwitch: true,
       deepResearch,
       speakReply,
     });
-  }, [modelLoading, actionMode, autoSwitch, deepResearch, enqueueMessage, dispatchMessage]);
+  }, [modelLoading, deepResearch, enqueueMessage, dispatchMessage]);
 
   const sendMessage = () => submitMessage(input, true);
   const needsModel = !selectedModel && !isAssistantRename(input.trim()) && !isIgrisUpdateStatusRequest(input);
@@ -946,44 +935,6 @@ export function InputArea() {
     <div className="px-3 sm:px-4 pb-3 sm:pb-4 pt-2 min-w-0" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <select
-            aria-label="Action target"
-            value={actionMode}
-            onChange={(event) => setActionMode(event.target.value as typeof actionMode)}
-            disabled={modelLoading}
-            className="rounded-full border px-2 py-1 text-xs max-w-full min-w-0"
-            style={{ background: 'var(--color-bg)', color: 'var(--color-text)', borderColor: 'var(--color-border)' }}
-          >
-            <option value="auto">Auto</option>
-            <option value="windows">Windows Desktop</option>
-            <option value="files">Files &amp; Share</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              const next = !autoSwitch;
-              setAutoSwitch(next);
-              try {
-                localStorage.setItem('igris-auto-switch', String(next));
-              } catch {}
-            }}
-            disabled={modelLoading}
-            aria-pressed={autoSwitch}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50"
-            style={{
-              background: autoSwitch ? 'var(--color-accent-subtle)' : 'transparent',
-              border: `1px solid ${autoSwitch ? 'var(--color-accent)' : 'var(--color-border)'}`,
-              color: autoSwitch ? 'var(--color-accent)' : 'var(--color-text-tertiary)',
-            }}
-            title={
-              autoSwitch
-                ? 'Auto Switch: on (selects best agent & model for each task/app)'
-                : 'Auto Switch: off (uses selected model manually)'
-            }
-          >
-            <Sparkles size={12} />
-            Auto Switch
-          </button>
           <button
             type="button"
             onClick={() => setDeepResearch(!deepResearch)}
@@ -1084,7 +1035,7 @@ export function InputArea() {
         </div>
       )}
       <div
-        className="flex items-end gap-1.5 sm:gap-2 rounded-2xl px-3 sm:px-4 py-2 sm:py-3 transition-shadow min-w-0"
+        className="flex items-center gap-1 sm:gap-2 rounded-2xl px-2 sm:px-4 py-1.5 sm:py-2 transition-shadow min-w-0"
         style={{
           background: 'var(--color-input-bg)',
           border: '1px solid var(--color-input-border)',
@@ -1104,7 +1055,8 @@ export function InputArea() {
                 : `Message ${assistantName}...`
           }
           rows={1}
-          className="flex-1 min-w-0 bg-transparent outline-none resize-none text-sm leading-relaxed"
+          aria-label={`Message ${assistantName}`}
+          className="flex-1 min-w-0 bg-transparent outline-none resize-none text-sm leading-6 py-1"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
           disabled={modelLoading}
         />
@@ -1142,17 +1094,6 @@ export function InputArea() {
               Cancel transcription
             </button>
           )}
-          {speechEnabled && !isCurrentChatStreaming && (
-            <button type="button" className="p-2 rounded-xl cursor-pointer disabled:opacity-40"
-              style={{ color: 'var(--color-text-secondary)' }}
-              disabled={speechState === 'transcribing' || (speechState === 'recording' && !voiceCommand.isActive())}
-              aria-label={voiceCommand.isActive() ? 'Finish voice command' : 'Start voice command'}
-              title={voiceCommand.isActive() ? 'Finish voice command' : 'Speak a command and send after a pause'}
-              onClick={() => void voiceCommand.toggle()}
-            >
-              <AudioLines size={16} aria-hidden />
-            </button>
-          )}
           {(!isCurrentChatStreaming || input.trim().length > 0) && (
             <button
               type="button"
@@ -1188,12 +1129,6 @@ export function InputArea() {
             </button>
           )}
         </div>
-      </div>
-      <div className="flex items-center justify-center mt-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-        <span>
-          <kbd className="font-mono">Enter</kbd> {streamState.isStreaming ? 'to queue' : 'to send'} &middot;{' '}
-          <kbd className="font-mono">Shift+Enter</kbd> for new line
-        </span>
       </div>
     </div>
   );

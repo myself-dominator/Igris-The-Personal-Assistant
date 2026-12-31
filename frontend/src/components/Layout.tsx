@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { PanelLeft, PanelRightClose, PanelRightOpen } from 'lucide-react';
-import { ApprovalBell } from './ApprovalBell';
 import { PersonalNotifications } from './PersonalNotifications';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
@@ -116,7 +115,7 @@ export function Layout() {
   const PanelIcon = systemPanelOpen ? PanelRightClose : PanelRightOpen;
 
   return (
-    <div className="flex flex-col h-full w-full overflow-hidden relative" style={{ paddingTop: '3px' }}>
+    <div className="flex flex-col h-full w-full overflow-hidden relative">
       <div className="hud-backdrop" aria-hidden="true" />
       <SystemPulse apiReachable={apiReachable} />
 
@@ -149,7 +148,7 @@ export function Layout() {
         <Sidebar />
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-20 bg-black/50 lg:hidden"
+            className="fixed inset-0 z-20 bg-black/50 min-[680px]:hidden"
             onClick={() => useAppStore.getState().setSidebarOpen(false)}
             aria-hidden="true"
           />
@@ -177,16 +176,10 @@ export function Layout() {
                   <PanelLeft size={18} />
                 </button>
               )}
-              <span
-                className="text-xs font-semibold tracking-wide truncate lg:hidden"
-                style={{ color: 'var(--color-text)' }}
-              >
-                Igris
-              </span>
+              <img src="/igris-mark.svg" alt="Igris" className="h-6 w-6 shrink-0" />
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <PersonalNotifications />
-              <ApprovalBell />
               {pathname === '/' && (
                 <button
                   type="button"

@@ -48,7 +48,7 @@ The available env vars: `IGRIS_SKIP_SERVICE`, `IGRIS_SERVICE`,
 
 ## Upgrade an existing installation
 
-1. Prepare the renamed Igris checkout and build both web bundles. Run the new `igris --help` before changing the existing startup configuration.
+1. Install Igris Desktop and prepare the updated backend checkout. Run the new `igris --help` before changing the existing startup configuration.
 2. Export the existing Windows sign-in task. Stop it, the launcher monitor, the local API, and the frontend before copying state. Keep any custom ports offline as well.
 3. Run the data migration with Python 3.12. Use `--source` and `--destination` if you use custom state paths.
 
@@ -56,9 +56,9 @@ The available env vars: `IGRIS_SKIP_SERVICE`, `IGRIS_SERVICE`,
    py -3.12 .\deploy\windows\migrate-igris-state.py --apply
    ```
 
-   The script copies and verifies the state without overwriting an existing destination. It keeps the source for rollback. Set `IGRIS_HOME` to the new path if it is customized, and update any separately configured absolute paths. Use the same browser origin to migrate local preferences and chat history.
-4. Register startup from the new checkout with `.\deploy\windows\igris-startup.ps1 install -RegisterOnly`. Add `-OpenBrowser` if the previous registration opened the web app at sign-in or you want that behavior. A successful registration disables the previous full-stack task. Use the full-stack task or the backend-only service for port 8000.
-5. Start Igris. Check the API, web app, connected sources, reminders, and voice. Verify sign-in and both scheduled briefing slots before retiring the old task, folders, and rollback copy.
+   The script copies and verifies the backend state without overwriting an existing destination. It keeps the source for rollback. Set `IGRIS_HOME` to the new path if it is customized, and update any separately configured absolute paths.
+4. Register startup from the new checkout with `.\deploy\windows\igris-startup.ps1 install -RegisterOnly`. Add `-OpenDesktop` to launch the installed app at sign-in. Use the recovery monitor or the backend-only service for port 8000.
+5. Open Igris Desktop. Check the API, connected sources, reminders, and voice. Verify sign-in and both scheduled briefing slots before retiring the old task and rollback copy.
 
 When preparing the new environment, include `--extra browser` alongside your existing extras if you use Playwright browser automation. Use an npm version supported by `frontend/package.json`. npm 11.19.0 was verified for the Windows source build.
 
@@ -117,7 +117,7 @@ powershell -ExecutionPolicy Bypass -File $srv install -ListenHost 0.0.0.0
 ## Igris recovery monitor
 
 From the repository root, run `.\deploy\windows\igris-startup.ps1 run` and leave the
-window open. The launcher checks Ollama, the API, and the browser frontend every
+window open. The launcher checks Ollama and the API every
 30 seconds. After two failed checks it attempts recovery if the service port
 is free. Recovery attempts are spaced at least two minutes apart per service.
 An occupied port is logged without stopping the process that owns it.

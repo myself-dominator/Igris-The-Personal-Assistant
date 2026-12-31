@@ -9,7 +9,6 @@ import {
   Volume2,
   Mic,
   Square,
-  X,
   ChevronRight,
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
@@ -161,7 +160,6 @@ export function SystemPanel() {
   const navigate = useNavigate();
   const savings = useAppStore((s) => s.savings);
   const setSavings = useAppStore((s) => s.setSavings);
-  const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
   const setSelectedAgentId = useAppStore((s) => s.setSelectedAgentId);
   const liveEnergy = useAppStore((s) => s.liveEnergy);
   const streamState = useAppStore((s) => s.streamState);
@@ -289,7 +287,7 @@ export function SystemPanel() {
 
   return (
     <div
-      className="flex flex-col h-full overflow-y-auto w-[min(280px,90vw)] lg:w-[280px]"
+      className="flex flex-col h-full w-full overflow-y-auto"
       style={{
         background: 'var(--color-bg)',
         borderLeft: '1px solid var(--color-border)',
@@ -320,15 +318,6 @@ export function SystemPanel() {
             {statusText}
           </span>
         </div>
-        <button
-          onClick={toggleSystemPanel}
-          className="p-1 rounded-md transition-colors cursor-pointer"
-          style={{ color: 'var(--color-text-tertiary)' }}
-          aria-label="Close system panel"
-          title="Close panel"
-        >
-          <X size={14} />
-        </button>
       </div>
 
       <div className="flex flex-col flex-1 gap-4 p-4">
@@ -459,7 +448,7 @@ export function SystemPanel() {
         </section>
 
         {/* Analog Clock */}
-        <div className="mt-auto flex justify-center pt-2">
+        <div className="mt-auto flex justify-center pb-8 pt-2">
           <AnalogClock />
         </div>
       </div>

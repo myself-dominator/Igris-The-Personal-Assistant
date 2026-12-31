@@ -114,7 +114,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from igris.cli.eval_cmd import eval_group
     from igris.cli.feedback_cmd import feedback_group
     from igris.cli.gateway_cmd import gateway
-    from igris.cli.gui_cmd import gui
+    from igris.cli.gui_cmd import desktop
     from igris.cli.host_cmd import host
     from igris.cli.init_cmd import init
     from igris.cli.memory_cmd import memory
@@ -165,7 +165,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(feedback_group, "feedback")
     cli.add_command(compose, "compose")
     cli.add_command(gateway, "gateway")
-    cli.add_command(gui, "gui")
+    cli.add_command(desktop, "gui")
     cli.add_command(tool, "tool")
     cli.add_command(registry, "registry")
     cli.add_command(config, "config")

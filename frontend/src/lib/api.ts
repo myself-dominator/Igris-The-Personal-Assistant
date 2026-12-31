@@ -1356,8 +1356,20 @@ export interface PersonalNotification {
 export interface PersonalChannelsStatus {
   in_app: { enabled: boolean; transport: string };
   voice: { enabled: boolean; backend: string; speed: number };
-  windows_toast: { enabled: boolean; transport: string };
+  windows_toast: {
+    enabled: boolean;
+    available?: boolean;
+    user_enabled?: boolean;
+    transport: string;
+  };
   email: { enabled: boolean; recipient_mode: string; source: string | null };
+}
+
+export interface BriefingScheduleData {
+  enabled: boolean;
+  times: string[];
+  timezone: 'IST';
+  next_briefing_ist: string;
 }
 
 export async function fetchPersonalTasks(includeDeleted = false): Promise<{
@@ -1365,6 +1377,7 @@ export async function fetchPersonalTasks(includeDeleted = false): Promise<{
   deleted_tasks?: PersonalTask[];
   count: number;
   next_briefing_ist: string;
+  briefing_schedule?: Omit<BriefingScheduleData, 'next_briefing_ist'>;
   channels: PersonalChannelsStatus;
 }> {
   const qs = includeDeleted ? '?include_deleted=true' : '';
@@ -1525,6 +1538,7 @@ export async function fetchPersonalNotifications(limit = 15, before?: string): P
   notifications: PersonalNotification[];
   next_cursor: string | null;
   next_briefing_ist: string;
+  briefing_schedule?: Omit<BriefingScheduleData, 'next_briefing_ist'>;
   channels: PersonalChannelsStatus;
 }> {
   const query = new URLSearchParams({ limit: String(limit) });
@@ -1539,4 +1553,61 @@ export async function acknowledgePersonalNotification(notifId: string): Promise<
     method: 'POST',
   });
   if (!res.ok) throw new Error(`Failed to mark notification as seen: ${res.status}`);
+}
+
+function localClientHeader(): Record<string, string> {
+  return { 'X-Igris-Client': isTauri() ? 'desktop' : 'web' };
+}
+
+export async function acknowledgeAllPersonalNotifications(): Promise<{ count: number }> {
+  const res = await apiFetch('/v1/tasks/notifications/ack-all', {
+    method: 'POST',
+    headers: localClientHeader(),
+  });
+  if (!res.ok) throw new Error(`Failed to mark all notifications seen: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchBriefingSchedule(): Promise<BriefingScheduleData> {
+  const res = await apiFetch('/v1/tasks/briefing-schedule');
+  if (!res.ok) throw new Error(`Failed to load briefing schedule: ${res.status}`);
+  return res.json();
+}
+
+export async function saveBriefingSchedule(input: {
+  enabled: boolean;
+  times: string[];
+}): Promise<BriefingScheduleData> {
+  const res = await apiFetch('/v1/tasks/briefing-schedule', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...localClientHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Failed to save briefing schedule: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function setDesktopAlertsEnabled(enabled: boolean): Promise<{
+  enabled: boolean;
+  available: boolean;
+  channels: PersonalChannelsStatus;
+}> {
+  const res = await apiFetch('/v1/tasks/channels/desktop-alerts', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...localClientHeader() },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(`Failed to update desktop alerts: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchBriefingTonePreview(tone?: string): Promise<string> {
+  const qs = tone ? `?tone=${encodeURIComponent(tone)}` : '';
+  const res = await apiFetch(`/v1/tasks/preferences/tone-preview${qs}`);
+  if (!res.ok) throw new Error('Could not load tone preview.');
+  const data = await res.json();
+  return String(data.sample || '');
 }

@@ -106,6 +106,19 @@ function deferred<T>() {
 }
 
 describe('shared voice output', () => {
+  it('keeps an automatic reply queued while a notification holds the speaker', async () => {
+    synth.mockResolvedValue(new Blob(['wav']));
+    const lease = await acquireLease('chat', 'test');
+    acquireLease.mockResolvedValueOnce(null).mockResolvedValueOnce(lease);
+
+    useTtsStore.getState().queueSpeech('m1', 'A short reply.');
+    await vi.waitFor(() => expect(FakeAudio.instances).toHaveLength(1));
+    expect(FakeAudio.instances[0].playCalls).toBe(0);
+
+    await vi.waitFor(() => expect(FakeAudio.instances[0].playCalls).toBe(1));
+    expect(synth).toHaveBeenCalledTimes(1);
+  });
+
   it('plays one utterance and reports which message owns it', async () => {
     synth.mockResolvedValue(new Blob(['wav']));
 

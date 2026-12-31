@@ -2,7 +2,7 @@
 
 # Igris
 
-A local-first personal assistant for Windows and Linux. Chat with a local model, get spoken reminders, track updates, and run background jobs from a desktop window or browser.
+A local-first desktop assistant for Windows and Linux. Chat with a local model, get spoken reminders, track updates, and run background jobs.
 
 [Install](#getting-started) · [Desktop packages](#what-the-desktop-installer-contains) · [Server deployment](docs/deployment/systemd.md) · [System guide](Igris.md)
 
@@ -32,35 +32,31 @@ cd Igris
 
 ### Windows
 
-From the repository root in PowerShell, build and start the local web app.
+From the repository root in PowerShell, build the native installer.
 
 ```powershell
 uv sync --locked --python 3.12 --extra desktop --extra voice --group desktop-native
 Push-Location frontend
 npm ci
-node node_modules/vite/bin/vite.js build --outDir .igris-web
+npm run tauri -- build
 Pop-Location
-.\.venv\Scripts\igris.exe start
-.\deploy\windows\igris-startup.ps1 run
 ```
 
-Open [Igris](http://127.0.0.1:5173/). The [Windows setup guide](deploy/windows/README.md) covers startup and troubleshooting. The desktop window can reuse the same backend.
+Install the package from `frontend/src-tauri/target/release/bundle/`. Open Igris from Start. If you use the backend from this checkout, run `.\.venv\Scripts\igris.exe start` before opening Igris. The desktop app can reuse that backend. See the [Windows setup guide](deploy/windows/README.md).
 
 ### Linux
 
-For the browser app, start Ollama and run these commands from the repository checkout.
+Start Ollama and run these commands from the repository checkout. The last command builds a Debian-compatible desktop package.
 
 ```bash
 ollama pull qwen3.5:4b
 uv sync --locked --python 3.12 --extra server --extra voice --group desktop-native
 npm --prefix frontend ci
 cd frontend
-npm run build -- --outDir ../src/igris/server/static
-cd ..
-uv run igris serve --host 127.0.0.1 --port 8000 --engine ollama
+npm run tauri -- build --bundles deb
 ```
 
-Open [the local web app](http://127.0.0.1:8000/). On Debian or Ubuntu, install the optional desktop helpers with `sudo apt install libnotify-bin pulseaudio-utils` from your local terminal. They provide desktop banners and audio-session detection. A PipeWire desktop can use the PulseAudio-compatible server.
+Install the built package and open Igris from your application menu. The backend can also run independently from the checkout with `uv run igris serve --host 127.0.0.1 --port 8000 --engine ollama`. On Debian or Ubuntu, `libnotify-bin` and `pulseaudio-utils` provide optional desktop banners and audio-session detection. A PipeWire desktop can use its PulseAudio-compatible server.
 
 ### What the desktop installer contains
 
@@ -81,7 +77,7 @@ On Debian and Ubuntu, install `libayatana-appindicator3-dev` before building the
 
 ## Run Igris 24/7
 
-Run the backend under systemd on an always-on Linux PC or VPS. Use persistent storage and private access for the web app and companion. Windows app control and local device announcements still require that Windows session. See the [Linux deployment guide](docs/deployment/systemd.md).
+Run the backend under systemd on an always-on Linux PC or VPS. Use persistent storage and private access for the desktop app and paired companion. Windows app control and local device announcements still require that Windows session. See the [Linux deployment guide](docs/deployment/systemd.md).
 
 ## Where things live
 
@@ -101,7 +97,7 @@ The four-part build number shown in Settings → About and by `igris --version` 
 
 ## Current limits
 
-- The local service needs a running computer. Local browser and desktop sessions connected to the same backend can share chat history and the assistant display name. Model context remains bounded. Saved facts live in the backend.
+- The local service needs a running computer. The desktop app stores conversation history and saved facts in the connected backend. Model context remains bounded.
 - Local model speed and accuracy depend on your hardware and model. External connectors need authorization and an internet connection.
 - Windows script automation, WinGet, native Windows app control, and the WhatsApp and Instagram notification bridge require Windows. The bridge also needs separate permission and setup.
 - Windows controls banner visibility and placement. On Linux, the desktop notification daemon controls presentation, and background speech requires a detectable PulseAudio or PipeWire-compatible audio session. Linux banners do not currently open the matching item on click.

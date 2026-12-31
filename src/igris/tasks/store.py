@@ -1234,6 +1234,82 @@ class TaskStore:
             self._conn.commit()
             return cur.rowcount > 0
 
+    def acknowledge_all_notifications(self) -> int:
+        """Atomically mark every unread notification seen without deleting rows."""
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            cur = self._conn.execute(
+                "UPDATE task_notifications SET acknowledged = 1 WHERE acknowledged = 0"
+            )
+            return cur.rowcount
+
+    def briefing_schedule(self) -> Dict[str, Any]:
+        """Return the saved IST briefing schedule, defaulting to 13:00 and 21:00."""
+        import re
+
+        default_times = ["13:00", "21:00"]
+        raw = self.get_state("briefing_schedule")
+        if not raw:
+            return {"enabled": True, "times": default_times, "timezone": "IST"}
+        try:
+            data = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return {"enabled": True, "times": default_times, "timezone": "IST"}
+        if not isinstance(data, dict):
+            return {"enabled": True, "times": default_times, "timezone": "IST"}
+        enabled = bool(data.get("enabled", True))
+        raw_times = data.get("times")
+        cleaned: List[str] = []
+        if isinstance(raw_times, list):
+            for entry in raw_times:
+                if isinstance(entry, str) and re.fullmatch(
+                    r"(?:[01]\d|2[0-3]):[0-5]\d", entry.strip()
+                ):
+                    cleaned.append(entry.strip())
+        unique_sorted = sorted(set(cleaned))[:6]
+        return {
+            "enabled": enabled,
+            "times": unique_sorted or default_times,
+            "timezone": "IST",
+        }
+
+    def set_briefing_schedule(
+        self, *, enabled: bool, times: List[str]
+    ) -> Dict[str, Any]:
+        """Validate and persist daily IST briefing times independently of prefs."""
+        import re
+
+        clock_re = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+        cleaned: List[str] = []
+        for entry in times:
+            text = str(entry).strip()
+            if not clock_re.fullmatch(text):
+                raise ValueError("Use 24-hour HH:MM times in IST.")
+            cleaned.append(text)
+        unique_sorted = sorted(set(cleaned))
+        if not unique_sorted or len(unique_sorted) > 6:
+            raise ValueError("Choose between 1 and 6 distinct daily briefing times.")
+        payload = {
+            "enabled": bool(enabled),
+            "times": unique_sorted,
+            "timezone": "IST",
+        }
+        self.set_state("briefing_schedule", json.dumps(payload))
+        return payload
+
+    def desktop_alerts_enabled(self) -> bool:
+        """Return whether OS desktop alerts are enabled (defaults to True)."""
+        raw = self.get_state("desktop_alerts_enabled")
+        if raw is None:
+            return True
+        return raw.strip().lower() not in {"0", "false", "no", "off"}
+
+    def set_desktop_alerts_enabled(self, enabled: bool) -> bool:
+        """Persist the desktop alerts toggle independently of voice preferences."""
+        flag = bool(enabled)
+        self.set_state("desktop_alerts_enabled", "1" if flag else "0")
+        return flag
+
     def claim_due_followups(
         self, *, now: Optional[datetime] = None
     ) -> List[Dict[str, Any]]:

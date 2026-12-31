@@ -18,6 +18,7 @@ import { stripLeadingAssistantPrefix, stripThinkTags } from '../../lib/message-t
 interface Props {
   message: ChatMessage;
   isLive?: boolean;
+  pending?: boolean;
 }
 
 function getTextContent(node: any): string {
@@ -109,7 +110,7 @@ function CopyMessageButton({ content }: { content: string }) {
   );
 }
 
-export function MessageBubble({ message, isLive = false }: Props) {
+export function MessageBubble({ message, isLive = false, pending = false }: Props) {
   const isUser = message.role === 'user';
 
   const cleanContent = useMemo(
@@ -138,7 +139,7 @@ export function MessageBubble({ message, isLive = false }: Props) {
       <div className="flex justify-end mb-4">
         <div
           dir="auto"
-          className="max-w-[85%] px-4 py-2.5 text-sm leading-relaxed"
+          className={`max-w-[85%] px-4 py-2.5 text-sm leading-relaxed ${pending ? 'pending-prompt' : ''}`}
           style={{
             background: 'var(--color-user-bubble)',
             color: 'var(--color-user-bubble-text)',
@@ -155,6 +156,7 @@ export function MessageBubble({ message, isLive = false }: Props) {
 
   return (
     <div className="group mb-6">
+      <img src="/igris-mark.svg" alt="Igris" className="h-4 w-4 mb-1.5" />
       {/* Deep Research timeline (steps + status) */}
       {(message.isResearch || (message.researchTraces && message.researchTraces.length > 0)) && (
         <ResearchTimeline

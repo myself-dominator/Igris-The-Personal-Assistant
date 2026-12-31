@@ -8,7 +8,6 @@ import {
   Search,
   PanelLeftClose,
   Cpu,
-  Rocket,
   Bot,
   Loader2,
   ScrollText,
@@ -34,7 +33,7 @@ export function Sidebar() {
 
   const navigateAndClose = (path: string) => {
     navigate(path);
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+    if (typeof window !== 'undefined' && window.innerWidth < 680) {
       setSidebarOpen(false);
     }
   };
@@ -57,15 +56,14 @@ export function Sidebar() {
     { path: '/agents', icon: Bot, label: 'Agents' },
     { path: '/logs', icon: ScrollText, label: 'Logs' },
     { path: '/settings', icon: Settings, label: 'Settings' },
-    { path: '/get-started', icon: Rocket, label: 'Get Started' },
   ];
 
   return (
     <aside
       className={`
         flex flex-col h-full shrink-0 transition-all duration-200 ease-in-out overflow-hidden
-        fixed top-0 left-0 bottom-0 lg:relative z-30
-        ${sidebarOpen ? 'w-[min(260px,85vw)] lg:w-[260px]' : 'w-0'}
+        fixed top-0 left-0 bottom-0 min-[680px]:relative z-30
+        ${sidebarOpen ? 'w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]' : 'w-0'}
       `}
       style={{
         background: 'var(--color-sidebar)',
@@ -74,7 +72,7 @@ export function Sidebar() {
         borderRight: sidebarOpen ? '1px solid var(--color-border)' : 'none',
       }}
     >
-      <div className="flex flex-col h-full w-[min(260px,85vw)] lg:w-[260px]">
+      <div className="flex flex-col h-full w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]">
         {/* Header */}
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
           <button

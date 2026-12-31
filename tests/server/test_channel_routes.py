@@ -37,6 +37,10 @@ def mock_bridge():
     bridge = MagicMock()
     bridge.status.return_value = ChannelStatus.CONNECTED
     bridge.list_channels.return_value = ["slack", "discord", "telegram"]
+    bridge.platform_status.return_value = {
+        "slack": "connected",
+        "telegram": "disconnected",
+    }
     bridge.send.return_value = True
     return bridge
 
@@ -84,6 +88,7 @@ class TestListChannels:
         data = resp.json()
         assert data["channels"] == ["slack", "discord", "telegram"]
         assert data["status"] == "connected"
+        assert data["platform_status"]["telegram"] == "disconnected"
 
     def test_list_channels_no_bridge(self, client_without_bridge):
         resp = client_without_bridge.get("/v1/channels")

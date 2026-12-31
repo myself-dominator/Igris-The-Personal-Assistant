@@ -21,6 +21,13 @@ class ChatMessage(BaseModel):
     tool_call_id: Optional[str] = None
 
 
+class ChatMemoryOptions(BaseModel):
+    enabled: bool = True
+    top_k: int | None = Field(default=None, ge=1, le=20)
+    min_score: float | None = Field(default=None, ge=0, le=1)
+    max_tokens: int | None = Field(default=None, ge=256, le=8192)
+
+
 class ChatCompletionRequest(BaseModel):
     model: str
     messages: List[ChatMessage]
@@ -28,6 +35,7 @@ class ChatCompletionRequest(BaseModel):
     max_tokens: int = 1024
     stream: bool = False
     tools: Optional[List[Dict[str, Any]]] = None
+    igris_memory: ChatMemoryOptions | None = None
 
 
 # ---------------------------------------------------------------------------

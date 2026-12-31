@@ -201,11 +201,13 @@ def test_sdist_omits_desktop_binaries_and_rebuilds_runtime_wheel(tmp_path) -> No
     )
     assert desktop_source in source_files
     assert set(runtime_sources) <= source_files
-    assert set(generated_assets) <= source_files
+    assert not set(generated_assets).intersection(source_files)
     with zipfile.ZipFile(next(dist.glob("*.whl"))) as archive:
         wheel_files = set(archive.namelist())
     assert {source.removeprefix("src/") for source in runtime_sources} <= wheel_files
-    assert {source.removeprefix("src/") for source in generated_assets} <= wheel_files
+    assert not {
+        source.removeprefix("src/") for source in generated_assets
+    }.intersection(wheel_files)
     for source, destination in force_include.items():
         if (project / source).is_file():
             assert destination in wheel_files

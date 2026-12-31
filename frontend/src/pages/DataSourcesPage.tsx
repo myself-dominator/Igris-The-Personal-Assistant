@@ -16,7 +16,7 @@ import {
   indexMemoryPath,
 } from '../lib/api';
 import type { ChannelBinding, ManagedAgent, MemoryStats, MemorySearchResult, MemoryItem } from '../lib/api';
-import { getBase, isTauri, authHeaders } from '../lib/api';
+import { apiFetch, getBase, isTauri, authHeaders } from '../lib/api';
 import {
   Database, MessageSquare, Loader2, Brain, Search, FolderOpen, FileText,
   Mail, Hash, CalendarDays, Contact, BookText, Bell,
@@ -1407,6 +1407,53 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
 
 // Slack / Discord / Telegram setup
 
+function TelegramMessagingStatus() {
+  const [telegramState, setTelegramState] = useState<'checking' | 'connected' | 'offline' | 'unconfigured' | 'unavailable'>('checking');
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void apiFetch('/v1/channels').then(async (response) => {
+        if (!response.ok) throw new Error('Channel status unavailable');
+        const data: { channels: string[]; platform_status?: Record<string, string> } = await response.json();
+        if (active) setTelegramState(data.channels.includes('telegram')
+          ? (data.platform_status?.telegram === 'connected' ? 'connected' : 'offline')
+          : 'unconfigured');
+      }).catch(() => { if (active) setTelegramState('unavailable'); });
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 15_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, []);
+
+  return (
+      <section className="mb-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Telegram</h3>
+          <span className="text-xs" aria-live="polite">
+            {{
+              checking: 'Checking connection…',
+              connected: 'Bot connected',
+              offline: 'Bot offline',
+              unconfigured: 'Setup required',
+              unavailable: 'Status unavailable',
+            }[telegramState]}
+          </span>
+        </div>
+        <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
+          Send a private Telegram message to your Igris bot. Configure the bot on the backend and restrict it to your private chat ID.
+        </p>
+        <a
+          href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Master/docs/user-guide/channels.md#telegram-private-chat"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-2 inline-block text-xs text-[var(--color-accent)]"
+        >
+          Telegram setup
+        </a>
+      </section>
+  );
+}
+
 function MessagingSection({ agentId }: { agentId: string }) {
   const [bindings, setBindings] = useState<ChannelBinding[]>([]);
   const [setupType, setSetupType] = useState<string | null>(null);
@@ -1418,7 +1465,6 @@ function MessagingSection({ agentId }: { agentId: string }) {
   }, [agentId]);
 
   useEffect(() => { loadBindings(); }, [loadBindings]);
-
   const setField = (key: string, value: string) =>
     setFormValues((prev) => ({ ...prev, [key]: value }));
 
@@ -1816,14 +1862,14 @@ function MemorySection() {
               <Brain size={18} style={{ color: 'var(--color-accent-purple)' }} />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Memory Backend</h3>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Memory index</h3>
               {statsError ? (
                 <div className="mt-0.5">
                   <p role="alert" className="text-xs break-words" style={{ color: 'var(--color-error)' }}>{statsError}</p>
                   <button
                     type="button"
                     onClick={loadStats}
-                    aria-label="Retry memory backend status"
+                    aria-label="Retry memory status"
                     className="text-xs underline cursor-pointer mt-1"
                     style={{ color: 'var(--color-accent)' }}
                   >
@@ -1836,7 +1882,7 @@ function MemorySection() {
                     background: stats.entries > 0 ? 'var(--color-success)' : 'var(--color-text-tertiary)',
                   }} />
                   <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    {stats.backend} &middot; {stats.entries.toLocaleString()} {stats.entries === 1 ? 'chunk' : 'chunks'}
+                    {stats.entries.toLocaleString()} {stats.entries === 1 ? 'chunk' : 'chunks'}
                   </span>
                 </div>
               ) : (
@@ -1895,6 +1941,47 @@ function MemorySection() {
             Refresh
           </button>
         </div>
+
+        <details className="mb-4 rounded-lg border border-[var(--color-border)] p-3">
+          <summary className="cursor-pointer text-sm font-medium">Add memory</summary>
+          <div className="mt-3">
+          <textarea
+            aria-label="Memory to save"
+            value={storeContent}
+            onChange={(e) => setStoreContent(e.target.value)}
+            placeholder="A preference, fact, or note to remember…"
+            rows={4}
+            className="w-full text-sm px-3 py-2 rounded-lg outline-none resize-y"
+            style={{
+              background: 'var(--color-bg)',
+              border: '1px solid var(--color-border)',
+              color: 'var(--color-text)',
+              fontFamily: 'inherit',
+              minHeight: 80,
+              marginBottom: 8,
+            }}
+          />
+          <button
+            onClick={handleStore}
+            disabled={storing || !storeContent.trim()}
+            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium cursor-pointer transition-all"
+            style={{
+              background: storing || !storeContent.trim() ? 'var(--color-bg-tertiary)' : 'var(--color-accent-purple)',
+              color: storing || !storeContent.trim() ? 'var(--color-text-tertiary)' : 'var(--color-on-accent)',
+              opacity: storing || !storeContent.trim() ? 0.6 : 1,
+            }}
+          >
+            {storing && <Loader2 size={13} className="animate-spin" />}
+            {storing ? 'Saving…' : 'Save memory'}
+          </button>
+          {storeResult && (
+            <p className="text-xs mt-2 font-medium" style={{ color: 'var(--color-success)' }}>{storeResult}</p>
+          )}
+          {storeError && (
+            <p className="text-xs mt-2 font-medium" style={{ color: 'var(--color-error)' }}>{storeError}</p>
+          )}
+          </div>
+        </details>
 
         {itemsError && (
           <p role="alert" className="text-xs mb-2" style={{ color: 'var(--color-error)' }}>
@@ -2121,7 +2208,7 @@ function MemorySection() {
       </div>
 
       {/* Add to Memory — two-column grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid gap-4">
         {/* Index folder */}
         <div
           className="rounded-xl p-5"
@@ -2182,53 +2269,6 @@ function MemorySection() {
           )}
         </div>
 
-        {/* Paste content */}
-        <div
-          className="rounded-xl p-5"
-          style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
-        >
-          <div className="flex items-center gap-2 mb-3">
-            <FileText size={14} style={{ color: 'var(--color-accent-purple)' }} />
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Store Text</h3>
-          </div>
-          <p className="text-xs mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
-            Paste any text to add directly to your memory store.
-          </p>
-          <textarea
-            value={storeContent}
-            onChange={(e) => setStoreContent(e.target.value)}
-            placeholder="Paste or type content here..."
-            rows={4}
-            className="w-full text-sm px-3 py-2 rounded-lg outline-none resize-y"
-            style={{
-              background: 'var(--color-bg)',
-              border: '1px solid var(--color-border)',
-              color: 'var(--color-text)',
-              fontFamily: 'inherit',
-              minHeight: 80,
-              marginBottom: 8,
-            }}
-          />
-          <button
-            onClick={handleStore}
-            disabled={storing || !storeContent.trim()}
-            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium cursor-pointer transition-all"
-            style={{
-              background: storing || !storeContent.trim() ? 'var(--color-bg-tertiary)' : 'var(--color-accent-purple)',
-              color: storing || !storeContent.trim() ? 'var(--color-text-tertiary)' : 'var(--color-on-accent)',
-              opacity: storing || !storeContent.trim() ? 0.6 : 1,
-            }}
-          >
-            {storing && <Loader2 size={13} className="animate-spin" />}
-            {storing ? 'Storing...' : 'Store'}
-          </button>
-          {storeResult && (
-            <p className="text-xs mt-2 font-medium" style={{ color: 'var(--color-success)' }}>{storeResult}</p>
-          )}
-          {storeError && (
-            <p className="text-xs mt-2 font-medium" style={{ color: 'var(--color-error)' }}>{storeError}</p>
-          )}
-        </div>
       </div>
     </div>
   );
@@ -2250,7 +2290,6 @@ export function DataSourcesPage() {
   useEffect(() => { loadAgents(); }, [loadAgents]);
 
   // Pick the first agent for messaging channel bindings.
-  // If none exists and user opens Messaging tab, auto-create a default one.
   const firstAgent = agents[0];
 
   const ensureAgent = useCallback(async (): Promise<string | null> => {
@@ -2269,13 +2308,6 @@ export function DataSourcesPage() {
       setCreatingAgent(false);
     }
   }, [firstAgent]);
-
-  // Auto-create agent when switching to messaging tab
-  useEffect(() => {
-    if (activeTab === 'messaging' && !firstAgent && !creatingAgent) {
-      ensureAgent();
-    }
-  }, [activeTab, firstAgent, creatingAgent, ensureAgent]);
 
   const tabs = [
     { id: 'sources' as const, label: 'Data Sources', icon: Database },
@@ -2330,14 +2362,19 @@ export function DataSourcesPage() {
         {activeTab === 'sources' && <DataSourcesSection />}
         {activeTab === 'tracking' && <ActivityTrackingSection />}
         {activeTab === 'messaging' && (
-          firstAgent ? (
-            <MessagingSection agentId={firstAgent.id} />
-          ) : creatingAgent ? (
-            <div className="flex items-center gap-3 p-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              <Loader2 size={16} className="animate-spin" style={{ color: 'var(--color-accent)' }} />
-              Setting up your assistant...
-            </div>
-          ) : null
+          <>
+            <TelegramMessagingStatus />
+            {firstAgent ? <MessagingSection agentId={firstAgent.id} /> : (
+              <button
+                type="button"
+                disabled={creatingAgent}
+                className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm disabled:opacity-50"
+                onClick={() => { void ensureAgent(); }}
+              >
+                {creatingAgent ? 'Creating assistant…' : 'Create an assistant for Slack'}
+              </button>
+            )}
+          </>
         )}
         {activeTab === 'memory' && <MemorySection />}
       </div>

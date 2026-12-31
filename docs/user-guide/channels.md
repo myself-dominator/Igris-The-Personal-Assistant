@@ -304,6 +304,27 @@ app_token = "YOUR_SLACK_APP_TOKEN"
 
 Platform-specific settings are configured in nested sub-sections (e.g., `[channel.telegram]`, `[channel.discord]`).
 
+### Telegram private chat
+
+Create a bot through BotFather and supply its token in the Igris backend process as
+`TELEGRAM_BOT_TOKEN`. In your private profile's `~/.igris/config.toml`, set:
+
+```toml
+[channel]
+enabled = true
+default_channel = "telegram"
+default_agent = "simple"
+
+[channel.telegram]
+allowed_chat_ids = "YOUR_PRIVATE_NUMERIC_CHAT_ID"
+```
+
+Use the numeric ID of your own private chat with the bot. Keep the token out of
+Git. Start Igris with `igris serve` using the same environment and profile. In
+Igris Desktop, open **Data Sources → Messaging Channels** to check connection status.
+Open the bot's private chat in Telegram and send a test question. This connection
+is independent of personal Telegram inbox and channel watches.
+
 ---
 
 ## Complete Example

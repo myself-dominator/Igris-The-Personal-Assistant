@@ -34,9 +34,9 @@ describe('user time zone', () => {
     expect(utcOffsetLabel('UTC')).toBe('UTC+00:00');
   });
 
-  it('sends the device zone, or the one picked in Settings', () => {
+  it('sends the device zone even if a legacy preference exists', () => {
     expect(timeZoneHeaders()).toEqual({ [TIMEZONE_HEADER]: deviceTimeZone() });
     localStorage.setItem('igris-settings', JSON.stringify({ timeZone: 'Africa/Cairo' }));
-    expect(timeZoneHeaders()).toEqual({ [TIMEZONE_HEADER]: 'Africa/Cairo' });
+    expect(timeZoneHeaders()).toEqual({ [TIMEZONE_HEADER]: deviceTimeZone() });
   });
 });

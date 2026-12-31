@@ -36,19 +36,17 @@ export function AnalogClock({ now }: { now?: Date }) {
 
   const time = now ?? currentTime;
   const angles = getClockAngles(time);
-  const timeLabel = time.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  const timeLabel = [time.getHours(), time.getMinutes(), time.getSeconds()]
+    .map(part => String(part).padStart(2, '0')).join(' : ');
 
   return (
     <div
-      className="inline-flex items-center justify-center rounded-full select-none"
+      className="group/clock relative inline-flex w-[min(100%,28dvh,14.5rem)] items-center justify-center rounded-full select-none"
       style={{
         boxShadow: 'var(--shadow-sm)',
       }}
       title={timeLabel}
+      tabIndex={0}
     >
       <svg
         width={232}
@@ -132,6 +130,12 @@ export function AnalogClock({ now }: { now?: Date }) {
         <circle cx="60" cy="60" r="2.8" fill="var(--color-accent)" />
         <circle cx="60" cy="60" r="1.2" fill="var(--color-bg-secondary)" />
       </svg>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-full mt-2 z-10 whitespace-nowrap rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2 py-1 font-mono text-xs opacity-0 transition-opacity group-hover/clock:opacity-100 group-focus-visible/clock:opacity-100"
+      >
+        {timeLabel}
+      </span>
     </div>
   );
 }

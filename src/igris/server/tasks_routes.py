@@ -63,6 +63,7 @@ from igris.tasks.notification_bridge import (
     verify_bridge_token,
 )
 from igris.tasks.personal_service import (
+    briefing_tone_preview,
     broadcast_task_event,
     get_channel_status,
     next_briefing_ist,
@@ -127,6 +128,15 @@ class WatchUpdateRequest(BaseModel):
 class WatchBulkStateRequest(BaseModel):
     paused: bool
     kinds: Optional[list[str]] = None
+
+
+class BriefingScheduleRequest(BaseModel):
+    enabled: bool = True
+    times: list[str]
+
+
+class DesktopAlertsToggleRequest(BaseModel):
+    enabled: bool
 
 
 class BriefingSourceToggleRequest(BaseModel):
@@ -413,6 +423,56 @@ def create_tasks_router() -> APIRouter:
         _get_task_store(request).set_state("personal_preferences", json.dumps(prefs))
         return prefs
 
+    @router.get("/v1/tasks/preferences/tone-preview")
+    def get_tone_preview(tone: Optional[str] = None) -> Dict[str, str]:
+        return {"tone": tone or "", "sample": briefing_tone_preview(tone)}
+
+    @router.get("/v1/tasks/briefing-schedule")
+    def get_briefing_schedule(request: Request) -> Dict[str, Any]:
+        store = _get_task_store(request)
+        schedule = store.briefing_schedule()
+        return {
+            **schedule,
+            "next_briefing_ist": next_briefing_ist(
+                times=schedule["times"], enabled=schedule["enabled"]
+            ),
+        }
+
+    @router.put("/v1/tasks/briefing-schedule")
+    def save_briefing_schedule(
+        body: BriefingScheduleRequest, request: Request
+    ) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        store = _get_task_store(request)
+        try:
+            schedule = store.set_briefing_schedule(
+                enabled=body.enabled, times=body.times
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        broadcast_task_event("tasks_updated", {"reason": "briefing_schedule"})
+        return {
+            **schedule,
+            "next_briefing_ist": next_briefing_ist(
+                times=schedule["times"], enabled=schedule["enabled"]
+            ),
+        }
+
+    @router.put("/v1/tasks/channels/desktop-alerts")
+    def set_desktop_alerts(
+        body: DesktopAlertsToggleRequest, request: Request
+    ) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        store = _get_task_store(request)
+        enabled = store.set_desktop_alerts_enabled(body.enabled)
+        channels = get_channel_status(store)
+        broadcast_task_event("tasks_updated", {"reason": "desktop_alerts"})
+        return {
+            "enabled": enabled,
+            "available": bool(channels["windows_toast"]["available"]),
+            "channels": channels,
+        }
+
     @router.post("/v1/tasks/voice/login")
     def login_voice(request: Request) -> Dict[str, Any]:
         svc = _personal_service(request)
@@ -484,11 +544,15 @@ def create_tasks_router() -> APIRouter:
     ) -> Dict[str, Any]:
         store = _get_task_store(request)
         active = store.list_active()
+        schedule = store.briefing_schedule()
         out: Dict[str, Any] = {
             "tasks": active,
             "count": len(active),
-            "next_briefing_ist": next_briefing_ist(),
-            "channels": get_channel_status(),
+            "next_briefing_ist": next_briefing_ist(
+                times=schedule["times"], enabled=schedule["enabled"]
+            ),
+            "briefing_schedule": schedule,
+            "channels": get_channel_status(store),
         }
         if include_deleted:
             out["deleted_tasks"] = store.list_deleted()
@@ -1577,14 +1641,26 @@ def create_tasks_router() -> APIRouter:
         store = _get_task_store(request)
         page_size = max(1, min(limit, 100))
         notifs = store.list_notifications(kind=kind, limit=page_size + 1, before=before)
+        schedule = store.briefing_schedule()
         return {
             "notifications": notifs[:page_size],
             "next_cursor": notifs[page_size - 1]["id"]
             if len(notifs) > page_size
             else None,
-            "next_briefing_ist": next_briefing_ist(),
-            "channels": get_channel_status(),
+            "next_briefing_ist": next_briefing_ist(
+                times=schedule["times"], enabled=schedule["enabled"]
+            ),
+            "briefing_schedule": schedule,
+            "channels": get_channel_status(store),
         }
+
+    @router.post("/v1/tasks/notifications/ack-all")
+    async def acknowledge_all_notifications(request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        store = _get_task_store(request)
+        updated = store.acknowledge_all_notifications()
+        broadcast_task_event("tasks_updated", {"reason": "notifications_ack_all"})
+        return {"status": "acknowledged", "count": updated}
 
     @router.get("/v1/tasks/notifications/{notif_id}")
     async def get_notification(notif_id: str, request: Request) -> Dict[str, Any]:

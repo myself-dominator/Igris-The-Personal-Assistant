@@ -49,36 +49,6 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.3.3
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Use the reviewed npm toolchain
-        run: npm install --global npm@11.19.0
-
-      - name: Build frontend and bundle into package
-        env:
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-        run: |
-          set -euo pipefail
-          cd frontend
-          npm ci
-          # Vite is configured (frontend/vite.config.ts) with
-          # `outDir: '../src/igris/server/static'` and
-          # `emptyOutDir: true`, so the build writes directly into the
-          # Python package's static dir and clears stale assets itself.
-          # No rm/cp is needed — and the previous `dist/`-assuming logic
-          # was broken because `frontend/dist/` is never produced.
-          npm run build
-          STATIC=../src/igris/server/static
-          test -s "$STATIC/index.html" || {
-            echo "::error::${STATIC}/index.html missing or empty after build"
-            exit 1
-          }
-
       - name: Resolve build version from tag
         id: version
         env:

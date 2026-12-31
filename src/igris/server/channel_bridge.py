@@ -80,6 +80,12 @@ class ChannelBridge:
             result.extend(ch.list_channels())
         return result
 
+    def platform_status(self) -> dict[str, str]:
+        return {
+            platform: channel.status().value
+            for platform, channel in self._channels.items()
+        }
+
     def status(self) -> ChannelStatus:
         statuses = [ch.status() for ch in self._channels.values()]
         if not statuses:

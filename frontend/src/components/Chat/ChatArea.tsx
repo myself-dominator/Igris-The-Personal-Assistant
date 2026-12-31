@@ -5,8 +5,9 @@ import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, takeSpeechChunk, useTtsStore } from '../../lib/tts';
-import { Database, MessageSquare, X } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
+import type { ConnectorInfo } from '../../types/connectors';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -29,8 +30,10 @@ export function ChatArea() {
   const voiceOutputEnabled = useAppStore((s) => s.settings.voiceOutputEnabled);
   const voiceAutoplay = useAppStore((s) => s.settings.voiceAutoplay);
   useEffect(() => {
-    if (voiceOutputEnabled || voiceAutoplay) void useTtsStore.getState().ensureHealth();
-  }, [voiceOutputEnabled, voiceAutoplay]);
+    const tts = useTtsStore.getState();
+    if (voiceOutputEnabled) void tts.ensureHealth();
+    else if (tts.speakingId && useAppStore.getState().messages.some((message) => message.id === tts.speakingId)) tts.stop();
+  }, [voiceOutputEnabled]);
 
   const streamingConversationRef = useRef<string | null>(null);
   const speechCursor = useRef<{ conversationId: string; messageId: string; offset: number } | null>(null);
@@ -84,14 +87,21 @@ export function ChatArea() {
   }, [activeId, messages, streamState.content, streamState.isStreaming, isCurrentChatStreaming, voiceOutputEnabled, voiceAutoplay]);
   const currentStreamContent = isCurrentChatStreaming ? streamState.content : '';
 
-  // Check if any data sources are connected
-  const [hasConnectedSources, setHasConnectedSources] = useState<boolean | null>(null);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [reconnect, setReconnect] = useState<ConnectorInfo[]>([]);
 
   useEffect(() => {
-    listConnectors()
-      .then((list) => setHasConnectedSources(list.some((c) => c.connected)))
-      .catch(() => setHasConnectedSources(null));
+    let stopped = false;
+    const refresh = () => void listConnectors().then((list) => {
+      if (!stopped) {
+        setReconnect(list.filter(c => !c.connected && c.oauth_setup?.has_credentials));
+      }
+    }).catch(() => {});
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      stopped = true;
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -126,38 +136,12 @@ export function ChatArea() {
   };
 
   const isEmpty = messages.length === 0 && !isCurrentChatStreaming;
+  const pendingPrompt = isCurrentChatStreaming
+    ? [...messages].reverse().find(message => message.role === 'user')?.id
+    : undefined;
 
   return (
     <div className="flex flex-col h-full min-w-0">
-      {/* Data sources banner */}
-      {hasConnectedSources === false && !bannerDismissed && (
-        <div
-          className="mx-3 sm:mx-4 mt-2 mb-2 flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg text-xs sm:text-sm shrink-0"
-          style={{
-            background: 'var(--color-accent-subtle)',
-            border: '1px solid var(--color-border)',
-          }}
-        >
-          <Database size={16} style={{ color: 'var(--color-accent)', flexShrink: 0 }} />
-          <span style={{ color: 'var(--color-text-secondary)', flex: 1 }}>
-            Connect your data sources (Gmail, iMessage, Slack, etc.) to get personalized answers.
-          </span>
-          <button
-            onClick={() => navigate('/data-sources')}
-            className="px-3 py-1 rounded text-xs font-medium cursor-pointer"
-            style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)', border: 'none' }}
-          >
-            Connect
-          </button>
-          <button
-            onClick={() => setBannerDismissed(true)}
-            className="p-1 rounded cursor-pointer"
-            style={{ color: 'var(--color-text-tertiary)', background: 'transparent', border: 'none' }}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
       <div
         ref={listRef}
         onScroll={handleScroll}
@@ -174,37 +158,21 @@ export function ChatArea() {
                 Ask anything. Your AI runs locally — private, fast, and always available.
               </p>
 
-              {/* Quick action hints */}
-              <div className="flex flex-wrap justify-center gap-2 sm:gap-3 max-w-full">
-                <button
-                  onClick={() => navigate('/data-sources')}
-                  className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg text-xs cursor-pointer transition-colors"
-                  style={{
-                    background: 'var(--color-bg-secondary)',
-                    border: '1px solid var(--color-border)',
-                    color: 'var(--color-text-secondary)',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--color-accent)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--color-border)')}
-                >
-                  <Database size={14} style={{ color: 'var(--color-accent)' }} />
-                  Connect Data Sources
-                </button>
-                <button
-                  onClick={() => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); }}
-                  className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg text-xs cursor-pointer transition-colors"
-                  style={{
-                    background: 'var(--color-bg-secondary)',
-                    border: '1px solid var(--color-border)',
-                    color: 'var(--color-text-secondary)',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--color-accent)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--color-border)')}
-                >
-                  <MessageSquare size={14} style={{ color: 'var(--color-accent)' }} />
-                  Set Up Messaging Channels
-                </button>
-              </div>
+              {reconnect.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {reconnect.map(connector => (
+                    <button
+                      key={connector.connector_id}
+                      type="button"
+                      onClick={() => navigate('/data-sources')}
+                      className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
+                    >
+                      <RefreshCw size={14} aria-hidden="true" />
+                      Reconnect {connector.display_name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -217,6 +185,7 @@ export function ChatArea() {
                   key={msg.id}
                   message={msg}
                   isLive={isLastAssistant && isCurrentChatStreaming}
+                  pending={msg.id === pendingPrompt}
                 />
               );
             })}

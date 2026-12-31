@@ -270,21 +270,199 @@ def execute_approved_outbound_email(
     return email_fn(subject, body)
 
 
-def get_channel_status() -> Dict[str, Any]:
-    """Return non-secret availability of the four configured delivery channels."""
+_YOUTUBE_HOSTS = frozenset({"www.youtube.com", "youtube.com", "m.youtube.com"})
+_TELEGRAM_HOSTS = frozenset({"t.me", "telegram.me"})
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
+_HANDLE_RE = re.compile(r"^@[A-Za-z0-9._-]{3,30}$")
+_TG_USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
+_TG_RESERVED_PATHS = frozenset(
+    {
+        "login",
+        "auth",
+        "logout",
+        "joinchat",
+        "addlist",
+        "addstickers",
+        "addemoji",
+        "addtheme",
+        "share",
+        "proxy",
+        "socks",
+        "iv",
+        "confirmphone",
+        "setlanguage",
+        "contact",
+        "c",
+    }
+)
+_BLOCKED_SOURCE_PATH_SEGMENTS = frozenset(
+    {
+        "redirect",
+        "auth",
+        "oauth",
+        "oauth2",
+        "login",
+        "signin",
+        "signup",
+        "logout",
+        "accounts",
+        "account",
+        "consent",
+        "attribution_link",
+        "verify",
+        "share",
+    }
+)
+_BLOCKED_SOURCE_QUERY_KEYS = frozenset(
+    {
+        "redirect",
+        "redirect_uri",
+        "redirect_url",
+        "url",
+        "u",
+        "next",
+        "continue",
+        "return",
+        "return_to",
+        "goto",
+        "dest",
+        "destination",
+        "target",
+        "q",
+        "token",
+        "code",
+        "auth",
+    }
+)
+
+_BRIEFING_TONE_PREVIEWS: Dict[str, str] = {
+    "brief": "1 PM briefing: 2 unread emails, 1 event at 3 PM, 2 tasks due.",
+    "conversational": (
+        "Here's what's new for your 1 PM briefing: two unread emails, "
+        "one calendar event at 3 PM, and two tasks still open."
+    ),
+    "formal": (
+        "Here are your recent updates for 1:00 PM IST. You have two unread "
+        "inbox emails, one scheduled event at 3:00 PM IST, and two active tasks."
+    ),
+}
+
+
+def briefing_tone_preview(tone: Optional[str]) -> str:
+    """Return a static synthetic sample phrasing for the selected briefing tone."""
+    cleaned = (tone or "").strip().lower()
+    return _BRIEFING_TONE_PREVIEWS.get(
+        cleaned,
+        "1:00 PM IST briefing: 2 unread inbox emails, 1 upcoming event, 2 tasks.",
+    )
+
+
+def validate_notification_source_url(raw_url: str) -> Optional[str]:
+    """Allow only actual watched YouTube or Telegram HTTPS links without custom ports
+    or redirect/auth paths or query keys.
+    """
+    from urllib.parse import parse_qs, urlsplit
+
+    candidate = (raw_url or "").strip().rstrip(".,;!?)")
+    if not candidate or any(ord(ch) < 32 or ord(ch) == 127 for ch in candidate):
+        return None
+    authority_match = re.match(r"^https://([^/?#]+)", candidate, re.IGNORECASE)
+    if not authority_match:
+        return None
+    authority = authority_match.group(1)
+    if "@" in authority or ":" in authority:
+        return None
+    try:
+        parsed = urlsplit(candidate)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or port is not None or parsed.username:
+        return None
+    if parsed.password:
+        return None
+    segments = [part.strip().lower() for part in parsed.path.split("/") if part.strip()]
+    if any(part in _BLOCKED_SOURCE_PATH_SEGMENTS for part in segments):
+        return None
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    if any(key.strip().lower() in _BLOCKED_SOURCE_QUERY_KEYS for key in query):
+        return None
+    host = (parsed.hostname or "").lower()
+    if host == "youtu.be":
+        vid = parsed.path.lstrip("/")
+        if _VIDEO_ID_RE.fullmatch(vid) and set(query).issubset({"t", "si"}):
+            return candidate
+        return None
+    if host in _YOUTUBE_HOSTS:
+        if parsed.path == "/watch":
+            video_ids = query.get("v") or []
+            return (
+                candidate
+                if len(video_ids) == 1 and _VIDEO_ID_RE.fullmatch(video_ids[0])
+                else None
+            )
+        raw_parts = [p for p in parsed.path.split("/") if p]
+        if (
+            len(raw_parts) == 2
+            and raw_parts[0] == "shorts"
+            and _VIDEO_ID_RE.fullmatch(raw_parts[1])
+        ):
+            return candidate
+        if (
+            len(raw_parts) == 2
+            and raw_parts[0] == "channel"
+            and _CHANNEL_ID_RE.fullmatch(raw_parts[1])
+        ):
+            return candidate
+        if len(raw_parts) == 1 and _HANDLE_RE.fullmatch(raw_parts[0]):
+            return candidate
+        return None
+    if host in _TELEGRAM_HOSTS:
+        raw_parts = [p for p in parsed.path.split("/") if p]
+        if not raw_parts or len(raw_parts) > 3:
+            return None
+        if raw_parts[0].lower() == "s":
+            if len(raw_parts) < 2:
+                return None
+            username = raw_parts[1]
+            post_ok = len(raw_parts) == 2 or raw_parts[2].isdigit()
+        elif len(raw_parts) <= 2:
+            username = raw_parts[0]
+            post_ok = len(raw_parts) == 1 or raw_parts[1].isdigit()
+        else:
+            return None
+        if (
+            _TG_USERNAME_RE.fullmatch(username)
+            and username.lower() not in _TG_RESERVED_PATHS
+            and post_ok
+        ):
+            return candidate
+        return None
+    return None
+
+
+def get_channel_status(store: Optional[TaskStore] = None) -> Dict[str, Any]:
+    """Return non-secret availability of the configured delivery channels."""
     smtp_cfg = _load_smtp_config()
     email_ready = bool(
         smtp_cfg.get("email") and smtp_cfg.get("password") and smtp_cfg.get("host")
     )
-    desktop_enabled, transport = sys.platform == "win32", "winrt_toast"
+    os_available, transport = sys.platform == "win32", "winrt_toast"
     if sys.platform == "linux":
         from igris.functions.linux_notifications import linux_notification_available
 
-        desktop_enabled, transport = linux_notification_available(), "freedesktop"
+        os_available, transport = linux_notification_available(), "freedesktop"
+    user_enabled = store.desktop_alerts_enabled() if store is not None else True
     return {
         "in_app": {"enabled": True, "transport": "sse_and_db"},
         "voice": {"enabled": True, "backend": "kokoro", "speed": 1.35},
-        "windows_toast": {"enabled": desktop_enabled, "transport": transport},
+        "windows_toast": {
+            "enabled": os_available and user_enabled,
+            "available": os_available,
+            "user_enabled": user_enabled,
+            "transport": transport,
+        },
         "email": {
             "enabled": email_ready,
             "recipient_mode": "own_configured_address_only",
@@ -596,26 +774,58 @@ def collect_briefing_summary(
     }
 
 
-def latest_due_briefing_slot(now: Optional[datetime] = None) -> Optional[datetime]:
-    """Return the IST slot datetime if a 1 PM or 9 PM IST slot is currently due."""
+def parse_briefing_times(
+    times: Optional[List[str]] = None,
+) -> Tuple[Tuple[int, int], ...]:
+    """Parse HH:MM briefing slots, falling back to BRIEFING_HOURS_IST."""
+    if not times:
+        return tuple((hour, 0) for hour in BRIEFING_HOURS_IST)
+    parsed: List[Tuple[int, int]] = []
+    for entry in times:
+        text = str(entry).strip()
+        if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", text):
+            hour_str, minute_str = text.split(":", 1)
+            parsed.append((int(hour_str), int(minute_str)))
+    return tuple(sorted(set(parsed))) or tuple((hour, 0) for hour in BRIEFING_HOURS_IST)
+
+
+def latest_due_briefing_slot(
+    now: Optional[datetime] = None,
+    *,
+    times: Optional[List[str]] = None,
+    enabled: bool = True,
+) -> Optional[datetime]:
+    """Return the IST slot datetime if a scheduled briefing slot is currently due."""
+    if not enabled:
+        return None
     now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     now_ist = now_utc.astimezone(IST)
-    for hour in reversed(BRIEFING_HOURS_IST):
-        slot = datetime(now_ist.year, now_ist.month, now_ist.day, hour, 0, tzinfo=IST)
+    for hour, minute in reversed(parse_briefing_times(times)):
+        slot = datetime(
+            now_ist.year, now_ist.month, now_ist.day, hour, minute, tzinfo=IST
+        )
         if slot <= now_ist <= slot + timedelta(minutes=_BRIEFING_CATCHUP_MINUTES):
             return slot
     return None
 
 
-def next_briefing_ist(now: Optional[datetime] = None) -> str:
-    """Return the next scheduled 1 PM or 9 PM IST briefing time as a readable string."""
+def next_briefing_ist(
+    now: Optional[datetime] = None,
+    *,
+    times: Optional[List[str]] = None,
+    enabled: bool = True,
+) -> str:
+    """Return the next scheduled IST briefing time (or 'Paused' when disabled)."""
+    if not enabled:
+        return "Paused"
     now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     now_ist = now_utc.astimezone(IST)
+    slots = parse_briefing_times(times)
     candidates: List[datetime] = []
     for day_offset in (0, 1):
         d = now_ist.date() + timedelta(days=day_offset)
-        for hour in BRIEFING_HOURS_IST:
-            slot = datetime(d.year, d.month, d.day, hour, 0, tzinfo=IST)
+        for hour, minute in slots:
+            slot = datetime(d.year, d.month, d.day, hour, minute, tzinfo=IST)
             if slot > now_ist:
                 candidates.append(slot)
     nxt = min(candidates)
@@ -1094,6 +1304,8 @@ class PersonalService:
     def _show_notification(
         self, notification: Dict[str, Any], *, followup: bool = False
     ) -> Dict[str, Any]:
+        if not self._store.desktop_alerts_enabled():
+            return {"enabled": False, "status": "disabled_by_user"}
         try:
             if self._toast_fn is send_windows_toast:
                 return send_windows_toast(
@@ -1367,12 +1579,17 @@ class PersonalService:
         return notif
 
     def tick(self, *, now: Optional[datetime] = None) -> Dict[str, Any]:
-        """Run one poll cycle: due reminders + 1 PM / 9 PM IST briefing slot check."""
+        """Run one poll cycle: due reminders + configured IST briefing slots."""
         with self._tick_lock:
             reminders = self.run_due_reminders(now=now)
             followups = self.run_due_followups(now=now)
             briefing = None
-            slot = latest_due_briefing_slot(now=now)
+            schedule = self._store.briefing_schedule()
+            slot = latest_due_briefing_slot(
+                now=now,
+                times=schedule["times"],
+                enabled=schedule["enabled"],
+            )
             if slot is not None:
                 slot_key = slot.isoformat()
                 if self._store.get_state("last_briefing_slot") != slot_key:

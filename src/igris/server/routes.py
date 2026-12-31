@@ -277,9 +277,11 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # Inject memory context into messages before dispatching
     config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)
+    memory_options = request_body.igris_memory
     if (
         config is not None
         and config.agent.context_from_memory
+        and (memory_options is None or memory_options.enabled)
         and request_body.messages
     ):
         try:
@@ -303,10 +305,21 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 # it at both layers duplicates the prompt around memory.
                 if not use_server_agent:
                     messages = _ensure_identity_prompt(messages, config)
+                top_k = memory_options.top_k if memory_options else None
+                min_score = memory_options.min_score if memory_options else None
+                max_tokens = memory_options.max_tokens if memory_options else None
                 ctx_cfg = ContextConfig(
-                    top_k=config.memory.context_top_k,
-                    min_score=config.memory.context_min_score,
-                    max_context_tokens=config.memory.context_max_tokens,
+                    top_k=top_k if top_k is not None else config.memory.context_top_k,
+                    min_score=(
+                        min_score
+                        if min_score is not None
+                        else config.memory.context_min_score
+                    ),
+                    max_context_tokens=(
+                        max_tokens
+                        if max_tokens is not None
+                        else config.memory.context_max_tokens
+                    ),
                 )
                 enriched = inject_context(
                     query_text,
@@ -1766,7 +1779,11 @@ async def list_channels(request: Request):
     if bridge is None:
         return {"channels": [], "message": "Channel bridge not configured"}
     channels = bridge.list_channels()
-    return {"channels": channels, "status": bridge.status().value}
+    return {
+        "channels": channels,
+        "status": bridge.status().value,
+        "platform_status": bridge.platform_status(),
+    }
 
 
 @router.post("/v1/channels/send")

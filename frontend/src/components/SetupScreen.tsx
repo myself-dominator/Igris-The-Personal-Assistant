@@ -113,7 +113,7 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
         // Non-fatal: store.setModels auto-selects on later fetch, and
         // the InputArea guards the empty-model case with a toast.
       }
-      setTimeout(() => onReady(), 600);
+      onReady();
     }
   }, [onReady]);
 

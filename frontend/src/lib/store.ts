@@ -52,6 +52,39 @@ const OPTIN_KEY = 'igris-optin';
 const OPTIN_NAME_KEY = 'igris-display-name';
 const OPTIN_EMAIL_KEY = 'igris-email';
 const OPTIN_ANONID_KEY = 'igris-anon-id';
+const DESKTOP_LOG_KEY = 'igris-desktop-activity';
+const DAY_MS = 86_400_000;
+const MAX_LOG_ENTRIES = 5000;
+
+type LogRetention = 7 | 30;
+
+function recentLogs(entries: LogEntry[], retention: LogRetention, now = Date.now()) {
+  return entries.filter((entry) => entry.timestamp >= now - retention * DAY_MS).slice(-MAX_LOG_ENTRIES);
+}
+
+function loadDesktopLogs(): { logEntries: LogEntry[]; logRetention: LogRetention } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DESKTOP_LOG_KEY) ?? '{}');
+    const logRetention = saved.logRetention === 30 ? 30 : 7;
+    const logEntries = Array.isArray(saved.logEntries)
+      ? saved.logEntries.filter((entry: LogEntry | null) => entry && Number.isFinite(entry.timestamp)
+        && typeof entry.message === 'string' && typeof entry.category === 'string')
+      : [];
+    return { logEntries: recentLogs(logEntries, logRetention), logRetention };
+  } catch {
+    return { logEntries: [], logRetention: 7 };
+  }
+}
+
+function saveDesktopLogs(logEntries: LogEntry[], logRetention: LogRetention) {
+  const activity = { logEntries, logRetention };
+  try {
+    localStorage.setItem(DESKTOP_LOG_KEY, JSON.stringify(activity));
+  } catch {
+    // Keep the activity available in this session when disk storage is full.
+  }
+  return activity;
+}
 
 interface ConversationStore {
   version: 1;
@@ -289,6 +322,9 @@ interface AppState {
 
   // Logs
   logEntries: LogEntry[];
+  logRetention: LogRetention;
+  setLogRetention: (retention: LogRetention) => void;
+  pruneLogs: () => void;
   addLogEntry: (entry: LogEntry) => void;
   clearLogs: () => void;
 
@@ -416,12 +452,6 @@ export const useAppStore = create<AppState>((set, get) => {
         const existing = store.conversations[overlay.id];
         // Only update if the overlay has newer/more messages
         if (existing && existing.messages.length >= overlay.messages.length) return;
-        // Track first use of overlay for this conversation
-        if (!existing) {
-          import('../lib/analytics').then(({ track }) => {
-            track('feature_used', { feature_name: 'overlay' });
-          });
-        }
         store.conversations[overlay.id] = {
           id: overlay.id,
           title: overlay.title || 'Overlay chat',
@@ -738,11 +768,17 @@ export const useAppStore = create<AppState>((set, get) => {
     clearAgentEvents: () => set({ agentEvents: [] }),
 
     // �� Logs ��������������������������������������������������������
-    logEntries: [],
-    addLogEntry: (entry) => set((s) => ({
-      logEntries: [...s.logEntries.slice(-499), entry],
-    })),
-    clearLogs: () => set({ logEntries: [] }),
+    ...(() => {
+      const { logEntries, logRetention } = loadDesktopLogs();
+      return saveDesktopLogs(logEntries, logRetention);
+    })(),
+    setLogRetention: (retention) => set((s) => saveDesktopLogs(recentLogs(s.logEntries, retention), retention)),
+    pruneLogs: () => set((s) => {
+      const live = recentLogs(s.logEntries, s.logRetention);
+      return live.length === s.logEntries.length ? s : saveDesktopLogs(live, s.logRetention);
+    }),
+    addLogEntry: (entry) => set((s) => saveDesktopLogs(recentLogs([...s.logEntries, entry], s.logRetention), s.logRetention)),
+    clearLogs: () => set((s) => saveDesktopLogs([], s.logRetention)),
 
     // �� Model loading �����������������������������������������������
     modelLoading: false,

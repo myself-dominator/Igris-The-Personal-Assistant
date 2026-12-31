@@ -1167,7 +1167,10 @@ class TestIdentityPromptInjection:
             "after",
         ]
 
-    def test_direct_merges_identity_and_auto_memory_into_one_system_message(self):
+    @pytest.mark.parametrize("use_memory", [True, False])
+    def test_direct_merges_identity_and_auto_memory_into_one_system_message(
+        self, use_memory
+    ):
         from igris.memory.store import Fact
 
         class _MemoryService:
@@ -1192,6 +1195,7 @@ class TestIdentityPromptInjection:
             json={
                 "model": "test-model",
                 "messages": [{"role": "user", "content": "What is my favorite color?"}],
+                "igris_memory": {"enabled": use_memory},
             },
         )
 
@@ -1200,7 +1204,7 @@ class TestIdentityPromptInjection:
         system_messages = [m for m in messages if m.role == Role.SYSTEM]
         assert len(system_messages) == 1
         assert "Igris" in system_messages[0].content
-        assert "favorite color is blue" in system_messages[0].content
+        assert ("favorite color is blue" in system_messages[0].content) is use_memory
 
     def test_direct_never_sends_quarantined_fact_to_engine(self):
         from igris.memory.store import Fact

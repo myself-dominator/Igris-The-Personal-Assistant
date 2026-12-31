@@ -576,9 +576,9 @@ across the browser and native app when they use the same backend.
 
 ## How do the app, browser, and phone share a profile?
 
-The browser and native app share local history when both point to the same
-Igris backend. An older browser profile must be opened once to import its
-history. The paired mobile web companion currently shows activity. Native
+As of 1.27.33.6, chat opens in Igris Desktop. It loads history from its
+backend. Existing browser profiles stay on disk and do not need to be
+imported. The paired phone companion currently shows activity. Native
 Android history and separate-user sync follow the
 [device sync roadmap](docs/deployment/device-sync.md).
 
@@ -604,5 +604,38 @@ inspection confirmed `igris-desktop.exe`, `legal/LICENSE`, and `legal/NOTICE`,
 and the local Linux `.deb` confirmed `Exec=igris-desktop %U` with zero missing
 `ldd` libraries. Real WhatsApp/Instagram user-message delivery (pending
 selected senders and actual messages), live Windows player pause/resume, and
-signed installers remain unverified; `Master` and the running app stay
-unchanged while PR `#16` checks run.
+signed installers remain unverified. All six GitHub workflows passed for
+Test commit `83c6b1273afcdf672c06d2f05b0a1abe5a0f1279`.
+
+## How do I open Igris 1.27.33.6 and review its activity?
+
+Open **Igris** from Start on Windows or the application menu on Linux.
+`igris gui` launches the installed app. After first-time model setup, the
+desktop shell can start its local managed backend or use the one that is
+already running. Use the bell for notifications, approvals, scheduled tasks,
+and background jobs. Start with the native app installer and a compatible
+backend. A repository checkout is useful for building or editing Igris.
+
+In **Logs**, choose **7D** or **30D** for desktop activity. In **Data Sources
+→ Memory**, choose **Add memory** to save a preference or note. The small
+memory count refers to indexed entries, which may be chunks of a larger
+document. Telegram's **Messaging Channels** card checks the server-side bot
+connection after you complete the [private chat setup](docs/user-guide/channels.md#telegram-private-chat).
+
+The development checks cover the TypeScript build, frontend tests, native
+entry logic, and Windows startup script syntax. Pre-push verification for
+`1.27.33.6` passed locked Ruff `0.17.5` (`15/15` Python files), `180`
+focused Debian Python `3.12` tests (`4` skipped, including desktop entry,
+routes, channels, packaging, GUI CLI, notification center, briefings, voice,
+approvals, chat history, and Linux audio), clean `npm@11.19.0 ci` (`0` audit
+vulnerabilities), `41/41` Vitest files (`232/232` tests),
+`npm run build:tauri` (`89` files), and existing `.deb` launcher/`ldd`
+checks. Source links now reject custom ports, credentials, redirect/auth
+paths, and non-YouTube/Telegram hosts; the bell footer shows `Igris Desktop`
+with the Desktop alerts toggle; and tone samples can play opt-in through
+leased TTS. The approved Windows Notification Bridge (`PID 17592`) was
+restored with a fresh `+10.09s` metadata-only heartbeat (`supported_ready`,
+`0` watched senders). Portrait/landscape live browser click smoke (no cached
+Chromium in WSL2), the live sender tracker (pending selected senders and
+actual messages), Android pairing, signed installers, and real audio
+interruption/recovery remain separate checks.
