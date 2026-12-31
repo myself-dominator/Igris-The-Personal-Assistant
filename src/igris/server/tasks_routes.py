@@ -298,17 +298,28 @@ def require_local_app_update_client(request: Request) -> None:
         raise HTTPException(
             status_code=403, detail="Missing or invalid X-Igris-Client header."
         )
+    origin = request.headers.get("origin")
+    origin_clean = origin.strip().lower() if origin is not None else ""
+    # Production WebView2 uses an HTTP virtual origin. Its loopback API call
+    # is cross-site even though the trusted shell and API run on this PC.
+    native_desktop = client_tag == "desktop" and origin_clean in {
+        "tauri://localhost",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+    }
     sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
-    if sec_fetch_site and sec_fetch_site not in {"same-origin", "same-site", "none"}:
+    if (
+        sec_fetch_site
+        and sec_fetch_site not in {"same-origin", "same-site", "none"}
+        and not native_desktop
+    ):
         raise HTTPException(
             status_code=403, detail="Cross-site app update requests are blocked."
         )
-    origin = request.headers.get("origin")
-    if origin is not None:
-        origin_clean = origin.strip().lower()
+    if origin is not None and not native_desktop:
         trusted_origin = bool(
             re.fullmatch(
-                r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|tauri://localhost|https://tauri\.localhost",
+                r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?",
                 origin_clean,
             )
         )

@@ -78,7 +78,11 @@ class TestNotificationCenter127336(unittest.TestCase):
 
         ok = self.client.post(
             "/v1/tasks/notifications/ack-all",
-            headers={"X-Igris-Client": "desktop"},
+            headers={
+                "X-Igris-Client": "desktop",
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+            },
         )
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.json(), {"status": "acknowledged", "count": 3})
@@ -92,6 +96,26 @@ class TestNotificationCenter127336(unittest.TestCase):
             headers={"X-Igris-Client": "web"},
         )
         self.assertEqual(again.json()["count"], 0)
+
+    def test_cross_site_request_requires_exact_desktop_origin_and_client(self) -> None:
+        path = "/v1/tasks/notifications/ack-all"
+        for client, origin in (
+            ("desktop", "http://tauri.localhost.evil.example"),
+            ("desktop", "http://tauri.localhost:8080"),
+            ("web", "http://tauri.localhost"),
+            ("cli", "http://tauri.localhost"),
+            ("desktop", "http://localhost:5173"),
+        ):
+            with self.subTest(client=client, origin=origin):
+                response = self.client.post(
+                    path,
+                    headers={
+                        "X-Igris-Client": client,
+                        "Origin": origin,
+                        "Sec-Fetch-Site": "cross-site",
+                    },
+                )
+                self.assertEqual(response.status_code, 403)
 
     def test_briefing_schedule_defaults_persistence_and_tick_compatibility(
         self,

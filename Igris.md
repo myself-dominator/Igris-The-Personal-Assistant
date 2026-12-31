@@ -181,7 +181,7 @@ Users can also override the target manually with the **Auto / Windows Desktop / 
 # Run backend unit tests:
 .\.venv\Scripts\python.exe -m unittest tests/tools/test_web_search_news.py tests/tools/test_windows_desktop_actions.py tests/tools/test_file_explore_and_send.py tests/server/test_desktop_orchestration.py -v
 
-# Run frontend unit tests & build static bundle (outputs to src/igris/server/static):
+# Run desktop interface tests and build the bundle in frontend/dist:
 Push-Location frontend
 npm test
 npm run build
