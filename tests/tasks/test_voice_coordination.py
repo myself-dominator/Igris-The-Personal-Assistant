@@ -27,6 +27,7 @@ from igris.tasks.media_session import (
     _WINDOWS_ACTION_PS,
     MediaSessionController,
     _list_linux_mpris_sessions,
+    _resolve_powershell,
     _windows_action_env,
     classify_media_session,
 )
@@ -388,6 +389,34 @@ class TestVoiceCoordinationAndLease(unittest.TestCase):
         self.assertEqual(env["IGRIS_MEDIA_EXPECT_FP"], "a" * 64)
         with self.assertRaises(ValueError):
             _windows_action_env("Spotify.exe", "Stop")  # type: ignore[arg-type]
+
+    def test_resolve_powershell_rejects_untrusted_system_root(self) -> None:
+        with (
+            patch.dict("os.environ", {"SystemRoot": r"C:\EvilDir"}, clear=False),
+            patch(
+                "igris.tasks.media_session.os.path.isfile",
+                side_effect=lambda p: (
+                    p == r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+                ),
+            ),
+        ):
+            self.assertEqual(
+                _resolve_powershell(),
+                r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            )
+        with (
+            patch.dict("os.environ", {"SystemRoot": r"D:\Windows"}, clear=False),
+            patch(
+                "igris.tasks.media_session.os.path.isfile",
+                side_effect=lambda p: (
+                    p == r"D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+                ),
+            ),
+        ):
+            self.assertEqual(
+                _resolve_powershell(),
+                r"D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            )
 
     def test_duplicate_unsupported_and_changed_sessions_fail_closed(self) -> None:
         fp_a = "1" * 64

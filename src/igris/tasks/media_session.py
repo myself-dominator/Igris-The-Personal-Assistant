@@ -18,7 +18,6 @@ import shutil
 import subprocess
 import sys
 import threading
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 
 logger = logging.getLogger(__name__)
@@ -271,6 +270,23 @@ def classify_media_session(session_id: str, *, process: str = "") -> MediaClass:
     return "unknown"
 
 
+_POWERSHELL_PATHS: Dict[str, str] = {
+    drive: f"{drive}:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    for drive in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+}
+
+
+def _resolve_powershell() -> Optional[str]:
+    """Return a validated canonical Windows PowerShell path without env taint."""
+    system_root = os.environ.get("SystemRoot", "").strip()
+    if len(system_root) == 10 and system_root[1:].casefold() == r":\windows":
+        candidate = _POWERSHELL_PATHS.get(system_root[0].upper())
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    default = _POWERSHELL_PATHS["C"]
+    return default if os.path.isfile(default) else None
+
+
 def _run_hidden_powershell(
     script: str,
     *,
@@ -279,9 +295,9 @@ def _run_hidden_powershell(
 ) -> Optional[str]:
     if sys.platform != "win32":
         return None
-    powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
-        r"System32\WindowsPowerShell\v1.0\powershell.exe"
-    )
+    powershell = _resolve_powershell()
+    if not powershell:
+        return None
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     env = dict(os.environ)
     if env_extra:
@@ -289,7 +305,7 @@ def _run_hidden_powershell(
     try:
         result = subprocess.run(
             [
-                str(powershell),
+                powershell,
                 "-NoProfile",
                 "-NonInteractive",
                 "-EncodedCommand",
