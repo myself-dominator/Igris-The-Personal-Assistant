@@ -160,7 +160,9 @@ async def test_sse_file_tools_keep_application_directory_policy(tmp_path, monkey
 
 
 @pytest.mark.asyncio
-async def test_sse_legacy_file_agent_can_edit_only_the_requested_lines(tmp_path, monkeypatch):
+async def test_sse_legacy_file_agent_can_edit_only_the_requested_lines(
+    tmp_path, monkeypatch
+):
     from igris.core.config import JarvisConfig
     from igris.server.agent_manager_routes import _stream_managed_agent
     from igris.tools.apply_patch import ApplyPatchTool
@@ -172,10 +174,16 @@ async def test_sse_legacy_file_agent_can_edit_only_the_requested_lines(tmp_path,
     cfg.tools.storage.enabled = False
     monkeypatch.setattr("igris.core.config.load_config", lambda: cfg)
     ToolRegistry.register_value("apply_patch", ApplyPatchTool)
-    engine = _ToolCallingEngine("apply_patch", {
-        "path": str(note),
-        "patch": "--- a/note.txt\n+++ b/note.txt\n@@ -1,3 +1,3 @@\n keep-before\n-old\n+new\n keep-after\n",
-    })
+    engine = _ToolCallingEngine(
+        "apply_patch",
+        {
+            "path": str(note),
+            "patch": (
+                "--- a/note.txt\n+++ b/note.txt\n@@ -1,3 +1,3 @@\n keep-before\n-old\n"
+                "+new\n keep-after\n"
+            ),
+        },
+    )
     manager = MagicMock()
     manager.list_messages.return_value = []
     response = await _stream_managed_agent(

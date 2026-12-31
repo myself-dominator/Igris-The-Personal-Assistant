@@ -42,17 +42,27 @@ def validate_loopback_base_url(url: str) -> str:
     raw = (url or DEFAULT_VOICESTUDIO_URL).strip()
     parsed = urlsplit(raw)
     if parsed.scheme.lower() not in {"http", "https"}:
-        raise ValueError(f"VoiceStudio URL must use http or https (got {parsed.scheme!r}).")
+        raise ValueError(
+            f"VoiceStudio URL must use http or https (got {parsed.scheme!r})."
+        )
     if parsed.username or parsed.password:
         raise ValueError("VoiceStudio URL must not include embedded credentials.")
     if parsed.query or parsed.fragment:
-        raise ValueError("VoiceStudio URL must not include query parameters or fragments.")
+        raise ValueError(
+            "VoiceStudio URL must not include query parameters or fragments."
+        )
     if parsed.path not in {"", "/"}:
-        raise ValueError("VoiceStudio URL must be a bare loopback origin without a path prefix.")
+        raise ValueError(
+            "VoiceStudio URL must be a bare loopback origin without a path prefix."
+        )
     host = (parsed.hostname or "").strip().lower()
     if host not in _LOOPBACK_HOSTS:
         raise ValueError(
-            f"Refusing non-loopback VoiceStudio host {host!r}; only localhost/127.0.0.1/::1 are allowed."
+            (
+                "Refusing non-loopback VoiceStudio host "
+                f"{host!r}"
+                "; only localhost/127.0.0.1/::1 are allowed."
+            )
         )
     port = parsed.port
     host_fmt = f"[{host}]" if ":" in host else host
@@ -89,10 +99,14 @@ class VoiceStudioTTSBackend(TTSBackend):
         health_timeout: float = 2.0,
         request_timeout: float = 120.0,
     ) -> None:
-        raw_url = base_url or os.environ.get("VOICESTUDIO_URL", "") or DEFAULT_VOICESTUDIO_URL
+        raw_url = (
+            base_url or os.environ.get("VOICESTUDIO_URL", "") or DEFAULT_VOICESTUDIO_URL
+        )
         self._base_url = validate_loopback_base_url(raw_url)
         self._model = (
-            model or os.environ.get("VOICESTUDIO_MODEL", "") or DEFAULT_VOICESTUDIO_MODEL
+            model
+            or os.environ.get("VOICESTUDIO_MODEL", "")
+            or DEFAULT_VOICESTUDIO_MODEL
         ).strip()
         self._default_profile = (
             default_profile
@@ -139,7 +153,9 @@ class VoiceStudioTTSBackend(TTSBackend):
         payload = resp.json()
         voices = payload.get("voices") if isinstance(payload, dict) else None
         if not isinstance(voices, list):
-            raise RuntimeError("VoiceStudio returned an unexpected /v1/audio/voices payload.")
+            raise RuntimeError(
+                "VoiceStudio returned an unexpected /v1/audio/voices payload."
+            )
         profiles: List[Dict[str, Any]] = []
         for item in voices:
             if not isinstance(item, dict) or item.get("type") != "profile":
@@ -181,7 +197,13 @@ class VoiceStudioTTSBackend(TTSBackend):
         if len(matches) > 1:
             ids = ", ".join(p["voice_id"] for p in matches)
             raise RuntimeError(
-                f"Multiple VoiceStudio profiles match {target!r}: {ids}. Use an exact profile ID."
+                (
+                    "Multiple VoiceStudio profiles match "
+                    f"{target!r}"
+                    ": "
+                    f"{ids}"
+                    ". Use an exact profile ID."
+                )
             )
         raise RuntimeError(f"Saved VoiceStudio profile {target!r} was not found.")
 
@@ -199,7 +221,9 @@ class VoiceStudioTTSBackend(TTSBackend):
             raise ValueError("Cannot synthesize empty text.")
         fmt = (output_format or "wav").strip().lower()
         if fmt != "wav":
-            raise ValueError(f"VoiceStudioTTSBackend supports output_format='wav' (got {fmt!r}).")
+            raise ValueError(
+                f"VoiceStudioTTSBackend supports output_format='wav' (got {fmt!r})."
+            )
 
         resolved_id, resolved_name = self.resolve_profile(voice_id)
         clamped_speed = max(0.25, min(4.0, float(speed)))

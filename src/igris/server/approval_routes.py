@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 from igris.tools.approval_store import (
     STATUS_APPROVED,
     STATUS_DENIED,
+    STATUS_EXECUTED,
     ApprovalStore,
     PendingAction,
 )
@@ -68,7 +69,10 @@ async def approve_action(action_id: str, request: Request) -> Dict[str, Any]:
     if action is None:
         raise HTTPException(status_code=404, detail="Action not found")
     if action.action_type in {"winget_update", "linux_package_update"}:
-        from igris.server.tasks_routes import _get_job_manager, require_local_app_update_client
+        from igris.server.tasks_routes import (
+            _get_job_manager,
+            require_local_app_update_client,
+        )
         from igris.tasks.app_updates import run_winget_app_updates
         from igris.tasks.linux_package_updates import run_linux_package_updates
 
@@ -78,22 +82,36 @@ async def approve_action(action_id: str, request: Request) -> Dict[str, Any]:
             run_update = run_linux_package_updates
             options: Dict[str, Any] = {}
             title = "Update Linux packages"
-        elif action.action_type == "winget_update" and scope in {"winget_all", "winget_msstore"}:
+        elif action.action_type == "winget_update" and scope in {
+            "winget_all",
+            "winget_msstore",
+        }:
             run_update = run_winget_app_updates
             options = {"source": "msstore" if scope == "winget_msstore" else None}
-            title = "Update Microsoft Store apps (WinGet)" if scope == "winget_msstore" else "Update apps (WinGet)"
+            title = (
+                "Update Microsoft Store apps (WinGet)"
+                if scope == "winget_msstore"
+                else "Update apps (WinGet)"
+            )
         else:
-            raise HTTPException(status_code=400, detail="Invalid app update approval scope.")
+            raise HTTPException(
+                status_code=400, detail="Invalid app update approval scope."
+            )
 
         job_manager = _get_job_manager(request)
         if not store.approve_pending_action(action_id):
-            raise HTTPException(status_code=409, detail="This update approval was already decided or expired.")
+            raise HTTPException(
+                status_code=409,
+                detail="This update approval was already decided or expired.",
+            )
         job = job_manager.submit_job(
             kind=f"app_update_{scope}",
             title=title,
             side_effect="installer",
             payload={"scope": scope},
-            work_fn=lambda _cancel: run_update(approval_store=store, approval_id=action_id, **options),
+            work_fn=lambda _cancel: run_update(
+                approval_store=store, approval_id=action_id, **options
+            ),
         )
         return {"status": job["status"], "id": action_id, "job_id": job["id"]}
 
@@ -103,12 +121,18 @@ async def approve_action(action_id: str, request: Request) -> Dict[str, Any]:
     if action.action_type == "task_permanent_delete":
         task_id = str(action.payload.get("task_id") or "")
         if not task_id:
-            raise HTTPException(status_code=400, detail="Missing task_id in approval payload")
+            raise HTTPException(
+                status_code=400, detail="Missing task_id in approval payload"
+            )
         from igris.tasks.personal_service import broadcast_task_event
         from igris.tasks.store import TaskStore
 
         svc = getattr(request.app.state, "personal_service", None)
-        task_store = svc.store if svc is not None else getattr(request.app.state, "task_store", None)
+        task_store = (
+            svc.store
+            if svc is not None
+            else getattr(request.app.state, "task_store", None)
+        )
         owns_store = task_store is None
         if task_store is None:
             task_store = TaskStore()
@@ -119,8 +143,15 @@ async def approve_action(action_id: str, request: Request) -> Dict[str, Any]:
         finally:
             if owns_store:
                 task_store.close()
-        broadcast_task_event("tasks_updated", {"reason": "permanent_delete", "task_id": task_id})
-        return {"status": "executed", "id": action_id, "purged": purged, "task_id": task_id}
+        broadcast_task_event(
+            "tasks_updated", {"reason": "permanent_delete", "task_id": task_id}
+        )
+        return {
+            "status": "executed",
+            "id": action_id,
+            "purged": purged,
+            "task_id": task_id,
+        }
 
     if action.action_type == "outbound_email_approval":
         from igris.tasks.personal_service import execute_approved_outbound_email

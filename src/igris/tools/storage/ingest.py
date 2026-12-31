@@ -98,7 +98,7 @@ def read_document(path: Path) -> Tuple[str, DocumentMeta]:
     Raises
     ------
     ImportError
-        If the file is a PDF and ``pdfplumber`` is not installed.
+        If the file is a PDF and ``pypdf`` is not installed.
     FileNotFoundError
         If *path* does not exist.
     OSError
@@ -111,10 +111,10 @@ def read_document(path: Path) -> Tuple[str, DocumentMeta]:
 
     if ftype == "pdf":
         try:
-            import pdfplumber  # noqa: F401
+            from pypdf import PdfReader  # noqa: F401
         except ImportError:
             raise ImportError(
-                "PDF support requires pdfplumber. "
+                "PDF support requires pypdf. "
                 "Install it with: uv sync --extra memory-pdf"
             ) from None
 
@@ -201,15 +201,15 @@ def _looks_binary(path: Path) -> bool:
 
 
 def _read_pdf(path: Path) -> str:
-    """Extract text from a PDF via pdfplumber."""
-    import pdfplumber
+    """Extract text from a PDF via pypdf."""
+    from pypdf import PdfReader
 
+    reader = PdfReader(str(path))
     pages: List[str] = []
-    with pdfplumber.open(path) as pdf:
-        for page in pdf.pages:
-            text = page.extract_text()
-            if text:
-                pages.append(text)
+    for page in reader.pages:
+        text = page.extract_text()
+        if text:
+            pages.append(text)
     return "\n\n".join(pages)
 
 
@@ -311,7 +311,7 @@ def ingest_path(
             chunks = chunk_text(text, source=str(child), config=config)
             all_chunks.extend(chunks)
         except (ImportError, OSError):
-            # Skip files we can't read (e.g. PDF without pdfplumber,
+            # Skip files we can't read (e.g. PDF without pypdf,
             # a corrupt .docx)
             continue
 

@@ -314,12 +314,18 @@ class _FakeClient:
         return types.SimpleNamespace(phone_code_hash="synthetic-code-hash")
 
     async def sign_in(
-        self, *, phone: str | None = None, code: str | None = None, password: str | None = None,
+        self,
+        *,
+        phone: str | None = None,
+        code: str | None = None,
+        password: str | None = None,
         phone_code_hash: str | None = None,
     ) -> None:
         self.calls.append(("sign_in", (phone, code, password)))
         if code is not None and phone_code_hash != "synthetic-code-hash":
-            raise AssertionError("Sign-in must use the code challenge returned by Telegram")
+            raise AssertionError(
+                "Sign-in must use the code challenge returned by Telegram"
+            )
         if password is None and self.behavior.get("require_2fa"):
             raise _FakeSessionPasswordNeededError("2fa required")
         err = self.behavior.get("sign_in_error")
@@ -335,12 +341,18 @@ class _FakeClient:
             raise err
 
 
-def _build_fake_telethon_modules(behavior: dict[str, object]) -> tuple[dict[str, types.ModuleType], list[_FakeClient]]:
+def _build_fake_telethon_modules(
+    behavior: dict[str, object],
+) -> tuple[dict[str, types.ModuleType], list[_FakeClient]]:
     instances: list[_FakeClient] = []
 
     class _RecordingClient(_FakeClient):
-        def __init__(self, session_path: str, api_id: int, api_hash: str, **kwargs: object) -> None:
-            super().__init__(session_path, api_id, api_hash, behavior=behavior, **kwargs)
+        def __init__(
+            self, session_path: str, api_id: int, api_hash: str, **kwargs: object
+        ) -> None:
+            super().__init__(
+                session_path, api_id, api_hash, behavior=behavior, **kwargs
+            )
             instances.append(self)
 
     telethon_mod = types.ModuleType("telethon")
@@ -425,7 +437,9 @@ class _IsolatedConfigMixin:
             os.chmod(session_path, 0o600)
         if write_creds:
             creds_path.write_text(
-                json.dumps({"api_id": int(_SYNTHETIC_API_ID), "api_hash": _SYNTHETIC_API_HASH}),
+                json.dumps(
+                    {"api_id": int(_SYNTHETIC_API_ID), "api_hash": _SYNTHETIC_API_HASH}
+                ),
                 encoding="utf-8",
             )
             os.chmod(creds_path, 0o600)
@@ -435,7 +449,10 @@ class _IsolatedConfigMixin:
 class TestTelegramValidation(unittest.TestCase):
     def test_valid_channel_and_sender_targets(self) -> None:
         ch_user = tg._validate_target(tg.KIND_CHANNEL, "@Example_News")
-        self.assertEqual((ch_user.is_numeric, ch_user.lookup, ch_user.username), (False, "example_news", "example_news"))
+        self.assertEqual(
+            (ch_user.is_numeric, ch_user.lookup, ch_user.username),
+            (False, "example_news", "example_news"),
+        )
 
         ch_bare = tg._validate_target(tg.KIND_CHANNEL, "news")
         self.assertEqual((ch_bare.is_numeric, ch_bare.lookup), (False, "news"))
@@ -444,7 +461,10 @@ class TestTelegramValidation(unittest.TestCase):
         self.assertEqual((ch_url.is_numeric, ch_url.username), (False, "example_news"))
 
         ch_id = tg._validate_target(tg.KIND_CHANNEL, "-1001234567890")
-        self.assertEqual((ch_id.is_numeric, ch_id.lookup, ch_id.numeric_id), (True, -1001234567890, 1234567890))
+        self.assertEqual(
+            (ch_id.is_numeric, ch_id.lookup, ch_id.numeric_id),
+            (True, -1001234567890, 1234567890),
+        )
 
         snd_user = tg._validate_target(tg.KIND_SENDER, "@Alice_01")
         self.assertEqual((snd_user.is_numeric, snd_user.username), (False, "alice_01"))
@@ -453,7 +473,10 @@ class TestTelegramValidation(unittest.TestCase):
         self.assertEqual((snd_url.is_numeric, snd_url.username), (False, "alice_01"))
 
         snd_id = tg._validate_target(tg.KIND_SENDER, "987654321")
-        self.assertEqual((snd_id.is_numeric, snd_id.lookup, snd_id.numeric_id), (True, 987654321, 987654321))
+        self.assertEqual(
+            (snd_id.is_numeric, snd_id.lookup, snd_id.numeric_id),
+            (True, 987654321, 987654321),
+        )
 
     def test_invalid_kinds_targets_and_limits_are_rejected_without_echo(self) -> None:
         with self.assertRaises(ValueError) as ctx:
@@ -539,28 +562,57 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         self.assertFalse((config_dir / tg.SESSION_DIR_NAME).exists())
         self.assertEqual(instances, [])
 
-    async def test_channel_fetch_disables_retries_disconnects_and_filters_strictly(self) -> None:
+    async def test_channel_fetch_disables_retries_disconnects_and_filters_strictly(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
         self._prepare_session_and_creds(config_dir)
-        t1 = datetime(2026, 12, 20, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        t1 = datetime(
+            2026, 12, 20, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))
+        )
         t2 = datetime(2026, 12, 20, 10, 0)  # naive -> normalized to UTC
         t3 = datetime(2026, 12, 20, 11, 0, tzinfo=timezone.utc)
         later_edit = datetime(2026, 12, 28, 0, 0, tzinfo=timezone.utc)
 
-        entity = _FakeChannel(777, access_hash=555, username="Example_News", broadcast=True)
+        entity = _FakeChannel(
+            777, access_hash=555, username="Example_News", broadcast=True
+        )
         messages = [
-            _FakeMessage(10, date=t1, edit_date=later_edit, peer_id=_FakePeerChannel(777), out=True, trap_content=True),
-            _FakeMessage(10, date=t1, peer_id=_FakePeerChannel(777), trap_content=True),  # duplicate
+            _FakeMessage(
+                10,
+                date=t1,
+                edit_date=later_edit,
+                peer_id=_FakePeerChannel(777),
+                out=True,
+                trap_content=True,
+            ),
+            _FakeMessage(
+                10, date=t1, peer_id=_FakePeerChannel(777), trap_content=True
+            ),  # duplicate
             _FakeMessage(11, date=t2, peer_id=_FakePeerChannel(777), trap_content=True),
-            _FakeMessage(12, date=t3, peer_id=_FakePeerChannel(999), trap_content=True),  # wrong channel
-            _FakeMessage(13, date=t3, peer_id=_FakePeerUser(777), trap_content=True),  # wrong peer type
-            _FakeMessage(14, date=t3, peer_id=_FakePeerChannel(777), action=object()),  # action msg
-            _FakeMessage(15, date=None, peer_id=_FakePeerChannel(777)),  # missing original date
-            _FakeMessageService(16, date=t3, peer_id=_FakePeerChannel(777)),  # service msg
+            _FakeMessage(
+                12, date=t3, peer_id=_FakePeerChannel(999), trap_content=True
+            ),  # wrong channel
+            _FakeMessage(
+                13, date=t3, peer_id=_FakePeerUser(777), trap_content=True
+            ),  # wrong peer type
+            _FakeMessage(
+                14, date=t3, peer_id=_FakePeerChannel(777), action=object()
+            ),  # action msg
+            _FakeMessage(
+                15, date=None, peer_id=_FakePeerChannel(777)
+            ),  # missing original date
+            _FakeMessageService(
+                16, date=t3, peer_id=_FakePeerChannel(777)
+            ),  # service msg
         ]
-        modules, instances = _build_fake_telethon_modules({"entity": entity, "messages": messages})
+        modules, instances = _build_fake_telethon_modules(
+            {"entity": entity, "messages": messages}
+        )
         with patch.dict(sys.modules, modules):
-            items = await tg.fetch_telegram_activity(tg.KIND_CHANNEL, "@example_news", limit=15)
+            items = await tg.fetch_telegram_activity(
+                tg.KIND_CHANNEL, "@example_news", limit=15
+            )
 
         self.assertEqual(len(instances), 1)
         client = instances[0]
@@ -584,8 +636,16 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         self.assertEqual(
             items,
             [
-                ("telegram_channel:777:11", datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc), "https://t.me/Example_News/11"),
-                ("telegram_channel:777:10", datetime(2026, 12, 20, 6, 30, tzinfo=timezone.utc), "https://t.me/Example_News/10"),
+                (
+                    "telegram_channel:777:11",
+                    datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc),
+                    "https://t.me/Example_News/11",
+                ),
+                (
+                    "telegram_channel:777:10",
+                    datetime(2026, 12, 20, 6, 30, tzinfo=timezone.utc),
+                    "https://t.me/Example_News/10",
+                ),
             ],
         )
 
@@ -600,8 +660,12 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
             usernames=[_FakeUsername("inactive_name", active=False)],
             broadcast=True,
         )
-        messages = [_FakeMessage(5, date=ts, peer_id=_FakePeerChannel(4242), trap_content=True)]
-        modules, instances = _build_fake_telethon_modules({"entity": entity, "messages": messages})
+        messages = [
+            _FakeMessage(5, date=ts, peer_id=_FakePeerChannel(4242), trap_content=True)
+        ]
+        modules, instances = _build_fake_telethon_modules(
+            {"entity": entity, "messages": messages}
+        )
         with patch.dict(sys.modules, modules):
             items = await tg.fetch_telegram_activity(tg.KIND_CHANNEL, "-1004242")
 
@@ -610,7 +674,9 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         self.assertEqual(lookup.channel_id, 4242)
         self.assertEqual(items, [("telegram_channel:4242:5", ts, "")])
 
-    async def test_channel_collectible_active_username_matches_and_builds_url(self) -> None:
+    async def test_channel_collectible_active_username_matches_and_builds_url(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
         self._prepare_session_and_creds(config_dir)
         ts = datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc)
@@ -618,17 +684,28 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
             5151,
             access_hash=999,
             username=None,
-            usernames=[_FakeUsername("OldName", active=False), _FakeUsername("FreshNews", active=True)],
+            usernames=[
+                _FakeUsername("OldName", active=False),
+                _FakeUsername("FreshNews", active=True),
+            ],
             broadcast=True,
         )
-        messages = [_FakeMessage(7, date=ts, peer_id=_FakePeerChannel(5151), trap_content=True)]
-        modules, _ = _build_fake_telethon_modules({"entity": entity, "messages": messages})
+        messages = [
+            _FakeMessage(7, date=ts, peer_id=_FakePeerChannel(5151), trap_content=True)
+        ]
+        modules, _ = _build_fake_telethon_modules(
+            {"entity": entity, "messages": messages}
+        )
         with patch.dict(sys.modules, modules):
             items = await tg.fetch_telegram_activity(tg.KIND_CHANNEL, "@freshnews")
 
-        self.assertEqual(items, [("telegram_channel:5151:7", ts, "https://t.me/FreshNews/7")])
+        self.assertEqual(
+            items, [("telegram_channel:5151:7", ts, "https://t.me/FreshNews/7")]
+        )
 
-    async def test_sender_fetch_keeps_only_incoming_private_peer_messages_and_never_reads_dm_content(self) -> None:
+    async def test_sender_fetch_keeps_incoming_private_peers_without_content(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
         self._prepare_session_and_creds(config_dir)
         t_old = datetime(2026, 12, 22, 8, 0, tzinfo=timezone.utc)
@@ -636,20 +713,103 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         entity = _FakeUser(321, access_hash=654, username="Alice_One")
 
         messages = [
-            _FakeMessage(1, date=t_old, peer_id=_FakePeerUser(321), out=False, from_id=None, sender_id=321, trap_content=True),
-            _FakeMessage(2, date=t_new, peer_id=_FakePeerUser(321), out=False, from_id=_FakePeerUser(321), sender_id=321, trap_content=True),
-            _FakeMessage(3, date=t_new, peer_id=_FakePeerUser(321), out=True, from_id=_FakePeerUser(111), trap_content=True),
-            _FakeMessage(4, date=t_new, peer_id=_FakePeerUser(321), out=None, from_id=_FakePeerUser(321), trap_content=True),
-            _FakeMessage(5, date=t_new, peer_id=_FakePeerUser(999), out=False, from_id=_FakePeerUser(321), trap_content=True),
-            _FakeMessage(6, date=t_new, peer_id=_FakePeerChannel(321), out=False, from_id=_FakePeerUser(321), trap_content=True),
-            _FakeMessage(7, date=t_new, peer_id=_FakePeerUser(321), out=False, from_id=_FakePeerUser(999), trap_content=True),
-            _FakeMessage(8, date=t_new, peer_id=_FakePeerUser(321), out=False, from_id=None, sender_id=999, trap_content=True),
-            _FakeMessage(9, date=t_new, peer_id=_FakePeerUser(321), out=False, from_id=_FakePeerChannel(321), trap_content=True),
-            _FakeMessage(10, date=t_new, peer_id=_FakePeerUser(321), out=False, from_id=_FakePeerUser(321), action=object(), trap_content=True),
-            _FakeMessage(11, date=None, peer_id=_FakePeerUser(321), out=False, from_id=_FakePeerUser(321), trap_content=True),
+            _FakeMessage(
+                1,
+                date=t_old,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=None,
+                sender_id=321,
+                trap_content=True,
+            ),
+            _FakeMessage(
+                2,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=_FakePeerUser(321),
+                sender_id=321,
+                trap_content=True,
+            ),
+            _FakeMessage(
+                3,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=True,
+                from_id=_FakePeerUser(111),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                4,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=None,
+                from_id=_FakePeerUser(321),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                5,
+                date=t_new,
+                peer_id=_FakePeerUser(999),
+                out=False,
+                from_id=_FakePeerUser(321),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                6,
+                date=t_new,
+                peer_id=_FakePeerChannel(321),
+                out=False,
+                from_id=_FakePeerUser(321),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                7,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=_FakePeerUser(999),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                8,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=None,
+                sender_id=999,
+                trap_content=True,
+            ),
+            _FakeMessage(
+                9,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=_FakePeerChannel(321),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                10,
+                date=t_new,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=_FakePeerUser(321),
+                action=object(),
+                trap_content=True,
+            ),
+            _FakeMessage(
+                11,
+                date=None,
+                peer_id=_FakePeerUser(321),
+                out=False,
+                from_id=_FakePeerUser(321),
+                trap_content=True,
+            ),
             _FakeMessageService(12, date=t_new, peer_id=_FakePeerUser(321)),
         ]
-        modules, instances = _build_fake_telethon_modules({"entity": entity, "messages": messages})
+        modules, instances = _build_fake_telethon_modules(
+            {"entity": entity, "messages": messages}
+        )
         with patch.dict(sys.modules, modules):
             items = await tg.fetch_telegram_activity(tg.KIND_SENDER, "@alice_one")
 
@@ -658,7 +818,9 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         self.assertTrue(client.session.closed)
         peer, limit = client.calls[3][1]  # type: ignore[misc]
         self.assertIsInstance(peer, _FakeInputPeerUser)
-        self.assertEqual((peer.user_id, peer.access_hash, limit), (321, 654, tg.DEFAULT_FETCH_LIMIT))
+        self.assertEqual(
+            (peer.user_id, peer.access_hash, limit), (321, 654, tg.DEFAULT_FETCH_LIMIT)
+        )
 
         self.assertEqual(
             items,
@@ -672,20 +834,82 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         config_dir = self._setup_isolated_dir()
         self._prepare_session_and_creds(config_dir)
         bad_cases = [
-            (tg.KIND_CHANNEL, "@example_news", _FakeUser(10, username="example_news"), "target_type_mismatch"),
+            (
+                tg.KIND_CHANNEL,
+                "@example_news",
+                _FakeUser(10, username="example_news"),
+                "target_type_mismatch",
+            ),
             (tg.KIND_CHANNEL, "@example_news", _FakeChat(10), "target_type_mismatch"),
-            (tg.KIND_CHANNEL, "@example_news", _FakeChannel(10, username="example_news", broadcast=False), "target_type_mismatch"),
-            (tg.KIND_CHANNEL, "@example_news", _FakeChannel(10, username="example_news", broadcast=True, megagroup=True), "target_type_mismatch"),
-            (tg.KIND_CHANNEL, "@example_news", _FakeChannel(10, username="other_news", broadcast=True), "target_identity_mismatch"),
-            (tg.KIND_CHANNEL, "-10010", _FakeChannel(11, broadcast=True), "target_identity_mismatch"),
-            (tg.KIND_CHANNEL, "@example_news", _FakeChannel(10, username="example_news", min=True), "target_identity_mismatch"),
-            (tg.KIND_CHANNEL, "@example_news", _FakeChannel(10, username="example_news", access_hash=None), "target_identity_mismatch"),
-            (tg.KIND_SENDER, "@alice_one", _FakeChannel(10, username="alice_one", broadcast=True), "target_type_mismatch"),
-            (tg.KIND_SENDER, "@alice_one", _FakeUser(10, username="alice_one", is_self=True), "target_type_mismatch"),
-            (tg.KIND_SENDER, "@alice_one", _FakeUser(10, username="other_user"), "target_identity_mismatch"),
+            (
+                tg.KIND_CHANNEL,
+                "@example_news",
+                _FakeChannel(10, username="example_news", broadcast=False),
+                "target_type_mismatch",
+            ),
+            (
+                tg.KIND_CHANNEL,
+                "@example_news",
+                _FakeChannel(
+                    10, username="example_news", broadcast=True, megagroup=True
+                ),
+                "target_type_mismatch",
+            ),
+            (
+                tg.KIND_CHANNEL,
+                "@example_news",
+                _FakeChannel(10, username="other_news", broadcast=True),
+                "target_identity_mismatch",
+            ),
+            (
+                tg.KIND_CHANNEL,
+                "-10010",
+                _FakeChannel(11, broadcast=True),
+                "target_identity_mismatch",
+            ),
+            (
+                tg.KIND_CHANNEL,
+                "@example_news",
+                _FakeChannel(10, username="example_news", min=True),
+                "target_identity_mismatch",
+            ),
+            (
+                tg.KIND_CHANNEL,
+                "@example_news",
+                _FakeChannel(10, username="example_news", access_hash=None),
+                "target_identity_mismatch",
+            ),
+            (
+                tg.KIND_SENDER,
+                "@alice_one",
+                _FakeChannel(10, username="alice_one", broadcast=True),
+                "target_type_mismatch",
+            ),
+            (
+                tg.KIND_SENDER,
+                "@alice_one",
+                _FakeUser(10, username="alice_one", is_self=True),
+                "target_type_mismatch",
+            ),
+            (
+                tg.KIND_SENDER,
+                "@alice_one",
+                _FakeUser(10, username="other_user"),
+                "target_identity_mismatch",
+            ),
             (tg.KIND_SENDER, "10", _FakeUser(11), "target_identity_mismatch"),
-            (tg.KIND_SENDER, "@alice_one", _FakeUser(10, username="alice_one", min=True), "target_identity_mismatch"),
-            (tg.KIND_SENDER, "@alice_one", _FakeUser(10, username="alice_one", access_hash=None), "target_identity_mismatch"),
+            (
+                tg.KIND_SENDER,
+                "@alice_one",
+                _FakeUser(10, username="alice_one", min=True),
+                "target_identity_mismatch",
+            ),
+            (
+                tg.KIND_SENDER,
+                "@alice_one",
+                _FakeUser(10, username="alice_one", access_hash=None),
+                "target_identity_mismatch",
+            ),
         ]
         for kind, target, entity, expected_code in bad_cases:
             with self.subTest(kind=kind, target=target, expected_code=expected_code):
@@ -697,7 +921,9 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
                 self.assertEqual(instances[0].disconnect_calls, 1)
                 self.assertTrue(instances[0].session.closed)
 
-    async def test_unauthorized_session_and_sanitized_errors_always_disconnect(self) -> None:
+    async def test_unauthorized_session_and_sanitized_errors_always_disconnect(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
         self._prepare_session_and_creds(config_dir)
 
@@ -731,7 +957,9 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
                 )
                 with patch.dict(sys.modules, modules):
                     with self.assertRaises(tg.TelegramAccountError) as ctx:
-                        await tg.fetch_telegram_activity(tg.KIND_CHANNEL, "@example_news")
+                        await tg.fetch_telegram_activity(
+                            tg.KIND_CHANNEL, "@example_news"
+                        )
                 self.assertEqual(ctx.exception.code, expected_code)
                 self.assertEqual(ctx.exception.retry_after_seconds, expected_wait)
                 self.assertNotIn(secret, str(ctx.exception))
@@ -756,7 +984,9 @@ class TestTelegramFetchActivity(_IsolatedConfigMixin, unittest.IsolatedAsyncioTe
         self.assertTrue(instances[0].session.closed)
 
 
-class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioTestCase):
+class TestTelegramStatusAndLogin(
+    _IsolatedConfigMixin, unittest.IsolatedAsyncioTestCase
+):
     def test_status_reports_availability_without_secrets(self) -> None:
         config_dir = self._setup_isolated_dir()
         modules, _ = _build_fake_telethon_modules({})
@@ -839,13 +1069,18 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
                 return os.stat_result((stat.S_IFREG | 0o644, *st[1:]))
             return st
 
-        with patch.object(tg.os, "name", "posix"), patch.object(tg.os, "lstat", side_effect=_world_readable_lstat):
+        with (
+            patch.object(tg.os, "name", "posix"),
+            patch.object(tg.os, "lstat", side_effect=_world_readable_lstat),
+        ):
             status = tg.get_telegram_account_status()
         self.assertEqual(status["status"], "insecure_permissions")
         self.assertFalse(status["permissions_ok"])
         self.assertFalse(status["available"])
 
-    async def test_interactive_login_requires_tty_without_injected_prompts(self) -> None:
+    async def test_interactive_login_requires_tty_without_injected_prompts(
+        self,
+    ) -> None:
         self._setup_isolated_dir()
         fake_stdin = io.StringIO("")
         with patch.object(sys, "stdin", fake_stdin):
@@ -853,11 +1088,17 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
                 await tg.interactive_login()
         self.assertEqual(ctx.exception.code, "login_failed")
 
-    async def test_interactive_login_2fa_saves_session_and_credentials_without_leaking_secrets(self) -> None:
+    async def test_interactive_login_2fa_saves_session_without_leaking(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
-        modules, instances = _build_fake_telethon_modules({"require_2fa": True, "redirect_on_send": True})
+        modules, instances = _build_fake_telethon_modules(
+            {"require_2fa": True, "redirect_on_send": True}
+        )
         plain_answers = iter([_SYNTHETIC_API_ID, "+1 (555) 000-0001"])
-        secret_answers = iter([_SYNTHETIC_API_HASH, "12345", "correct horse battery staple"])
+        secret_answers = iter(
+            [_SYNTHETIC_API_HASH, "12345", "correct horse battery staple"]
+        )
 
         with patch.dict(sys.modules, modules):
             result = await tg.interactive_login(
@@ -865,15 +1106,28 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
                 secret_input_fn=lambda _prompt: next(secret_answers),
             )
 
-        self.assertEqual(result, {"status": "authorized", "credentials_saved": True, "session_saved": True})
+        self.assertEqual(
+            result,
+            {"status": "authorized", "credentials_saved": True, "session_saved": True},
+        )
         serialized = json.dumps(result)
-        for sensitive in (_SYNTHETIC_API_ID, _SYNTHETIC_API_HASH, "+15550000001", "12345", "correct horse"):
+        for sensitive in (
+            _SYNTHETIC_API_ID,
+            _SYNTHETIC_API_HASH,
+            "+15550000001",
+            "12345",
+            "correct horse",
+        ):
             self.assertNotIn(sensitive, serialized)
 
         storage_dir = config_dir / tg.SESSION_DIR_NAME
         self.assertTrue((storage_dir / tg.SESSION_FILE_NAME).exists())
-        creds = json.loads((storage_dir / tg.CREDENTIALS_FILE_NAME).read_text(encoding="utf-8"))
-        self.assertEqual(creds, {"api_id": int(_SYNTHETIC_API_ID), "api_hash": _SYNTHETIC_API_HASH})
+        creds = json.loads(
+            (storage_dir / tg.CREDENTIALS_FILE_NAME).read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            creds, {"api_id": int(_SYNTHETIC_API_ID), "api_hash": _SYNTHETIC_API_HASH}
+        )
         self.assertEqual(list(storage_dir.glob(".telegram_account.*.session")), [])
         self.assertEqual(instances[0].disconnect_calls, 1)
         self.assertTrue(instances[0].session.closed)
@@ -883,7 +1137,9 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
         self.assertEqual(instances[0].kwargs["flood_sleep_threshold"], 0)
         self.assertIn(("send_code_request", "+15550000001"), instances[0].calls)
 
-    async def test_login_code_request_failures_use_stage_specific_safe_messages(self) -> None:
+    async def test_login_code_request_failures_use_stage_specific_safe_messages(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
         for phone, expected_error in [
             ("not-a-number", "invalid_login_phone"),
@@ -908,7 +1164,9 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
                 if instances:
                     self.assertEqual(instances[0].disconnect_calls, 1)
 
-    async def test_failed_login_cleans_temp_session_and_preserves_existing_session(self) -> None:
+    async def test_failed_login_cleans_temp_session_and_preserves_existing_session(
+        self,
+    ) -> None:
         config_dir = self._setup_isolated_dir()
         session_path, _ = self._prepare_session_and_creds(config_dir)
         original = session_path.read_bytes()
@@ -927,7 +1185,12 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
         self.assertEqual(ctx.exception.code, "rpc_error")
         self.assertNotIn("secret login error", str(ctx.exception))
         self.assertEqual(session_path.read_bytes(), original)
-        self.assertEqual(list((config_dir / tg.SESSION_DIR_NAME).glob(".telegram_account.*.session")), [])
+        self.assertEqual(
+            list(
+                (config_dir / tg.SESSION_DIR_NAME).glob(".telegram_account.*.session")
+            ),
+            [],
+        )
         self.assertEqual(instances[0].disconnect_calls, 1)
         self.assertTrue(instances[0].session.closed)
 
@@ -966,13 +1229,23 @@ class TestTelegramStatusAndLogin(_IsolatedConfigMixin, unittest.IsolatedAsyncioT
         self.assertNotIn(_SYNTHETIC_API_HASH, stdout.getvalue())
 
         stderr = io.StringIO()
-        with patch.object(tg, "interactive_login", side_effect=tg.TelegramAccountError("login_failed")), redirect_stderr(stderr):
+        with (
+            patch.object(
+                tg,
+                "interactive_login",
+                side_effect=tg.TelegramAccountError("login_failed"),
+            ),
+            redirect_stderr(stderr),
+        ):
             code = tg.main(["login"])
         self.assertEqual(code, 1)
         self.assertIn("Interactive Telegram login did not complete.", stderr.getvalue())
 
         stderr = io.StringIO()
-        with patch.object(tg, "interactive_login", side_effect=KeyboardInterrupt()), redirect_stderr(stderr):
+        with (
+            patch.object(tg, "interactive_login", side_effect=KeyboardInterrupt()),
+            redirect_stderr(stderr),
+        ):
             code = tg.main(["login"])
         self.assertEqual(code, 130)
         self.assertIn("cancelled", stderr.getvalue())

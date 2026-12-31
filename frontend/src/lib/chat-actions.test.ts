@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatActionTarget, connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isLocalScriptCommand, isWebBlockCommand, planChatTask, selectModelForTask } from './chat-actions';
+import { chatActionTarget, connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isIgrisUpdateStatusRequest, isLocalScriptCommand, isWebBlockCommand, planChatTask, selectModelForTask } from './chat-actions';
 import type { ModelInfo } from '../types';
 
 const MODELS: ModelInfo[] = [
@@ -135,6 +135,39 @@ describe('planChatTask', () => {
     expect(chatActionTarget('block youtube.com')).toBeNull();
     expect(chatActionTarget('unblock youtube.com')).toBeNull();
     expect(chatActionTarget('download this youtube video https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBeNull();
+  });
+
+  it('routes Igris update questions to the local read-only status reply', () => {
+    for (const request of [
+      'whats update about igris app?',
+      'Hey Igris, what\u2019s the latest update?',
+      'Any update?',
+      'Updates?',
+      'Igris desktop app version',
+      'status of Igris',
+      'What version are you?',
+      'What is new in Igris?',
+    ]) {
+      expect(isIgrisUpdateStatusRequest(request), request).toBe(true);
+      expect(isLocalScriptCommand(request), request).toBe(true);
+      expect(isAppUpdateRequest(request), request).toBe(false);
+    }
+    for (const request of [
+      'What is the latest Android OS update?',
+      'What is the update about WhatsApp?',
+      'Any update on it?',
+      'Update Igris',
+      'check for app updates',
+      'run WinGet updates',
+      'update Linux packages',
+      'Track new updates from Igris on YouTube',
+    ]) {
+      expect(isIgrisUpdateStatusRequest(request), request).toBe(false);
+    }
+    expect(planChatTask('whats update about igris app?', {
+      actionMode: 'auto', autoSwitch: true, deepResearch: true,
+      models: MODELS, currentModel: MODELS[1].id,
+    })).toMatchObject({ targetAgent: 'chat', application: 'Igris Status', runResearch: false });
   });
 
   it('keeps update preferences and explicit reminders in the tool-enabled chat', () => {

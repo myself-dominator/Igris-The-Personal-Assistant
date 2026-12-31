@@ -175,9 +175,13 @@ def inject_context(
         return messages
 
     try:
-        results = backend.retrieve(query, top_k=cfg.top_k) if backend is not None else []
+        results = (
+            backend.retrieve(query, top_k=cfg.top_k) if backend is not None else []
+        )
     except Exception:
-        logging.getLogger(__name__).debug("Memory retrieval failed; using saved facts", exc_info=True)
+        logging.getLogger(__name__).debug(
+            "Memory retrieval failed; using saved facts", exc_info=True
+        )
         results = []
 
     # Drop quarantined-provenance documents before anything else, so a
@@ -196,7 +200,10 @@ def inject_context(
         fact_budget //= 2
     selected_facts: List[Fact] = []
     total_tokens = 0
-    ordered_facts = sorted(reversed(_trusted_facts(facts)), key=lambda fact: getattr(fact, "trust", "") != TRUST_TRUSTED)
+    ordered_facts = sorted(
+        reversed(_trusted_facts(facts)),
+        key=lambda fact: getattr(fact, "trust", "") != TRUST_TRUSTED,
+    )
     for fact in ordered_facts:
         tokens = _count_tokens(fact.text)
         if total_tokens + tokens > fact_budget:
@@ -220,8 +227,13 @@ def inject_context(
             # consumed their reserved share. Prefer that result when it fits
             # the total budget on its own.
             if (
-                not truncated and selected_facts and tokens <= cfg.max_context_tokens
-                and all(getattr(fact, "trust", "") != TRUST_TRUSTED for fact in selected_facts)
+                not truncated
+                and selected_facts
+                and tokens <= cfg.max_context_tokens
+                and all(
+                    getattr(fact, "trust", "") != TRUST_TRUSTED
+                    for fact in selected_facts
+                )
             ):
                 selected_facts = []
                 total_tokens = 0

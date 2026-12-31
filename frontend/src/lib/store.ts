@@ -17,6 +17,7 @@ import type {
 import type { ManagedAgent } from './api';
 import { isEmbedOnlyModel } from './model-capabilities';
 import { serializeToolCallArguments } from './tool-call';
+import { createChatSync } from './chat-history';
 
 export interface CachedConnector {
   connector_id: string;
@@ -98,7 +99,11 @@ function loadConversations(): ConversationStore {
 }
 
 function saveConversations(store: ConversationStore): void {
-  localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
+  try {
+    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
+  } catch {
+    // A full browser cache must not prevent rendering backend history.
+  }
 }
 
 export type ThemeMode = 'dark';
@@ -170,6 +175,11 @@ const INITIAL_STREAM: StreamState = {
 
 interface AppState {
   // Conversations
+  assistantName: string;
+  setAssistantName: (name: string) => void;
+  syncConversations: () => Promise<void>;
+  shareImportedConversations: () => void;
+  clearConversations: () => Promise<void>;
   conversations: Conversation[];
   activeId: string | null;
   messages: ChatMessage[];
@@ -293,7 +303,68 @@ export const useAppStore = create<AppState>((set, get) => {
     (a, b) => b.updatedAt - a.updatedAt,
   );
 
+  let lastDraftWrite = 0;
+  const currentConversations = () => {
+    const cache = loadConversations();
+    const state = get();
+    for (const conversation of state.conversations) {
+      const durable = cache.conversations[conversation.id];
+      if (!durable || conversation.updatedAt > durable.updatedAt) {
+        cache.conversations[conversation.id] = conversation;
+      }
+    }
+    cache.activeId = state.activeId;
+    return cache;
+  };
+  const sync = createChatSync(() => get().conversations, (changes, assistantName) => {
+    if (!changes.length) {
+      if (get().assistantName !== assistantName) set({ assistantName });
+      return;
+    }
+    const local = currentConversations();
+    const state = get();
+    for (const { id, conversation } of changes) {
+      if (!conversation) {
+        delete local.conversations[id];
+        continue;
+      }
+      const draft = state.conversations.find(item => item.id === id);
+      const messages = new Map(conversation.messages.map(turn => [turn.id, turn]));
+      for (const turn of draft?.messages ?? []) {
+        if (!messages.has(turn.id) || turn.id === state.streamState.assistantMessageId) {
+          messages.set(turn.id, turn);
+        }
+      }
+      local.conversations[id] = {
+        ...conversation,
+        messages: [...messages.values()].sort((a, b) => a.timestamp - b.timestamp),
+      };
+    }
+    local.activeId = state.activeId && local.conversations[state.activeId] ? state.activeId : null;
+    saveConversations(local);
+    set({
+      assistantName,
+      conversations: Object.values(local.conversations).sort((a, b) => b.updatedAt - a.updatedAt),
+      activeId: local.activeId,
+      messages: local.activeId ? local.conversations[local.activeId].messages : [],
+    });
+  });
+
   return {
+    assistantName: 'Igris',
+    setAssistantName: assistantName => set({ assistantName }),
+    syncConversations: sync.refresh,
+    shareImportedConversations: () => {
+      for (const conversation of get().conversations) {
+        sync.importHistory(conversation);
+      }
+    },
+    clearConversations: async () => {
+      if (get().streamState.isStreaming) throw new Error('Wait for the current reply to finish.');
+      await sync.clear();
+      localStorage.removeItem(CONVERSATIONS_KEY);
+      set({ conversations: [], activeId: null, messages: [], queuedMessages: [] });
+    },
     conversations: convList,
     activeId: initial.activeId,
     messages:
@@ -330,6 +401,7 @@ export const useAppStore = create<AppState>((set, get) => {
           (a, b) => b.updatedAt - a.updatedAt,
         ),
         activeId: store.activeId,
+        messages: store.activeId ? store.conversations[store.activeId]?.messages ?? [] : [],
       });
     },
 
@@ -340,7 +412,7 @@ export const useAppStore = create<AppState>((set, get) => {
         if (!raw || raw === '[]') return;
         const overlay = JSON.parse(raw);
         if (!overlay.id || !overlay.messages?.length) return;
-        const store = loadConversations();
+        const store = currentConversations();
         const existing = store.conversations[overlay.id];
         // Only update if the overlay has newer/more messages
         if (existing && existing.messages.length >= overlay.messages.length) return;
@@ -359,6 +431,7 @@ export const useAppStore = create<AppState>((set, get) => {
           messages: overlay.messages,
         };
         saveConversations(store);
+        sync.importHistory(store.conversations[overlay.id]);
         set({
           conversations: Object.values(store.conversations).sort(
             (a, b) => b.updatedAt - a.updatedAt,
@@ -370,7 +443,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     createConversation: (model?: string) => {
-      const store = loadConversations();
+      const store = currentConversations();
       const conv: Conversation = {
         id: generateId(),
         title: 'New chat',
@@ -393,10 +466,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     selectConversation: (id: string) => {
-      const store = loadConversations();
+      const store = currentConversations();
       store.activeId = id;
       saveConversations(store);
-      const conv = store.conversations[id];
+      const conv = get().conversations.find(item => item.id === id) ?? store.conversations[id];
       set({
         activeId: id,
         messages: conv ? conv.messages : [],
@@ -407,8 +480,9 @@ export const useAppStore = create<AppState>((set, get) => {
       const streamState = get().streamState;
       if (streamState.isStreaming && streamState.conversationId === id) return;
 
-      const store = loadConversations();
+      const store = currentConversations();
       delete store.conversations[id];
+      sync.remove(id);
       if (store.activeId === id) {
         const remaining = Object.keys(store.conversations);
         store.activeId = remaining.length > 0 ? remaining[0] : null;
@@ -433,13 +507,13 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ messages: [] });
         return;
       }
-      const store = loadConversations();
+      const store = currentConversations();
       const conv = store.conversations[conversationId];
       set({ messages: conv ? conv.messages : [] });
     },
 
     addMessage: (conversationId: string, message: ChatMessage) => {
-      const store = loadConversations();
+      const store = currentConversations();
       const conv = store.conversations[conversationId];
       if (!conv) return;
       conv.messages.push(message);
@@ -450,6 +524,7 @@ export const useAppStore = create<AppState>((set, get) => {
           (message.content.length > 50 ? '...' : '');
       }
       saveConversations(store);
+      if (message.role === 'user' || message.content) sync.save(conv, [message]);
       const conversations = Object.values(store.conversations).sort(
         (a, b) => b.updatedAt - a.updatedAt,
       );
@@ -470,24 +545,39 @@ export const useAppStore = create<AppState>((set, get) => {
       researchTraces?: ResearchSearchTrace[],
       researchSources?: ResearchSource[],
     ) => {
-      const store = loadConversations();
-      const conv = store.conversations[conversationId];
+      const state = get();
+      const conv = state.conversations.find(item => item.id === conversationId);
       if (!conv) return;
-      const lastMsg = conv.messages[conv.messages.length - 1];
-      if (lastMsg && lastMsg.role === 'assistant') {
-        lastMsg.content = content;
-        if (toolCalls) lastMsg.toolCalls = toolCalls;
-        if (usage) lastMsg.usage = usage;
-        if (telemetry) lastMsg.telemetry = telemetry;
-        if (audio) lastMsg.audio = audio;
-        if (researchTraces) lastMsg.researchTraces = researchTraces;
-        if (researchSources) lastMsg.researchSources = researchSources;
-        conv.updatedAt = Date.now();
-        saveConversations(store);
-        if (get().activeId === conversationId) {
-          set({ messages: [...conv.messages] });
+      const streamId = state.streamState.conversationId === conversationId
+        ? state.streamState.assistantMessageId : undefined;
+      const index = streamId
+        ? conv.messages.findIndex(turn => turn.id === streamId)
+        : conv.messages.length - 1;
+      const message = conv.messages[index];
+      if (message?.role !== 'assistant') return;
+      const updated = { ...message, content };
+      if (toolCalls) updated.toolCalls = toolCalls;
+      if (usage) updated.usage = usage;
+      if (telemetry) updated.telemetry = telemetry;
+      if (audio) updated.audio = audio;
+      if (researchTraces) updated.researchTraces = researchTraces;
+      if (researchSources) updated.researchSources = researchSources;
+      const messages = [...conv.messages];
+      messages[index] = updated;
+      const next = { ...conv, messages, updatedAt: Date.now() };
+      if (next.updatedAt - lastDraftWrite >= 500 || !state.streamState.isStreaming) {
+        const local = currentConversations();
+        if (local.conversations[conversationId]) {
+          local.conversations[conversationId] = next;
+          saveConversations(local);
         }
+        lastDraftWrite = next.updatedAt;
       }
+      if (!state.streamState.isStreaming) sync.save(next, [updated]);
+      set({
+        conversations: state.conversations.map(item => item.id === conversationId ? next : item),
+        ...(state.activeId === conversationId ? { messages } : {}),
+      });
     },
 
     setStreamState: (partial: Partial<StreamState>) => {
@@ -495,6 +585,19 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     resetStream: () => {
+      const state = get();
+      const conversation = state.conversations.find(item => item.id === state.streamState.conversationId);
+      const message = state.streamState.assistantMessageId
+        ? conversation?.messages.find(turn => turn.id === state.streamState.assistantMessageId)
+        : conversation?.messages[conversation.messages.length - 1];
+      if (conversation && message?.role === 'assistant' && message.content) {
+        const local = currentConversations();
+        if (local.conversations[conversation.id]) {
+          local.conversations[conversation.id] = conversation;
+          saveConversations(local);
+          sync.save(conversation, [message]);
+        }
+      }
       set({ streamState: INITIAL_STREAM });
     },
 

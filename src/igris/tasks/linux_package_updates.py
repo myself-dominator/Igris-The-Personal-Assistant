@@ -124,7 +124,11 @@ def is_linux_package_updates_opted_in(*, config_path: Optional[Path] = None) -> 
         return True
     if env_val in {"0", "false", "no", "off"}:
         return False
-    cfg_file = Path(config_path) if config_path is not None else (get_config_dir() / "config.toml")
+    cfg_file = (
+        Path(config_path)
+        if config_path is not None
+        else (get_config_dir() / "config.toml")
+    )
     if tomllib is None or not cfg_file.is_file():
         return False
     try:
@@ -132,7 +136,9 @@ def is_linux_package_updates_opted_in(*, config_path: Optional[Path] = None) -> 
     except (OSError, ValueError):
         return False
     tasks_cfg = data.get("tasks") if isinstance(data, dict) else None
-    return bool(isinstance(tasks_cfg, dict) and tasks_cfg.get("linux_package_updates") is True)
+    return bool(
+        isinstance(tasks_cfg, dict) and tasks_cfg.get("linux_package_updates") is True
+    )
 
 
 def detect_linux_package_manager(
@@ -140,7 +146,9 @@ def detect_linux_package_manager(
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Optional[Tuple[LinuxPackageManagerSpec, str]]:
     """Detect the first available supported Linux package manager."""
-    resolver = which_fn or (lambda binary: shutil.which(binary, path=_DEFAULT_SYSTEM_PATH))
+    resolver = which_fn or (
+        lambda binary: shutil.which(binary, path=_DEFAULT_SYSTEM_PATH)
+    )
     for name in _SUPPORTED_ORDER:
         spec = PACKAGE_MANAGERS[name]
         found = resolver(spec.binary)
@@ -162,7 +170,9 @@ def _argv_digest(manager_name: str, argv: List[str]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
-def _looks_like_no_updates(spec: LinuxPackageManagerSpec, stdout: str, stderr: str) -> bool:
+def _looks_like_no_updates(
+    spec: LinuxPackageManagerSpec, stdout: str, stderr: str
+) -> bool:
     combined = f"{stdout}\n{stderr}".casefold()
     if spec.name == "apt-get":
         return "0 upgraded, 0 newly installed" in combined
@@ -175,9 +185,18 @@ def _looks_like_no_updates(spec: LinuxPackageManagerSpec, stdout: str, stderr: s
     return False
 
 
-def _detect_reboot_required(stdout: str, stderr: str, *, check_marker: bool = True) -> bool:
+def _detect_reboot_required(
+    stdout: str, stderr: str, *, check_marker: bool = True
+) -> bool:
     combined = f"{stdout}\n{stderr}".casefold()
-    if any(hint in combined for hint in ("reboot required", "system restart required", "restart is required")):
+    if any(
+        hint in combined
+        for hint in (
+            "reboot required",
+            "system restart required",
+            "restart is required",
+        )
+    ):
         return True
     if check_marker and sys.platform.startswith("linux"):
         try:
@@ -210,15 +229,27 @@ def classify_linux_package_result(
             return (
                 "no_updates",
                 f"Linux updates ({spec.name}): up to date",
-                f"{spec.name} read-only check found no available package upgrades using local metadata.",
+                (
+                    f"{spec.name}"
+                    " read-only check found no available package upgrades using local "
+                    "metadata."
+                ),
                 rc,
                 False,
             )
         if rc in spec.check_updates_exit_codes:
-            detail = f"{spec.name} read-only check completed (no packages were modified)."
+            detail = (
+                f"{spec.name} read-only check completed (no packages were modified)."
+            )
             if snippet:
                 detail += f" {snippet}"
-            return ("completed", f"Linux updates available ({spec.name})", detail, rc, False)
+            return (
+                "completed",
+                f"Linux updates available ({spec.name})",
+                detail,
+                rc,
+                False,
+            )
         detail = f"{spec.name} read-only check exited with code {rc}."
         if snippet:
             detail += f" {snippet}"
@@ -238,17 +269,33 @@ def classify_linux_package_result(
             detail += f" {snippet}"
         if reboot_required:
             detail += " A reboot may be required (Igris did not force a reboot)."
-        return ("completed", f"Linux updates completed ({spec.name})", detail, rc, reboot_required)
+        return (
+            "completed",
+            f"Linux updates completed ({spec.name})",
+            detail,
+            rc,
+            reboot_required,
+        )
 
     combined_low = f"{stdout}\n{stderr}".casefold()
     if any(
         marker in combined_low
-        for marker in ("permission denied", "are you root", "requires root", "must be root", "root privileges")
+        for marker in (
+            "permission denied",
+            "are you root",
+            "requires root",
+            "must be root",
+            "root privileges",
+        )
     ):
         return (
             "elevation_required",
             f"Linux updates need root ({spec.name})",
-            f"{spec.name} requires root privileges (Igris never runs sudo or pkexec automatically).",
+            (
+                f"{spec.name}"
+                " requires root privileges (Igris never runs sudo or pkexec "
+                "automatically)."
+            ),
             rc,
             False,
         )
@@ -256,7 +303,13 @@ def classify_linux_package_result(
     detail = f"{spec.name} exited with code {rc}."
     if snippet:
         detail += f" {snippet}"
-    return ("failed", f"Linux updates failed ({spec.name})", detail, rc, reboot_required)
+    return (
+        "failed",
+        f"Linux updates failed ({spec.name})",
+        detail,
+        rc,
+        reboot_required,
+    )
 
 
 def _run_exec(
@@ -286,7 +339,8 @@ def check_linux_package_updates(
             "status": "package_manager_missing",
             "scope": "linux_check_only",
             "message": (
-                "No supported Linux package manager (apt-get, dnf, pacman, zypper) was found on PATH."
+                "No supported Linux package manager (apt-get, dnf, pacman, zypper) "
+                "was found on PATH."
             ),
         }
     spec, binary = detected
@@ -300,7 +354,13 @@ def check_linux_package_updates(
             "scope": "linux_check_only",
             "package_manager": spec.name,
             "command_preview": cmd,
-            "message": f"Read-only {spec.name} update check timed out after {int(timeout_seconds)}s. No packages were modified.",
+            "message": (
+                "Read-only "
+                f"{spec.name}"
+                " update check timed out after "
+                f"{int(timeout_seconds)}"
+                "s. No packages were modified."
+            ),
         }
     status, title, body, effective_rc, _ = classify_linux_package_result(
         spec, rc, stdout, stderr, is_check=True, check_reboot_marker=False
@@ -328,7 +388,9 @@ def dry_run_linux_package_updates(
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
     exec_fn: Optional[ExecFn] = None,
 ) -> Dict[str, Any]:
-    """Run a Linux package manager's native simulate/dry-run upgrade without modifying packages."""
+    """Run a Linux package manager's native simulate/dry-run upgrade without
+    modifyingpackages.
+    """
     detected = detect_linux_package_manager(which_fn=which_fn)
     if detected is None:
         return {
@@ -338,7 +400,8 @@ def dry_run_linux_package_updates(
             "modified_real_apps": False,
             "scope": "linux_dry_run",
             "message": (
-                "No supported Linux package manager (apt-get, dnf, pacman, zypper) was found on PATH. "
+                "No supported Linux package manager (apt-get, dnf, pacman, zypper) was "
+                "found on PATH. "
                 "No packages were modified."
             ),
         }
@@ -355,14 +418,26 @@ def dry_run_linux_package_updates(
             "scope": "linux_dry_run",
             "package_manager": spec.name,
             "command_preview": cmd,
-            "message": f"{spec.name} dry run timed out after {int(timeout_seconds)}s. No real packages were modified.",
+            "message": (
+                f"{spec.name}"
+                " dry run timed out after "
+                f"{int(timeout_seconds)}"
+                "s. No real packages were modified."
+            ),
         }
-    # For `dnf upgrade --assumeno`, exit code 1 means "aborted at prompt because updates exist".
+    # For `dnf upgrade --assumeno`, exit code 1 means "aborted at prompt because updates
+    # exist".
     summary = _truncate_lines(stdout or stderr)
-    dnf_simulated_updates = spec.name == "dnf" and rc == 1 and "operation aborted" in f"{stdout}\n{stderr}".casefold()
+    dnf_simulated_updates = (
+        spec.name == "dnf"
+        and rc == 1
+        and "operation aborted" in f"{stdout}\n{stderr}".casefold()
+    )
     ok = rc == 0 or dnf_simulated_updates
     status = "dry_run_completed" if ok else "dry_run_failed"
-    detail = f"{spec.name} simulate/dry-run exited {rc}" + (f". {summary}" if summary else ".")
+    detail = f"{spec.name} simulate/dry-run exited {rc}" + (
+        f". {summary}" if summary else "."
+    )
     return {
         "ok": ok,
         "status": status,
@@ -373,11 +448,15 @@ def dry_run_linux_package_updates(
         "package_manager": spec.name,
         "command_preview": cmd,
         "boundary": (
-            f"Executed `{ ' '.join(cmd) }` with a sanitized environment and no root/sudo. "
+            f"Executed `{' '.join(cmd)}` with a sanitized environment and no root/"
+            "sudo. "
             "No real packages were installed, upgraded, or removed."
         ),
         "message": (
-            f"Dry run {'completed' if ok else 'failed'} (no real packages modified): {detail}"
+            "Dry run "
+            f"{'completed' if ok else 'failed'}"
+            " (no real packages modified): "
+            f"{detail}"
         ),
     }
 
@@ -398,7 +477,11 @@ def run_linux_package_updates(
     """Run opt-in, approval-gated Linux package upgrades without silent elevation."""
     from igris.tasks import app_updates
 
-    enabled = is_linux_package_updates_opted_in(config_path=config_path) if opt_in is None else bool(opt_in)
+    enabled = (
+        is_linux_package_updates_opted_in(config_path=config_path)
+        if opt_in is None
+        else bool(opt_in)
+    )
     if not enabled:
         return {
             "ok": False,
@@ -407,7 +490,8 @@ def run_linux_package_updates(
             "scope": "linux_packages",
             "message": (
                 "Linux package updates are disabled by default (opt-in only). "
-                f"Set {LINUX_OPT_IN_ENV}=1 or `[tasks] linux_package_updates = true` in config.toml to enable."
+                f"Set {LINUX_OPT_IN_ENV}=1 or `[tasks] linux_package_updates = true` "
+                "in config.toml to enable."
             ),
         }
 
@@ -418,7 +502,10 @@ def run_linux_package_updates(
             "status": "package_manager_missing",
             "started": False,
             "scope": "linux_packages",
-            "message": "No supported Linux package manager (apt-get, dnf, pacman, zypper) was found on PATH.",
+            "message": (
+                "No supported Linux package manager (apt-get, dnf, pacman, zypper) was "
+                "found on PATH."
+            ),
         }
     spec, binary = detected
     cmd = [binary, *spec.upgrade_args]
@@ -431,7 +518,13 @@ def run_linux_package_updates(
         if not approval_id:
             pending = store.queue_action(
                 action_type="linux_package_update",
-                description=f"Approve Linux package upgrade via {spec.name} ({' '.join(spec.upgrade_args)})",
+                description=(
+                    "Approve Linux package upgrade via "
+                    f"{spec.name}"
+                    " ("
+                    f"{' '.join(spec.upgrade_args)}"
+                    ")"
+                ),
                 payload={
                     "package_manager": spec.name,
                     "scope": "linux_packages",
@@ -451,7 +544,8 @@ def run_linux_package_updates(
                 "package_manager": spec.name,
                 "command_preview": cmd,
                 "message": (
-                    f"Approval required ({pending.id}) before running Linux package upgrade: "
+                    f"Approval required ({pending.id}) before running Linux package "
+                    "upgrade: "
                     f"`{' '.join(cmd)}`. Igris never runs sudo or pkexec automatically."
                 ),
             }
@@ -468,7 +562,8 @@ def run_linux_package_updates(
                 "command_preview": cmd,
                 "message": (
                     f"Linux package upgrades via {spec.name} require running as root. "
-                    "Igris never calls sudo, pkexec, or su silently; your approval was not consumed."
+                    "Igris never calls sudo, pkexec, or su silently; your approval was "
+                    "not consumed."
                 ),
             }
 
@@ -484,7 +579,10 @@ def run_linux_package_updates(
                 "started": False,
                 "scope": "linux_packages",
                 "package_manager": spec.name,
-                "message": "Approval ID is missing, unapproved, expired, already used, or does not match this package manager.",
+                "message": (
+                    "Approval ID is missing, unapproved, expired, already used, or "
+                    "does not match this package manager."
+                ),
             }
     finally:
         if owns_store:
@@ -501,7 +599,11 @@ def run_linux_package_updates(
         }
     lock_handle = None
     try:
-        resolved_lock = Path(lock_path) if lock_path else (get_config_dir() / app_updates.LOCK_FILE_NAME)
+        resolved_lock = (
+            Path(lock_path)
+            if lock_path
+            else (get_config_dir() / app_updates.LOCK_FILE_NAME)
+        )
         lock_handle = app_updates._acquire_file_lock(resolved_lock)
         if lock_handle is None:
             return {
@@ -515,7 +617,12 @@ def run_linux_package_updates(
 
         env = _minimal_linux_env(spec)
         app_updates._set_last_result(
-            {"status": "running", "started": True, "scope": "linux_packages", "package_manager": spec.name}
+            {
+                "status": "running",
+                "started": True,
+                "scope": "linux_packages",
+                "package_manager": spec.name,
+            }
         )
         start = time.monotonic()
         rc, stdout, stderr, timed_out = _run_exec(cmd, timeout_seconds, env, exec_fn)
@@ -523,12 +630,24 @@ def run_linux_package_updates(
         if timed_out:
             status = "timed_out"
             title = f"Linux updates timed out ({spec.name})"
-            body = f"{spec.name} upgrade exceeded {int(timeout_seconds)}s and its process group was stopped."
+            body = (
+                f"{spec.name}"
+                " upgrade exceeded "
+                f"{int(timeout_seconds)}"
+                "s and its process group was stopped."
+            )
             effective_rc = 124
             reboot_required = False
         else:
-            status, title, body, effective_rc, reboot_required = classify_linux_package_result(
-                spec, rc, stdout, stderr, is_check=False, check_reboot_marker=exec_fn is None
+            status, title, body, effective_rc, reboot_required = (
+                classify_linux_package_result(
+                    spec,
+                    rc,
+                    stdout,
+                    stderr,
+                    is_check=False,
+                    check_reboot_marker=exec_fn is None,
+                )
             )
 
         if publish_fn is not None:

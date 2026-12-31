@@ -3,16 +3,25 @@
 Each module in ``igris.functions`` owns one focused responsibility and can be
 edited, reviewed, and tested independently:
 
-| Functional unit       | Module                                     | Primary entry points |
-|-----------------------|--------------------------------------------|----------------------|
-| Rust policy bridge    | ``igris.functions.rust_bridge``            | ``validate_script_filename``, ``validate_script_entrypoint_arg``, ``validate_script_param_value``, ``sha256_bytes_hex``, ``classify_igris_command``, ``rust_backend_active`` |
-| Script procedures     | ``igris.functions.script_procedures``      | ``ScriptProcedure``, ``ScriptProcedureStore``, ``validate_procedure_payload`` |
-| Exact file operations | ``igris.functions.file_operations``        | ``create_file_exact``, ``edit_file_exact``, ``parse_direct_file_command`` |
-| Harmless dry runs     | ``igris.functions.dry_run``                | ``dry_run_app_updates``, ``dry_run_procedure`` |
-| Detached job runner   | ``igris.functions.job_runner``             | ``JobManager``, ``TERMINAL_STATUSES`` |
-| Native Windows toasts | ``igris.functions.windows_toast``          | ``ensure_desktop_app_identity``, ``query_user_notification_state``, ``send_native_toast`` |
-| Website blocker       | ``igris.functions.web_blocker``            | ``parse_web_block_request``, ``apply_web_block_change``, ``handle_web_block_command``, ``find_web_blocker_scripts`` |
-| Direct command router | ``igris.functions.command_router``         | ``handle_direct_command``, ``format_inventory_reply``, ``format_procedures_reply``, ``format_jobs_reply`` |
+- ``rust_bridge`` (``igris.functions.rust_bridge``): ``validate_script_filename``,
+  ``validate_script_entrypoint_arg``, ``validate_script_param_value``,
+  ``sha256_bytes_hex``, ``classify_igris_command``, ``rust_backend_active``
+- ``script_procedures`` (``igris.functions.script_procedures``): ``ScriptProcedure``,
+  ``ScriptProcedureStore``, ``validate_procedure_payload``
+- ``file_operations`` (``igris.functions.file_operations``): ``create_file_exact``,
+  ``edit_file_exact``, ``parse_direct_file_command``
+- ``dry_run`` (``igris.functions.dry_run``): ``dry_run_app_updates``,
+  ``dry_run_procedure``
+- ``job_runner`` (``igris.functions.job_runner``): ``JobManager``,
+  ``TERMINAL_STATUSES``
+- ``windows_toast`` (``igris.functions.windows_toast``):
+  ``ensure_desktop_app_identity``, ``query_user_notification_state``,
+  ``send_native_toast``
+- ``web_blocker`` (``igris.functions.web_blocker``): ``parse_web_block_request``,
+  ``apply_web_block_change``, ``handle_web_block_command``,
+  ``find_web_blocker_scripts``
+- ``command_router`` (``igris.functions.command_router``): ``handle_direct_command``,
+  ``format_inventory_reply``, ``format_procedures_reply``, ``format_jobs_reply``
 """
 
 from igris.functions.command_router import (
@@ -44,9 +53,15 @@ from igris.functions.script_procedures import (
     validate_procedure_payload,
 )
 from igris.functions.web_blocker import (
-    DEFAULT_HOSTS_PATH,
-    MARKER_PREFIX,
-    SUPPORTED_SCOPE,
+    DEFAULT_HOSTS_PATH as DEFAULT_HOSTS_PATH,
+)
+from igris.functions.web_blocker import (
+    MARKER_PREFIX as MARKER_PREFIX,
+)
+from igris.functions.web_blocker import (
+    SUPPORTED_SCOPE as SUPPORTED_SCOPE,
+)
+from igris.functions.web_blocker import (
     apply_web_block_change,
     find_web_blocker_scripts,
     handle_web_block_command,

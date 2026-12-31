@@ -195,7 +195,9 @@ def test_update_recovers_version_before_reinstall_and_preserves_user_files(
     user_file.write_text("preserve this\n")
     head = _git(clone, "rev-parse", "HEAD")
     active_venv = tmp_path / "managed environment"
-    monkeypatch.setattr("igris.cli.self_update_cmd.PROJECT_REPOSITORY", tagged_repo.as_uri())
+    monkeypatch.setattr(
+        "igris.cli.self_update_cmd.PROJECT_REPOSITORY", tagged_repo.as_uri()
+    )
     monkeypatch.setattr("igris.cli.self_update_cmd.sys.prefix", str(active_venv))
     rebuild_versions: list[str] = []
 
@@ -236,7 +238,9 @@ def test_update_does_not_merge_or_reinstall_diverged_checkout(
     _commit(clone, "local.txt", "local work\n")
     _commit(tagged_repo, "remote.txt", "upstream work\n")
     original_head = _git(clone, "rev-parse", "HEAD")
-    monkeypatch.setattr("igris.cli.self_update_cmd.PROJECT_REPOSITORY", tagged_repo.as_uri())
+    monkeypatch.setattr(
+        "igris.cli.self_update_cmd.PROJECT_REPOSITORY", tagged_repo.as_uri()
+    )
 
     def run(command, **kwargs):
         assert command[0] != "uv", "Failed Git update must not report a rebuilt package"

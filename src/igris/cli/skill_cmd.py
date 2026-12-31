@@ -13,7 +13,6 @@ from rich.table import Table
 from igris.core.config import load_config
 from igris.core.events import EventBus
 from igris.core.paths import get_config_dir
-from igris.skills.manager import SkillManager
 
 
 def _get_trace_store():
@@ -48,7 +47,9 @@ def _get_skill_paths() -> List[Path]:
     return paths
 
 
-def _get_manager(bus: EventBus | None = None) -> SkillManager:
+def _get_manager(bus: EventBus | None = None):
+    from igris.skills.manager import SkillManager
+
     mgr = SkillManager(bus=bus if bus is not None else EventBus())
     mgr.discover(paths=_get_skill_paths())
     return mgr
@@ -113,7 +114,7 @@ def info(skill_name: str):
     )
 
 
-def _skill_tool_names(mgr: SkillManager, skill_name: str) -> list[str]:
+def _skill_tool_names(mgr, skill_name: str) -> list[str]:
     """Collect only the tools needed by this pipeline and its nested skills."""
     names: list[str] = []
     visited: set[str] = set()
@@ -501,6 +502,8 @@ def remove(skill_name: str, yes: bool):
     name (or parsed manifest name) matches ``skill_name`` and deletes it.
     """
     console = Console()
+    from igris.skills.manager import SkillManager
+
     mgr = SkillManager(bus=EventBus())
     paths = mgr.find_installed_paths(skill_name, roots=_get_skill_paths())
     if not paths:
@@ -660,6 +663,8 @@ def discover(min_frequency: int, min_outcome: float, dry_run: bool) -> None:
         raise SystemExit(1)
 
     output_dir = _get_discovered_dir()
+    from igris.skills.manager import SkillManager
+
     mgr = SkillManager(bus=EventBus())
 
     if dry_run:

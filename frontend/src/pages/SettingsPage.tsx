@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { toast } from 'sonner';
 import { PersonalPreferences } from '../components/PersonalPreferences';
 import {
   Palette,
@@ -281,6 +282,7 @@ export function MemoryStatusRow({
 }
 
 export function SettingsPage() {
+  const assistantName = useAppStore((s) => s.assistantName);
   const settings = useAppStore((s) => s.settings);
   const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
   const timeZones = useMemo(listTimeZones, []);
@@ -428,6 +430,7 @@ export function SettingsPage() {
           if (data.version === 1) {
             localStorage.setItem('igris-conversations', JSON.stringify(data));
             useAppStore.getState().loadConversations();
+            useAppStore.getState().shareImportedConversations();
             showSaved();
           }
         } catch {}
@@ -438,16 +441,19 @@ export function SettingsPage() {
   };
 
   const [confirmClear, setConfirmClear] = useState(false);
-  const handleClear = () => {
+  const handleClear = async () => {
     if (!confirmClear) {
       setConfirmClear(true);
       setTimeout(() => setConfirmClear(false), 3000);
       return;
     }
-    localStorage.removeItem('igris-conversations');
-    useAppStore.getState().loadConversations();
     setConfirmClear(false);
-    showSaved();
+    try {
+      await useAppStore.getState().clearConversations();
+      showSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Igris could not clear chat history.');
+    }
   };
 
   return (
@@ -1028,6 +1034,7 @@ export function SettingsPage() {
                 <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Igris</span> is a local AI assistant for Windows and Linux.
               </p>
               <p>Build {__IGRIS_BUILD_VERSION__} · Maintained by Yashvant.</p>
+              <p>Assistant name {assistantName}. In chat, say “Rename yourself to Nova” to change it.</p>
               <div className="flex flex-wrap gap-3 mt-3 text-xs">
                 <a
                   href="https://github.com/myself-dominator/Igris-The-Personal-Assistant"

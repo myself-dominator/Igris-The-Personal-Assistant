@@ -26,7 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-PROJECT_REPOSITORY = "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+PROJECT_REPOSITORY = (
+    "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+)
 PROJECT_BRANCH = "Master"
 SUPPORTED_UPDATE_BRANCHES = frozenset({"Master", "Test"})
 _SOURCE_SPEC = f"git+{PROJECT_REPOSITORY}@{PROJECT_BRANCH}"

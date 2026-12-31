@@ -1,5 +1,6 @@
 //! Agents primitive — pluggable agent logic for queries, tool calls, memory.
 
+mod completion;
 pub mod helpers;
 pub mod loop_guard;
 pub mod monitor_operative;

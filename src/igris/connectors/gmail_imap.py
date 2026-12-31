@@ -380,7 +380,9 @@ class GmailIMAPConnector(BaseConnector):
             # safe while avoiding gaps after an interrupted backfill.
             criteria = ["UNSEEN"] if unread_only else ["ALL"]
             if unread_only and since is not None:
-                criteria.extend(("SINCE", (since - timedelta(days=1)).strftime("%d-%b-%Y")))
+                criteria.extend(
+                    ("SINCE", (since - timedelta(days=1)).strftime("%d-%b-%Y"))
+                )
             status, data = imap.uid("SEARCH", None, *criteria)
             if status != "OK" or not data or data[0] is None:
                 logger.error("IMAP UID SEARCH failed: %s", status)
@@ -456,7 +458,11 @@ class GmailIMAPConnector(BaseConnector):
                 to = _decode_header(msg.get("To", ""))
                 body = _extract_text_body(msg)
                 timestamp = _parse_date(msg)
-                if unread_only and since is not None and timestamp.astimezone() < since.astimezone():
+                if (
+                    unread_only
+                    and since is not None
+                    and timestamp.astimezone() < since.astimezone()
+                ):
                     index += 1
                     continue
                 uid_text = message_uid.decode("ascii", errors="replace")

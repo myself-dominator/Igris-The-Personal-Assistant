@@ -12,9 +12,9 @@ use crate::utils::strip_think_tags;
 use igris_core::{AgentContext, AgentResult, IgrisError, ToolResult};
 use igris_tools::executor::ToolExecutor;
 use regex::Regex;
-use rig::agent::AgentBuilder;
-use rig::completion::message::Message as RigMessage;
-use rig::completion::request::{Chat, CompletionModel};
+use crate::completion::{AgentCompletion, text_history};
+use igris_core::Message;
+use igris_engine::completion::CompletionModel;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -150,7 +150,7 @@ fn build_system_prompt(config: &MonitorConfig, tool_list: &str) -> String {
 /// `NativeReActAgent`) augmented with strategy-driven observation
 /// compression, memory extraction, and task decomposition.
 pub struct MonitorOperativeAgent<M: CompletionModel> {
-    agent: rig::agent::Agent<M>,
+    agent: AgentCompletion<M>,
     executor: Arc<ToolExecutor>,
     max_turns: usize,
     config: MonitorConfig,
@@ -167,10 +167,7 @@ impl<M: CompletionModel> MonitorOperativeAgent<M> {
         let tool_list = executor.list_tools().join(", ");
         let system_prompt = build_system_prompt(&config, &tool_list);
 
-        let agent = AgentBuilder::new(model)
-            .preamble(&system_prompt)
-            .temperature(temperature)
-            .build();
+        let agent = AgentCompletion::new(model, &system_prompt, temperature);
 
         Self {
             agent,
@@ -297,23 +294,7 @@ impl<M: CompletionModel + 'static> OjAgent for MonitorOperativeAgent<M> {
         input: &str,
         context: Option<&AgentContext>,
     ) -> Result<AgentResult, IgrisError> {
-        let mut history: Vec<RigMessage> = context
-            .map(|ctx| {
-                ctx.conversation
-                    .messages
-                    .iter()
-                    .filter_map(|m| match m.role {
-                        igris_core::Role::User => {
-                            Some(RigMessage::user(&m.content))
-                        }
-                        igris_core::Role::Assistant => {
-                            Some(RigMessage::assistant(&m.content))
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut history = text_history(context);
 
         let mut all_tool_results: Vec<ToolResult> = Vec::new();
         let mut guard = LoopGuard::default();
@@ -325,7 +306,7 @@ impl<M: CompletionModel + 'static> OjAgent for MonitorOperativeAgent<M> {
         for turn in 1..=self.max_turns {
             let response = self
                 .agent
-                .chat(&current_input, history.clone())
+                .chat(&current_input, &history)
                 .await
                 .map_err(|e| {
                     IgrisError::Agent(igris_core::error::AgentError::Execution(
@@ -378,7 +359,7 @@ impl<M: CompletionModel + 'static> OjAgent for MonitorOperativeAgent<M> {
                 // Compress observation according to strategy
                 let compressed = self.compress_observation(&tool_result.content);
 
-                history.push(RigMessage::assistant(&text));
+                history.push(Message::assistant(&text));
                 current_input = format!("Observation: {compressed}");
 
                 all_tool_results.push(tool_result);
@@ -412,8 +393,8 @@ impl<M: CompletionModel + 'static> OjAgent for MonitorOperativeAgent<M> {
 mod tests {
     use super::*;
 
-    use igris_engine::rig_adapter::RigModelAdapter;
-    type MonitorAgent = MonitorOperativeAgent<RigModelAdapter<igris_engine::Engine>>;
+    use igris_engine::completion::EngineCompletion;
+    type MonitorAgent = MonitorOperativeAgent<EngineCompletion<igris_engine::Engine>>;
 
     #[test]
     fn test_parse_action() {

@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS background_jobs (
     finished_at TEXT,
     updated_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_background_jobs_created ON background_jobs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_background_jobs_created ON background_jobs (created_at
+    DESC);
 CREATE INDEX IF NOT EXISTS idx_background_jobs_status ON background_jobs (status);
 """
 
@@ -102,9 +103,13 @@ class JobManager:
         broadcast_fn: Optional[Callable[[str, Dict[str, Any]], None]] = None,
         notify_fn: Optional[Callable[..., Optional[Dict[str, Any]]]] = None,
     ) -> None:
-        self._db_path = Path(db_path) if db_path is not None else (get_config_dir() / JOBS_DB_NAME)
+        self._db_path = (
+            Path(db_path) if db_path is not None else (get_config_dir() / JOBS_DB_NAME)
+        )
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False, timeout=15.0)
+        self._conn = sqlite3.connect(
+            str(self._db_path), check_same_thread=False, timeout=15.0
+        )
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._closed = False
@@ -139,15 +144,24 @@ class JobManager:
         now = _now_iso()
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, title, side_effect FROM background_jobs WHERE status IN ('queued', 'running')"
+                (
+                    "SELECT id, title, side_effect FROM background_jobs WHERE status "
+                    "IN ('queued', 'running')"
+                )
             ).fetchall()
             if not rows:
                 return 0
             for row in rows:
                 msg = (
-                    "Server restarted before completion; uncertain side effects were not retried automatically."
+                    (
+                        "Server restarted before completion; uncertain side effects "
+                        "were not retried automatically."
+                    )
                     if row["side_effect"] != "safe"
-                    else "Server restarted before this job finished; re-run it if still needed."
+                    else (
+                        "Server restarted before this job finished; re-run it if still "
+                        "needed."
+                    )
                 )
                 self._conn.execute(
                     """
@@ -249,7 +263,8 @@ class JobManager:
                 raise RuntimeError("JobManager is closed.")
             self._conn.execute(
                 """
-                INSERT INTO background_jobs (id, kind, title, status, side_effect, payload_json, message, created_at, updated_at)
+                INSERT INTO background_jobs (id, kind, title, status, side_effect,
+                    payload_json, message, created_at, updated_at)
                 VALUES (?, ?, ?, 'queued', ?, ?, 'Queued in background.', ?, ?)
                 """,
                 (job_id, kind, title, side_effect, json.dumps(payload or {}), now, now),
@@ -284,7 +299,9 @@ class JobManager:
                     self._threads.pop(job_id, None)
                 return
 
-            self._update_job(job_id, status="running", message="Running in background.", started=True)
+            self._update_job(
+                job_id, status="running", message="Running in background.", started=True
+            )
             notif_id: Optional[str] = None
             try:
                 result = work_fn(cancel_event) or {}
@@ -319,7 +336,11 @@ class JobManager:
                         if final_status == "failed"
                         else (str(result.get("error")) if result.get("error") else None)
                     )
-                if notify_on_complete and self._notify_fn is not None and not _already_cancelled():
+                if (
+                    notify_on_complete
+                    and self._notify_fn is not None
+                    and not _already_cancelled()
+                ):
                     try:
                         notif = self._notify_fn(
                             title=f"{title}: {final_status.replace('_', ' ')}",
@@ -346,7 +367,11 @@ class JobManager:
                 if _already_cancelled():
                     return
                 err = f"{type(exc).__name__}: {exc}"
-                if notify_on_complete and self._notify_fn is not None and not _already_cancelled():
+                if (
+                    notify_on_complete
+                    and self._notify_fn is not None
+                    and not _already_cancelled()
+                ):
                     try:
                         notif = self._notify_fn(
                             title=f"{title}: failed",
@@ -373,13 +398,17 @@ class JobManager:
                     self._cancel_events.pop(job_id, None)
                     self._threads.pop(job_id, None)
 
-        thread = threading.Thread(target=_runner, name=f"igris-job-{job_id[:8]}", daemon=True)
+        thread = threading.Thread(
+            target=_runner, name=f"igris-job-{job_id[:8]}", daemon=True
+        )
         with self._lock:
             self._threads[job_id] = thread
         thread.start()
         return queued
 
-    def wait_for_job(self, job_id: str, timeout: float = 10.0) -> Optional[Dict[str, Any]]:
+    def wait_for_job(
+        self, job_id: str, timeout: float = 10.0
+    ) -> Optional[Dict[str, Any]]:
         with self._lock:
             t = self._threads.get(job_id)
         if t is not None:
@@ -392,7 +421,11 @@ class JobManager:
                 "SELECT status FROM background_jobs WHERE id = ?", (job_id,)
             ).fetchone()
             if row is None:
-                return {"ok": False, "status": "not_found", "message": f"No job with id {job_id}."}
+                return {
+                    "ok": False,
+                    "status": "not_found",
+                    "message": f"No job with id {job_id}.",
+                }
             current_status = row["status"]
             if current_status in TERMINAL_STATUSES:
                 return {
@@ -409,7 +442,12 @@ class JobManager:
             message="Cancellation requested by user.",
             finished=True,
         )
-        return {"ok": True, "status": "cancelled", "job": updated, "message": f"Cancelled job {job_id}."}
+        return {
+            "ok": True,
+            "status": "cancelled",
+            "job": updated,
+            "message": f"Cancelled job {job_id}.",
+        }
 
 
 __all__ = ["JOBS_DB_NAME", "JobManager", "TERMINAL_STATUSES"]

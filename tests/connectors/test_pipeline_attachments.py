@@ -161,3 +161,31 @@ def test_no_attachments_no_regression(
     # No blobs should be stored
     rows = att_store._conn.execute("SELECT COUNT(*) FROM attachments").fetchone()
     assert rows[0] == 0
+
+
+def test_pdf_attachment_indexed(
+    pipeline: IngestionPipeline, store: KnowledgeStore
+) -> None:
+    """Ingesting a doc with an application/pdf attachment indexes its text via pypdf."""
+    from tests.tools.test_pdf_tool import build_test_pdf
+
+    pdf_bytes = build_test_pdf(["Quarterly PDF summary: revenue rose 12 percent."])
+    att = Attachment(
+        filename="summary.pdf",
+        mime_type="application/pdf",
+        size_bytes=len(pdf_bytes),
+        content=pdf_bytes,
+    )
+    doc = _make_doc(
+        doc_id="doc:att:pdf:001",
+        content="See attached PDF summary.",
+        title="PDF Summary Email",
+        attachments=[att],
+    )
+
+    n = pipeline.ingest([doc])
+    assert n >= 2
+    results = store.retrieve("revenue rose 12 percent", top_k=5)
+    assert len(results) >= 1
+    pdf_results = [r for r in results if r.metadata.get("attachment") == "summary.pdf"]
+    assert len(pdf_results) >= 1

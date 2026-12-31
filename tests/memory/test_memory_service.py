@@ -62,7 +62,12 @@ def test_explicit_memory_persists_without_an_extraction_model(tmp_path):
         svc.remember_fact("My password is fixture-only")
 
     reopened = _service(tmp_path, extractor)
-    recalled = inject_context("What is my project called?", [Message(role=Role.USER, content="What is my project called?")], None, facts=reopened.list_facts())
+    recalled = inject_context(
+        "What is my project called?",
+        [Message(role=Role.USER, content="What is my project called?")],
+        None,
+        facts=reopened.list_facts(),
+    )
     assert "Cedar" in recalled[0].text
     assert reopened.list_facts()[0].trust == "trusted"
     assert not extractor.calls
@@ -445,7 +450,12 @@ def test_memory_service_syncs_clean_facts_to_memory_backend(tmp_path):
     svc.start()
     try:
         assert svc.submit("Call yourself Igris", "Got it") is True
-        assert _wait_until(lambda: "memory:facts" in backend.sources and len(backend.sources["memory:facts"]) == 1)
+        assert _wait_until(
+            lambda: (
+                "memory:facts" in backend.sources
+                and len(backend.sources["memory:facts"]) == 1
+            )
+        )
         synced = backend.sources["memory:facts"]
         assert synced[0][0] == "Assistant name is Igris"
         assert synced[0][1]["trust"] == "auto"

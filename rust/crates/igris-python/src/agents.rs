@@ -5,12 +5,12 @@
 use crate::core::PyAgentResult;
 use crate::RUNTIME;
 use igris_agents::OjAgent;
-use igris_engine::rig_adapter::RigModelAdapter;
+use igris_engine::completion::EngineCompletion;
 use igris_engine::Engine;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
-type DefaultAdapter = RigModelAdapter<Engine>;
+type DefaultAdapter = EngineCompletion<Engine>;
 
 enum AgentEnum {
     Simple(igris_agents::SimpleAgent<DefaultAdapter>),
@@ -67,7 +67,7 @@ fn make_adapter(engine_key: &str, host: Option<&str>, model: &str) -> PyResult<D
     }
     let engine = igris_engine::get_engine_static(&config, Some(engine_key))
         .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
-    Ok(RigModelAdapter::new(Arc::new(engine), model.to_string()))
+    Ok(EngineCompletion::new(Arc::new(engine), model.to_string()))
 }
 
 #[pyclass(name = "SimpleAgent")]

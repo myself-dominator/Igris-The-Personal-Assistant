@@ -38,7 +38,9 @@ WHATSAPP_KIND = "whatsapp_sender"
 INSTAGRAM_KIND = "instagram_sender"
 BRIDGE_KINDS = frozenset({WHATSAPP_KIND, INSTAGRAM_KIND})
 
-ALLOWED_INGEST_KEYS = frozenset({"app_id", "app_name", "title", "sender", "event_id", "timestamp"})
+ALLOWED_INGEST_KEYS = frozenset(
+    {"app_id", "app_name", "title", "sender", "event_id", "timestamp"}
+)
 ALLOWED_STATUS_STATES = frozenset(
     {
         "supported_ready",
@@ -176,9 +178,13 @@ def _classify_app(app_id: str, app_name: str) -> Tuple[Optional[str], Optional[s
         return None, "unattributable_browser_notification"
     # Require anchored official native package identity OR exact display name
     # (when no conflicting app_id is present) so spoofed apps cannot inject alerts.
-    if combined_id in _WHATSAPP_AUMI_EXACT or combined_id.startswith(_WHATSAPP_AUMI_PREFIXES):
+    if combined_id in _WHATSAPP_AUMI_EXACT or combined_id.startswith(
+        _WHATSAPP_AUMI_PREFIXES
+    ):
         return WHATSAPP_KIND, None
-    if combined_id in _INSTAGRAM_AUMI_EXACT or combined_id.startswith(_INSTAGRAM_AUMI_PREFIXES):
+    if combined_id in _INSTAGRAM_AUMI_EXACT or combined_id.startswith(
+        _INSTAGRAM_AUMI_PREFIXES
+    ):
         return INSTAGRAM_KIND, None
     if not combined_id and combined_name in _WHATSAPP_DISPLAY_NAMES:
         return WHATSAPP_KIND, None
@@ -193,14 +199,18 @@ def classify_and_sanitize_notification(
     app_name: str = "",
     title: str = "",
 ) -> Tuple[str, Optional[str], Optional[str]]:
-    """Return ``(status, watch_kind, sender_label)`` without inspecting message bodies."""
+    "Return ``(status, watch_kind, sender_label)`` without inspecting message bodies."
     kind, app_err = _classify_app(app_id, app_name)
     if kind is None:
         return app_err or "unsupported_app", None, None
 
     sender = _sanitize_sender_label(title)
     norm = sender.casefold()
-    if not sender or norm in _GENERIC_HIDDEN_TITLES or _GENERIC_COUNT_RE.fullmatch(norm):
+    if (
+        not sender
+        or norm in _GENERIC_HIDDEN_TITLES
+        or _GENERIC_COUNT_RE.fullmatch(norm)
+    ):
         return "unattributable_hidden_preview", kind, None
 
     return "attributable", kind, sender
@@ -236,24 +246,28 @@ def record_bridge_heartbeat(
 ) -> Dict[str, Any]:
     """Persist non-secret Windows bridge availability state in ``TaskStore``."""
     safe_state = state if state in ALLOWED_STATUS_STATES else "bridge_not_running"
-    safe_apps = [
-        app for app in (apps_seen or []) if app in {"whatsapp", "instagram"}
-    ]
+    safe_apps = [app for app in (apps_seen or []) if app in {"whatsapp", "instagram"}]
     record = {
         "state": safe_state,
         "detail": _sanitize_sender_label(detail)[:160],
         "apps_seen": sorted(set(safe_apps)),
-        "updated_at": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
+        "updated_at": (now or datetime.now(timezone.utc))
+        .astimezone(timezone.utc)
+        .isoformat(),
     }
     store.set_state("notification_bridge_state", json.dumps(record))
     return record
 
 
-def get_bridge_status(store: TaskStore, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+def get_bridge_status(
+    store: TaskStore, *, now: Optional[datetime] = None
+) -> Dict[str, Any]:
     """Return non-secret bridge capability, consent, and delivery status."""
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     config = _read_bridge_config()
-    token_configured = isinstance(config.get("token"), str) and len(config.get("token", "")) >= 32
+    token_configured = (
+        isinstance(config.get("token"), str) and len(config.get("token", "")) >= 32
+    )
     notify_all = bool(config.get("notify_all_senders", False))
 
     raw_state = store.get_state("notification_bridge_state", "") or ""
@@ -274,7 +288,9 @@ def get_bridge_status(store: TaskStore, *, now: Optional[datetime] = None) -> Di
             updated_dt = datetime.fromisoformat(updated_raw.replace("Z", "+00:00"))
             if updated_dt.tzinfo is None:
                 updated_dt = updated_dt.replace(tzinfo=timezone.utc)
-            fresh = (current - updated_dt).total_seconds() <= BRIDGE_HEARTBEAT_STALE_SECONDS
+            fresh = (
+                current - updated_dt
+            ).total_seconds() <= BRIDGE_HEARTBEAT_STALE_SECONDS
         except ValueError:
             fresh = False
 
@@ -285,7 +301,8 @@ def get_bridge_status(store: TaskStore, *, now: Optional[datetime] = None) -> Di
         effective = "bridge_not_running"
         detail = (
             "Packaged Windows notification bridge is not currently reporting. "
-            "Register the sparse package in deploy/windows/notification-bridge and grant consent once."
+            "Register the sparse package in deploy/windows/notification-bridge and "
+            "grant consent once."
         )
     else:
         effective = state if state in ALLOWED_STATUS_STATES else "bridge_not_running"
@@ -331,12 +348,20 @@ def ingest_sender_event(
             apps_seen=["whatsapp" if kind == WHATSAPP_KIND else "instagram"],
             now=now,
         )
-        return {"accepted": False, "status": "unattributable_hidden_preview", "alerted": False}
+        return {
+            "accepted": False,
+            "status": "unattributable_hidden_preview",
+            "alerted": False,
+        }
     if classification != "attributable" or kind is None or sender is None:
         return {"accepted": False, "status": classification, "alerted": False}
 
     event_id_raw = str(clean.get("event_id") or "").strip()
-    if not event_id_raw or len(event_id_raw) > _MAX_EVENT_ID_LEN or any(ord(ch) < 0x20 for ch in event_id_raw):
+    if (
+        not event_id_raw
+        or len(event_id_raw) > _MAX_EVENT_ID_LEN
+        or any(ord(ch) < 0x20 for ch in event_id_raw)
+    ):
         return {"accepted": False, "status": "invalid_event_id", "alerted": False}
 
     published_at = _parse_event_timestamp(clean.get("timestamp"))
@@ -355,7 +380,8 @@ def ingest_sender_event(
     matches = [
         w
         for w in store.list_activity_watches()
-        if w["kind"] == kind and " ".join(str(w["target"]).casefold().split()) == norm_sender
+        if w["kind"] == kind
+        and " ".join(str(w["target"]).casefold().split()) == norm_sender
     ]
     watch = matches[0] if matches else None
 

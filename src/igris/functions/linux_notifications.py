@@ -17,12 +17,25 @@ def send_linux_notification(title: str, body: str) -> dict[str, object]:
         return {"enabled": False, "status": "notify_send_unavailable"}
     try:
         result = subprocess.run(
-            [executable, "--app-name=Igris", "--hint=boolean:suppress-sound:true", "--", title[:120], escape(body[:240])],
-            check=False, stdin=subprocess.DEVNULL, capture_output=True, timeout=4,
+            [
+                executable,
+                "--app-name=Igris",
+                "--hint=boolean:suppress-sound:true",
+                "--",
+                title[:120],
+                escape(body[:240]),
+            ],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=4,
         )
     except (OSError, subprocess.SubprocessError):
         return {"enabled": True, "status": "error"}
-    return {"enabled": True, "status": "delivered_native" if result.returncode == 0 else "error"}
+    return {
+        "enabled": True,
+        "status": "delivered_native" if result.returncode == 0 else "error",
+    }
 
 
 def linux_playback_is_idle() -> bool:
@@ -31,8 +44,11 @@ def linux_playback_is_idle() -> bool:
         return False
     try:
         result = subprocess.run(
-            [executable, "--format=json", "list", "sink-inputs"], check=True,
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=2,
+            [executable, "--format=json", "list", "sink-inputs"],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=2,
         )
         streams = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -53,8 +69,10 @@ def play_linux_notification(wav: bytes) -> bool:
             if not linux_playback_is_idle():
                 return False
             result = subprocess.run(
-                [executable, "--client-name=Igris", audio.name], stdin=subprocess.DEVNULL,
-                capture_output=True, timeout=120,
+                [executable, "--client-name=Igris", audio.name],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=120,
             )
             return result.returncode == 0
     except (OSError, subprocess.SubprocessError):

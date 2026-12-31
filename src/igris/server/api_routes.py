@@ -319,7 +319,10 @@ def memory_items(request: Request, limit: int = 200):
                         "id": f"fact:{idx}:{abs(hash(text))}",
                         "content": text,
                         "source": str(getattr(fact, "source", "") or "auto"),
-                        "metadata": {"trust": getattr(fact, "trust", "auto"), "kind": "fact"},
+                        "metadata": {
+                            "trust": getattr(fact, "trust", "auto"),
+                            "kind": "fact",
+                        },
                         "created_at": float(getattr(fact, "created_at", 0.0) or 0.0),
                     }
                 )
@@ -365,10 +368,16 @@ def memory_update_item(doc_id: str, req: MemoryUpdateRequest, request: Request):
             if existing:
                 old_text = str(existing.get("content") or "").strip()
 
-    if old_text and memory_service is not None and callable(getattr(memory_service, "update_fact", None)):
+    if (
+        old_text
+        and memory_service is not None
+        and callable(getattr(memory_service, "update_fact", None))
+    ):
         if memory_service.update_fact(old_text, clean):
             # Look up the re-synced backend item when available
-            if backend is not None and callable(getattr(backend, "list_documents", None)):
+            if backend is not None and callable(
+                getattr(backend, "list_documents", None)
+            ):
                 for doc in backend.list_documents(limit=50):
                     if str(doc.get("content") or "").strip().lower() == clean.lower():
                         return {"status": "updated", "item": doc}
@@ -1194,19 +1203,34 @@ async def transcribe_speech(request: Request):
     pending = getattr(request.app.state, "speech_transcription_task", None)
     if pending is not None and not pending.done():
         raise HTTPException(
-            status_code=503, detail="Speech is still processing the previous recording. Please try again shortly.",
+            status_code=503,
+            detail=(
+                "Speech is still processing the previous recording. Please try again "
+                "shortly."
+            ),
         )
-    job = asyncio.create_task(asyncio.to_thread(
-        backend.transcribe, audio_bytes, format=ext, language=language or None, **extra,
-    ))
+    job = asyncio.create_task(
+        asyncio.to_thread(
+            backend.transcribe,
+            audio_bytes,
+            format=ext,
+            language=language or None,
+            **extra,
+        )
+    )
     request.app.state.speech_transcription_task = job
     # Native inference cannot be interrupted by cancelling its asyncio wrapper.
     # Keep tracking it so subsequent requests cannot queue behind a stuck worker.
     job.add_done_callback(lambda done: None if done.cancelled() else done.exception())
     try:
-        result = await asyncio.wait_for(asyncio.shield(job), timeout=_TRANSCRIPTION_TIMEOUT_SECONDS)
+        result = await asyncio.wait_for(
+            asyncio.shield(job), timeout=_TRANSCRIPTION_TIMEOUT_SECONDS
+        )
     except asyncio.TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="Speech transcription timed out. Try a shorter recording.") from exc
+        raise HTTPException(
+            status_code=504,
+            detail="Speech transcription timed out. Try a shorter recording.",
+        ) from exc
     except Exception as exc:
         logger.exception("Speech transcription failed")
         raise HTTPException(
@@ -1298,7 +1322,9 @@ async def _resolve_tts_backend(request: Request):
                     if candidate.health():
                         return candidate
                 except Exception:
-                    logger.debug("VoiceStudio TTS unavailable; falling back", exc_info=True)
+                    logger.debug(
+                        "VoiceStudio TTS unavailable; falling back", exc_info=True
+                    )
                 return get_tts_backend("kokoro", attempted={"voicestudio"})
             return get_tts_backend(preferred)
 
@@ -1360,8 +1386,14 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             status_code=501, detail="No text-to-speech backend available"
         )
 
-    if body.personal and getattr(backend, "backend_id", "") not in {"kokoro", "voicestudio"}:
-        raise HTTPException(status_code=503, detail="Local speech backend (Kokoro or VoiceStudio) is unavailable.")
+    if body.personal and getattr(backend, "backend_id", "") not in {
+        "kokoro",
+        "voicestudio",
+    }:
+        raise HTTPException(
+            status_code=503,
+            detail="Local speech backend (Kokoro or VoiceStudio) is unavailable.",
+        )
     voice_id, speed = _tts_voice_and_speed(request, backend)
     if body.voice_id:
         voice_id = body.voice_id
@@ -1379,10 +1411,14 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
         )
     except Exception as exc:
         if getattr(backend, "backend_id", "") == "voicestudio":
-            logger.warning("VoiceStudio synthesis failed; attempting local Kokoro fallback")
+            logger.warning(
+                "VoiceStudio synthesis failed; attempting local Kokoro fallback"
+            )
             from igris.speech._tts_discovery import default_voice_for, get_tts_backend
 
-            fallback = await asyncio.to_thread(get_tts_backend, "kokoro", attempted={"voicestudio"})
+            fallback = await asyncio.to_thread(
+                get_tts_backend, "kokoro", attempted={"voicestudio"}
+            )
             if fallback is not None and getattr(fallback, "backend_id", "") == "kokoro":
                 fallback_voice = default_voice_for("kokoro")
                 try:
@@ -1400,20 +1436,31 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
                     if body.personal:
                         raise HTTPException(
                             status_code=503,
-                            detail="Local speech backend (Kokoro or VoiceStudio) is unavailable.",
+                            detail=(
+                                "Local speech backend (Kokoro or VoiceStudio) is "
+                                "unavailable."
+                            ),
                         ) from fb_exc
-                    raise HTTPException(status_code=500, detail="Speech synthesis failed") from fb_exc
+                    raise HTTPException(
+                        status_code=500, detail="Speech synthesis failed"
+                    ) from fb_exc
             elif body.personal:
                 raise HTTPException(
                     status_code=503,
-                    detail="Local speech backend (Kokoro or VoiceStudio) is unavailable.",
+                    detail=(
+                        "Local speech backend (Kokoro or VoiceStudio) is unavailable."
+                    ),
                 ) from exc
             else:
                 logger.exception("Speech synthesis failed")
-                raise HTTPException(status_code=500, detail="Speech synthesis failed") from exc
+                raise HTTPException(
+                    status_code=500, detail="Speech synthesis failed"
+                ) from exc
         else:
             logger.exception("Speech synthesis failed")
-            raise HTTPException(status_code=500, detail="Speech synthesis failed") from exc
+            raise HTTPException(
+                status_code=500, detail="Speech synthesis failed"
+            ) from exc
 
     headers = {
         "X-Voice-Id": result.voice_id or voice_id,

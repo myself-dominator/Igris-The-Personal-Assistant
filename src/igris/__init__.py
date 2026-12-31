@@ -15,7 +15,9 @@ try:
 except PackageNotFoundError:  # pragma: no cover — uninstalled source tree
     __version__ = "0.0.0+unknown"
 
-__build_version__ = files(__name__).joinpath("VERSION").read_text(encoding="utf-8").strip()
+__build_version__ = (
+    files(__name__).joinpath("VERSION").read_text(encoding="utf-8").strip()
+)
 
 __all__ = ["Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder", "__version__"]
 

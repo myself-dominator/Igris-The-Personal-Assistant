@@ -20,6 +20,7 @@ from igris.server.analytics_routes import (
     router as analytics_router,
 )
 from igris.server.api_routes import include_all_routes
+from igris.server.chat_history import router as chat_history_router
 from igris.server.companion import router as companion_router
 from igris.server.comparison import comparison_router
 from igris.server.connectors_router import create_connectors_router
@@ -509,7 +510,9 @@ def create_app(
         app.state.procedure_store = ScriptProcedureStore()
         app.state.job_manager = JobManager(
             broadcast_fn=broadcast_task_event,
-            notify_fn=personal_service.publish_script_result_notification if personal_service is not None else None,
+            notify_fn=personal_service.publish_script_result_notification
+            if personal_service is not None
+            else None,
         )
 
         @app.on_event("shutdown")
@@ -530,6 +533,7 @@ def create_app(
     app.include_router(create_digest_router())
     app.include_router(create_tasks_router())
     app.include_router(companion_router)
+    app.include_router(chat_history_router)
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)

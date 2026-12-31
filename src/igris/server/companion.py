@@ -33,7 +33,10 @@ class PairingRequest(BaseModel):
 
 def _is_pc(request: Request) -> bool:
     try:
-        local_peer = request.client is not None and ipaddress.ip_address(request.client.host).is_loopback
+        local_peer = (
+            request.client is not None
+            and ipaddress.ip_address(request.client.host).is_loopback
+        )
     except ValueError:
         return False
     return local_peer and request.url.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -56,7 +59,9 @@ def _require_pc_key(request: Request) -> None:
     if expected:
         scheme, _, presented = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not _api_keys_match(presented, expected):
-            raise HTTPException(401, "Set the local server key in Igris Settings first.")
+            raise HTTPException(
+                401, "Set the local server key in Igris Settings first."
+            )
 
 
 def _digest(value: str) -> str:
@@ -81,11 +86,15 @@ def _open_store(*, create: bool = False) -> sqlite3.Connection:
     if create:
         with connection:
             connection.execute(
-                "CREATE TABLE IF NOT EXISTS code (id INTEGER PRIMARY KEY CHECK (id = 1),"
+                "CREATE TABLE IF NOT EXISTS code (id INTEGER PRIMARY KEY CHECK (id = "
+                "1),"
                 " digest TEXT NOT NULL, expires INTEGER NOT NULL)"
             )
             connection.execute(
-                "CREATE TABLE IF NOT EXISTS device (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL)"
+                (
+                    "CREATE TABLE IF NOT EXISTS device (digest TEXT PRIMARY KEY, "
+                    "expires INTEGER NOT NULL)"
+                )
             )
     return connection
 
@@ -106,10 +115,13 @@ def _is_paired(request: Request) -> bool:
         return False
     try:
         with closing(_open_store()) as connection:
-            return connection.execute(
-                "SELECT 1 FROM device WHERE digest = ? AND expires > ?",
-                (_digest(token), int(time.time())),
-            ).fetchone() is not None
+            return (
+                connection.execute(
+                    "SELECT 1 FROM device WHERE digest = ? AND expires > ?",
+                    (_digest(token), int(time.time())),
+                ).fetchone()
+                is not None
+            )
     except HTTPException:
         return False
 
@@ -117,7 +129,11 @@ def _is_paired(request: Request) -> bool:
 @router.get("/session")
 def companion_session(request: Request) -> JSONResponse:
     return JSONResponse(
-        {"pc": _is_pc(request), "paired": _is_paired(request), "https": request.url.scheme == "https"},
+        {
+            "pc": _is_pc(request),
+            "paired": _is_paired(request),
+            "https": request.url.scheme == "https",
+        },
         headers=_PRIVATE,
     )
 
@@ -157,8 +173,13 @@ def redeem_code(body: PairingRequest, request: Request) -> JSONResponse:
 
     response = JSONResponse({"paired": True}, headers=_PRIVATE)
     response.set_cookie(
-        _COOKIE, token, path="/companion", secure=True, httponly=True,
-        samesite="strict", max_age=_SESSION_SECONDS,
+        _COOKIE,
+        token,
+        path="/companion",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+        max_age=_SESSION_SECONDS,
     )
     return response
 
@@ -187,7 +208,11 @@ def companion_activity(request: Request) -> JSONResponse:
                 for item in store.list_active()[:15]
             ],
             "notifications": [
-                {"title": item["title"], "kind": item["kind"], "created_at": item["created_at"]}
+                {
+                    "title": item["title"],
+                    "kind": item["kind"],
+                    "created_at": item["created_at"],
+                }
                 for item in store.list_notifications(limit=15)
             ],
             "jobs": [

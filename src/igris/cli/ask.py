@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json as json_mod
 import logging
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -867,16 +868,23 @@ def ask(
             console.print(f"[red]Could not read image {_img_path}: {exc}[/red]")
             sys.exit(1)
     if capture_screen:
+        _shot: str | None = None
         try:
             from igris.cli._screen import capture_screen_to_temp
 
             _shot = capture_screen_to_temp()
             with open(_shot, "rb") as _fh:
                 image_b64.append(base64.b64encode(_fh.read()).decode("ascii"))
-            logger.debug("Captured screen to %s", _shot)
+            logger.debug("Captured screen (temp file removed after encoding)")
         except Exception as exc:  # noqa: BLE001
             console.print(f"[red]Screen capture failed:[/red] {exc}")
             sys.exit(1)
+        finally:
+            if _shot:
+                try:
+                    os.unlink(_shot)
+                except OSError:
+                    pass
 
     wall_start = time.monotonic() if enable_profile else None
 

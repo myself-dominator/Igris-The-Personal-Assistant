@@ -65,7 +65,9 @@ class ScriptProcedure:
         data = asdict(self)
         data["aliases"] = list(self.aliases)
         data["required_params"] = list(self.required_params)
-        data["requires_approval"] = self.risk != "safe" and not self.delegate_app_updates
+        data["requires_approval"] = (
+            self.risk != "safe" and not self.delegate_app_updates
+        )
         return data
 
     def to_reviewed_option(self) -> ReviewedScriptOption:
@@ -83,7 +85,9 @@ class ScriptProcedure:
         )
 
 
-def validate_procedure_payload(raw: Dict[str, Any], *, default_root: Path = DEFAULT_SCRIPTS_ROOT) -> ScriptProcedure:
+def validate_procedure_payload(
+    raw: Dict[str, Any], *, default_root: Path = DEFAULT_SCRIPTS_ROOT
+) -> ScriptProcedure:
     """Validate and normalize an editable procedure definition."""
     script_name = str(raw.get("script_name") or "").strip()
     if not validate_script_filename(script_name):
@@ -93,7 +97,14 @@ def validate_procedure_payload(raw: Dict[str, Any], *, default_root: Path = DEFA
     if not _PROC_ID_RE.fullmatch(option_id):
         raise ValueError(f"Invalid option_id: {option_id!r}")
 
-    proc_id = str(raw.get("procedure_id") or f"{Path(script_name).stem.lower().replace(' ', '_')}_{option_id}").strip().casefold()
+    proc_id = (
+        str(
+            raw.get("procedure_id")
+            or f"{Path(script_name).stem.lower().replace(' ', '_')}_{option_id}"
+        )
+        .strip()
+        .casefold()
+    )
     if not _PROC_ID_RE.fullmatch(proc_id):
         raise ValueError(f"Invalid procedure_id: {proc_id!r}")
 
@@ -103,11 +114,15 @@ def validate_procedure_payload(raw: Dict[str, Any], *, default_root: Path = DEFA
 
     entrypoint_arg = str(raw.get("entrypoint_arg") or "").strip()
     if not validate_script_entrypoint_arg(entrypoint_arg):
-        raise ValueError(f"Invalid entrypoint_arg (expected --igris-<slug>): {entrypoint_arg!r}")
+        raise ValueError(
+            f"Invalid entrypoint_arg (expected --igris-<slug>): {entrypoint_arg!r}"
+        )
 
     reviewed_sha256 = str(raw.get("reviewed_sha256") or "").strip().casefold()
     if not _SHA256_RE.fullmatch(reviewed_sha256):
-        raise ValueError("reviewed_sha256 must be a 64-character lowercase hex SHA-256 digest.")
+        raise ValueError(
+            "reviewed_sha256 must be a 64-character lowercase hex SHA-256 digest."
+        )
 
     risk = str(raw.get("risk") or "unreviewed").strip().casefold()
     if risk not in RISK_LEVELS:
@@ -128,7 +143,8 @@ def validate_procedure_payload(raw: Dict[str, Any], *, default_root: Path = DEFA
     if not isinstance(raw_params, (list, tuple)):
         raise ValueError("required_params must be a list of identifiers.")
     required_params = tuple(
-        p for p in (str(x).strip().casefold() for x in raw_params)
+        p
+        for p in (str(x).strip().casefold() for x in raw_params)
         if re.fullmatch(r"[a-z][a-z0-9_]{0,24}", p)
     )
 
@@ -207,7 +223,11 @@ class ScriptProcedureStore:
         default_root: Path = DEFAULT_SCRIPTS_ROOT,
         seed_defaults: bool = True,
     ) -> None:
-        self._path = Path(path) if path is not None else (get_config_dir() / PROCEDURES_FILE_NAME)
+        self._path = (
+            Path(path)
+            if path is not None
+            else (get_config_dir() / PROCEDURES_FILE_NAME)
+        )
         self._default_root = Path(default_root)
         self._seed_defaults = seed_defaults
 
@@ -217,12 +237,17 @@ class ScriptProcedureStore:
 
     def _atomic_save(self, items: List[ScriptProcedure]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(
-            {"version": 1, "procedures": [p.to_dict() for p in items]},
-            indent=2,
-            sort_keys=False,
-        ) + "\n"
-        fd, tmp_name = tempfile.mkstemp(prefix=".procedures-", suffix=".tmp", dir=str(self._path.parent))
+        payload = (
+            json.dumps(
+                {"version": 1, "procedures": [p.to_dict() for p in items]},
+                indent=2,
+                sort_keys=False,
+            )
+            + "\n"
+        )
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".procedures-", suffix=".tmp", dir=str(self._path.parent)
+        )
         fd_owned = True
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
@@ -256,7 +281,9 @@ class ScriptProcedureStore:
             if not isinstance(entry, dict):
                 continue
             try:
-                result.append(validate_procedure_payload(entry, default_root=self._default_root))
+                result.append(
+                    validate_procedure_payload(entry, default_root=self._default_root)
+                )
             except (ValueError, re.error):
                 continue
         return result
@@ -268,15 +295,22 @@ class ScriptProcedureStore:
 
     def get_procedure(self, procedure_id: str) -> Optional[ScriptProcedure]:
         target = (procedure_id or "").strip().casefold()
-        return next((p for p in self.list_procedures() if p.procedure_id == target), None)
+        return next(
+            (p for p in self.list_procedures() if p.procedure_id == target), None
+        )
 
     def upsert_procedure(self, raw: Dict[str, Any]) -> ScriptProcedure:
         proc = validate_procedure_payload(raw, default_root=self._default_root)
-        # Ensure allowed_root matches default_root or an explicit existing non-reparse dir.
+        # Ensure allowed_root matches default_root or an explicit existing non-reparse
+        # dir.
         root_path = Path(proc.allowed_root)
         if root_path.resolve() != self._default_root.resolve():
             raise ValueError(
-                f"Procedure allowed_root must match configured scripts root ({self._default_root})."
+                (
+                    "Procedure allowed_root must match configured scripts root ("
+                    f"{self._default_root}"
+                    ")."
+                )
             )
         with _FILE_LOCK:
             items = self._load_unlocked()
@@ -296,7 +330,9 @@ class ScriptProcedureStore:
             return True
 
     def reviewed_options(self) -> Tuple[ReviewedScriptOption, ...]:
-        return tuple(p.to_reviewed_option() for p in self.list_procedures(enabled_only=True))
+        return tuple(
+            p.to_reviewed_option() for p in self.list_procedures(enabled_only=True)
+        )
 
     def verify_procedure_bytes(self, proc: ScriptProcedure) -> Dict[str, Any]:
         """Recheck the script path, reparse safety, pinned SHA-256, and entry point."""
@@ -311,19 +347,30 @@ class ScriptProcedureStore:
         actual = sha256_bytes_hex(raw)
         if actual != proc.reviewed_sha256:
             return {"ok": False, "reason": "unreviewed_change", "actual_sha256": actual}
-        if proc.entrypoint_arg.casefold() not in raw.decode("utf-8", errors="replace").casefold():
-            return {"ok": False, "reason": "missing_entrypoint", "actual_sha256": actual}
+        if (
+            proc.entrypoint_arg.casefold()
+            not in raw.decode("utf-8", errors="replace").casefold()
+        ):
+            return {
+                "ok": False,
+                "reason": "missing_entrypoint",
+                "actual_sha256": actual,
+            }
         return {"ok": True, "path": str(validated), "actual_sha256": actual}
 
     def list_with_status(self) -> Dict[str, Any]:
         procs = self.list_procedures()
-        inventory = discover_scripts(self._default_root, reviewed=self.reviewed_options())
+        inventory = discover_scripts(
+            self._default_root, reviewed=self.reviewed_options()
+        )
         entries = []
         for proc in procs:
             check = self.verify_procedure_bytes(proc)
             d = proc.to_dict()
             d["hash_verified"] = bool(check.get("ok"))
-            d["verification_status"] = "verified" if check.get("ok") else str(check.get("reason"))
+            d["verification_status"] = (
+                "verified" if check.get("ok") else str(check.get("reason"))
+            )
             entries.append(d)
         return {
             "store_path": str(self._path),

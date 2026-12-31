@@ -1,257 +1,69 @@
-# systemd Service (Linux)
+# Run Igris continuously on Linux
 
-Igris includes a systemd unit file for running the API server as a managed background service on Linux. This provides automatic startup on boot, crash recovery, and integration with standard Linux service management tools.
+Run the Igris backend on an always-on Linux host under systemd. A spare PC can run Ollama locally. A VPS can keep watches and reminders active and use a separate inference host when it needs a model. The server runs jobs on the server itself. Laptop apps, Windows notifications, and speaker playback require a running desktop session on the laptop.
 
-## Prerequisites
+## No-cost cloud option
 
-Before installing the service, ensure that:
+Oracle Cloud Always Free lists Ampere A1 instances with a combined allowance of 2 OCPUs and 12 GB of RAM. Capacity can be limited in your home region, and Oracle can reclaim idle free instances. Keep a backup of Igris data. Verify package support for Linux ARM64 before choosing A1, and use a model small enough for the available memory and CPU. See the [Always Free compute limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm#compute).
 
-1. Igris is installed in a virtual environment at `/opt/igris/.venv` (or adjust paths accordingly).
-2. A dedicated `igris` system user exists (recommended for security).
-3. An inference engine (such as Ollama) is running and accessible.
+## Install the backend
 
-Create the user and installation directory:
+Install Git, uv, Node.js 22.22 or later with npm 11.19 or later (below 13), a Rust toolchain for the native Python extension, and an inference engine. For a fresh Ubuntu or Debian host, install from the public `Master` branch.
 
 ```bash
 sudo useradd --system --create-home --home-dir /opt/igris igris
-sudo -u igris python3 -m venv /opt/igris/.venv
-sudo -u igris git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git /opt/igris/Igris
-cd /opt/igris/Igris && sudo -u igris uv sync --extra server
+sudo -u igris git clone --branch Master --origin igris \
+  https://github.com/myself-dominator/Igris-The-Personal-Assistant.git /opt/igris/Igris
+cd /opt/igris/Igris
+sudo -u igris uv sync --locked --python 3.12 --extra server --extra voice --group desktop-native
+sudo -u igris npm --prefix frontend ci
+cd frontend
+sudo -u igris npm run build -- --outDir ../src/igris/server/static
+cd ..
 ```
 
-## Installing the Service
+Make sure the service user can run the installed uv and npm commands. For the Ollama example below, start Ollama and pull `qwen3.5:4b` on the inference host.
 
-The unit binds `0.0.0.0`, so an **API key is required** — and the unit
-declares `EnvironmentFile=/etc/igris/env` (no `-` prefix), so it will
-**fail to start** until that file exists with a key. Create it first:
+## Configure the service
+
+The supplied unit requires `/etc/igris/env`. The following first-time setup command creates a root-only file and sets a fresh API key.
 
 ```bash
-sudo mkdir -p /etc/igris
-echo "IGRIS_API_KEY=$(igris auth generate-key)" | sudo tee /etc/igris/env
-sudo chmod 600 /etc/igris/env
+sudo install -d -m 0750 /etc/igris
+sudo sh -c 'umask 077; test ! -e /etc/igris/env && printf "IGRIS_API_KEY=%s\n" "$(openssl rand -hex 32)" > /etc/igris/env'
+sudo install -m 0644 deploy/systemd/igris.service /etc/systemd/system/igris.service
+sudo systemctl edit igris
 ```
 
-Then copy the unit file, reload the daemon, and enable the service:
-
-```bash
-sudo cp deploy/systemd/igris.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable igris
-sudo systemctl start igris
-```
-
-Clients must send `Authorization: Bearer <key>` on `/v1/*` and `/api/*`
-requests. (If you instead bind to `127.0.0.1`, the key is optional and you
-can drop the `EnvironmentFile` line.)
-
-Verify it is running:
-
-```bash
-sudo systemctl status igris
-```
-
-## Service File Reference
-
-The provided unit file at `deploy/systemd/igris.service`:
-
-```ini
-[Unit]
-Description=Igris API Server
-After=network.target
-
-[Service]
-Type=simple
-User=igris
-WorkingDirectory=/opt/igris
-ExecStart=/opt/igris/.venv/bin/igris serve --host 0.0.0.0 --port 8000
-Restart=on-failure
-RestartSec=5
-Environment=HOME=/opt/igris
-
-[Install]
-WantedBy=multi-user.target
-```
-
-### `[Unit]` Section
-
-| Directive     | Value              | Description                                                                 |
-|---------------|--------------------|-----------------------------------------------------------------------------|
-| `Description` | `Igris API Server` | Human-readable name shown in `systemctl status` and logs.              |
-| `After`       | `network.target`   | Delays startup until the network stack is available, since the server binds to a network socket and may need to reach a remote engine. |
-
-### `[Service]` Section
-
-| Directive          | Value                                                              | Description                                                                                     |
-|--------------------|--------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| `Type`             | `simple`                                                           | The process started by `ExecStart` is the main service process. systemd considers the service started immediately. |
-| `User`             | `igris`                                                       | Runs the server as the `igris` user rather than root, limiting the blast radius of any security issue. |
-| `WorkingDirectory` | `/opt/igris`                                                  | Sets the working directory for the process. This is where Igris looks for local files and writes data. |
-| `ExecStart`        | `/opt/igris/.venv/bin/igris serve --host 0.0.0.0 --port 8000` | The command to start the server. Uses the full path to the `jarvis` binary inside the virtual environment. |
-| `Restart`          | `on-failure`                                                       | Automatically restarts the service if it exits with a non-zero exit code. Does not restart on clean shutdown (`systemctl stop`). |
-| `RestartSec`       | `5`                                                                | Waits 5 seconds before attempting a restart, preventing rapid restart loops if the service crashes immediately on startup. |
-| `Environment`      | `HOME=/opt/igris`                                             | Sets the `HOME` environment variable so Igris finds its configuration at `~/.igris/config.toml` (resolving to `/opt/igris/.igris/config.toml`). |
-
-### `[Install]` Section
-
-| Directive    | Value               | Description                                                                                 |
-|--------------|---------------------|---------------------------------------------------------------------------------------------|
-| `WantedBy`   | `multi-user.target` | The service starts when the system reaches multi-user mode (standard boot target for servers). `systemctl enable` creates a symlink under this target. |
-
-## Configuration Options
-
-### Changing the Bind Address and Port
-
-Edit the `ExecStart` line to change the host or port:
-
-```ini
-ExecStart=/opt/igris/.venv/bin/igris serve --host 127.0.0.1 --port 9000
-```
-
-!!! tip
-    Binding to `127.0.0.1` restricts access to localhost only. Use this when running behind a reverse proxy like Nginx or Caddy.
-
-### Setting the Engine and Model
-
-Pass additional flags to `igris serve`:
-
-```ini
-ExecStart=/opt/igris/.venv/bin/igris serve --host 0.0.0.0 --port 8000 --engine ollama --model qwen3:8b
-```
-
-### Adding Environment Variables
-
-Add multiple `Environment` directives or use `EnvironmentFile` for complex configurations:
+Use this override to match the checkout path and bind the backend to loopback.
 
 ```ini
 [Service]
-Environment=HOME=/opt/igris
-Environment=IGRIS_ENGINE_DEFAULT=vllm
-Environment=IGRIS_OLLAMA_HOST=http://localhost:11434
+WorkingDirectory=/opt/igris/Igris
+ExecStart=
+ExecStart=/opt/igris/Igris/.venv/bin/igris serve --host 127.0.0.1 --port 8000 --engine ollama --model qwen3.5:4b
 ```
-
-Or load from a file:
-
-```ini
-[Service]
-EnvironmentFile=/opt/igris/.env
-```
-
-### Changing the User
-
-If you prefer a different service user, update both the `User` directive and the paths:
-
-```ini
-[Service]
-User=myuser
-WorkingDirectory=/home/myuser/igris
-ExecStart=/home/myuser/igris/.venv/bin/igris serve --host 0.0.0.0 --port 8000
-Environment=HOME=/home/myuser/igris
-```
-
-### Using a Configuration File
-
-Ensure the configuration file exists at the path where `HOME` points:
-
-```bash
-sudo -u igris mkdir -p /opt/igris/.igris
-sudo -u igris cp config.toml /opt/igris/.igris/config.toml
-```
-
-The server reads `~/.igris/config.toml` on startup, where `~` resolves from the `HOME` environment variable.
-
-## Viewing Logs
-
-Igris logs are captured by journald. View them with `journalctl`:
-
-```bash
-# View all logs for the service
-sudo journalctl -u igris
-
-# Follow logs in real time
-sudo journalctl -u igris -f
-
-# View logs since the last boot
-sudo journalctl -u igris -b
-
-# View logs from the last hour
-sudo journalctl -u igris --since "1 hour ago"
-
-# View only error-level messages
-sudo journalctl -u igris -p err
-```
-
-## Managing the Service
-
-### Start, Stop, and Restart
-
-```bash
-# Start the service
-sudo systemctl start igris
-
-# Stop the service
-sudo systemctl stop igris
-
-# Restart the service (stop + start)
-sudo systemctl restart igris
-
-# Reload configuration without full restart (sends SIGHUP)
-sudo systemctl reload-or-restart igris
-```
-
-### Check Status
-
-```bash
-sudo systemctl status igris
-```
-
-Example output:
-
-```
-● igris.service - Igris API Server
-     Loaded: loaded (/etc/systemd/system/igris.service; enabled; preset: enabled)
-     Active: active (running) since Fri 2026-02-21 10:00:00 UTC; 2h ago
-   Main PID: 12345 (jarvis)
-      Tasks: 4 (limit: 4915)
-     Memory: 256.0M
-        CPU: 1min 23s
-     CGroup: /system.slice/igris.service
-             └─12345 /opt/igris/.venv/bin/python /opt/igris/.venv/bin/igris serve --host 0.0.0.0 --port 8000
-```
-
-### Enable and Disable on Boot
-
-```bash
-# Enable automatic start on boot
-sudo systemctl enable igris
-
-# Disable automatic start on boot
-sudo systemctl disable igris
-```
-
-### Apply Changes After Editing the Unit File
-
-After modifying `/etc/systemd/system/igris.service`, reload the systemd daemon and restart the service:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl restart igris
+sudo systemctl enable --now igris
+systemctl status igris
+curl --fail http://127.0.0.1:8000/health
+journalctl -u igris --since today
 ```
 
-## Running Alongside Ollama
-
-If Ollama is also managed via systemd, you can add an ordering dependency so the Igris service waits for Ollama to start:
+If Ollama runs as a local systemd service, add an optional ordering dependency in the override. Use the actual Ollama unit name on this host.
 
 ```ini
 [Unit]
-Description=Igris API Server
-After=network.target ollama.service
-Requires=ollama.service
+After=ollama.service
+Wants=ollama.service
 ```
 
-| Directive  | Description                                                              |
-|------------|--------------------------------------------------------------------------|
-| `After`    | Ensures Igris starts after Ollama.                                  |
-| `Requires` | If Ollama fails to start, Igris will not start either.              |
+## Access and operations
 
-!!! note
-    Use `Wants` instead of `Requires` if you want Igris to start even when Ollama is unavailable (for example, if you plan to start Ollama manually later).
+- Use an SSH tunnel for the first check from another computer, such as `ssh -L 8000:127.0.0.1:8000 your-server`. Open `http://127.0.0.1:8000/` on that computer and enter the API key if requested.
+- For mobile access, use a private VPN and an HTTPS proxy that exposes the paired companion routes described in the [system guide](../../Igris.md#youtube-uploads-and-phone-pairing). Keep pairing administration and desktop control routes local. Configure any Google OAuth callback for this deployment and authorize connectors on the intended profile.
+- Keep the API key and provider tokens out of Git. Back up the service profile at `/opt/igris/.igris` and the restricted environment file to encrypted storage. Stop the service briefly or use a SQLite-aware backup for consistent database copies. Test a restore.
+- After each release, update to a verified Master commit, rebuild, and run `sudo systemctl restart igris`. Check `/health`, one tracked source, one scheduled reminder, and `journalctl -u igris -b`. Record the last working commit so you can roll back.
+- Phone pairing shares supported activity and notifications. Chat history and profile renaming in build 1.27.33.3 require a trusted local client. A desktop app on another computer keeps its own local device capabilities.

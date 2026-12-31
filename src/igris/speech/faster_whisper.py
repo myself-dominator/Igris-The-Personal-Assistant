@@ -99,7 +99,9 @@ class FasterWhisperBackend(SpeechBackend):
         self._last_error = None
         return self._model
 
-    def _transcribe_audio(self, audio: bytes, language: Optional[str], hotwords: Optional[str], fast: bool):
+    def _transcribe_audio(
+        self, audio: bytes, language: Optional[str], hotwords: Optional[str], fast: bool
+    ):
         with self._inference_lock:
             for attempt in range(2):
                 try:
@@ -109,15 +111,26 @@ class FasterWhisperBackend(SpeechBackend):
                     if fast:
                         # The app favors latency. Batch and CLI callers keep their
                         # existing decoding defaults unless they opt in.
-                        kwargs.update({
-                            key: value for key, value in {
-                                "beam_size": 1, "best_of": 1, "temperature": (0.0, 0.4),
-                            }.items() if key in parameters
-                        })
+                        kwargs.update(
+                            {
+                                key: value
+                                for key, value in {
+                                    "beam_size": 1,
+                                    "best_of": 1,
+                                    "temperature": (0.0, 0.4),
+                                }.items()
+                                if key in parameters
+                            }
+                        )
                     if "vad_filter" in parameters:
                         kwargs["vad_filter"] = True
-                    # A vocabulary hint without VAD can make Whisper hear a word in noise.
-                    if hotwords and "hotwords" in parameters and "vad_filter" in parameters:
+                    # A vocabulary hint without VAD can make Whisper hear a word in
+                    # noise.
+                    if (
+                        hotwords
+                        and "hotwords" in parameters
+                        and "vad_filter" in parameters
+                    ):
                         kwargs["hotwords"] = hotwords
                     # Keep the stream alive for lazy decoding and give a CPU
                     # retry its own stream positioned at the beginning.
@@ -126,11 +139,26 @@ class FasterWhisperBackend(SpeechBackend):
                         return list(segments), info
                 except (RuntimeError, OSError) as exc:
                     message = str(exc).casefold()
-                    if attempt or self._device == "cpu" or not any(
-                        marker in message for marker in ("cublas", "cudnn", "cuda driver", "cuda failed")
+                    if (
+                        attempt
+                        or self._device == "cpu"
+                        or not any(
+                            marker in message
+                            for marker in (
+                                "cublas",
+                                "cudnn",
+                                "cuda driver",
+                                "cuda failed",
+                            )
+                        )
                     ):
                         raise
-                    logger.warning("Faster-Whisper accelerator unavailable. Retrying with local CPU inference.")
+                    logger.warning(
+                        (
+                            "Faster-Whisper accelerator unavailable. Retrying with "
+                            "local CPU inference."
+                        )
+                    )
                     self._device, self._compute_type, self._model = "cpu", "int8", None
 
     def transcribe(
@@ -145,7 +173,9 @@ class FasterWhisperBackend(SpeechBackend):
         """Transcribe audio bytes using Faster-Whisper."""
         try:
             # PyAV detects the container directly from the uploaded bytes.
-            segments_list, info = self._transcribe_audio(audio, language, hotwords, fast)
+            segments_list, info = self._transcribe_audio(
+                audio, language, hotwords, fast
+            )
         except Exception as exc:
             self._last_error = str(exc)
             raise

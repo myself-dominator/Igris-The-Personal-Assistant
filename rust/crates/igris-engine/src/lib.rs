@@ -3,12 +3,12 @@
 //! Provides the `InferenceEngine` trait and concrete backends (Ollama,
 //! cloud providers, OpenAI-compatible servers).
 
+pub mod completion;
 pub mod discovery;
 pub mod engine_enum;
 pub mod llamacpp;
 pub mod ollama;
 pub mod openai_compat;
-pub mod rig_adapter;
 pub mod sglang;
 pub mod traits;
 pub mod vllm;

@@ -1060,6 +1060,135 @@ fn check_jarvis_port_available() -> Result<(), String> {
 // Backend boot sequence (runs in background after app launch)
 // ---------------------------------------------------------------------------
 
+async fn is_ready_health(response: reqwest::Response) -> bool {
+    if !response.status().is_success() {
+        return false;
+    }
+    let health = response.json::<serde_json::Value>().await;
+    health
+        .as_ref()
+        .ok()
+        .and_then(|body| body.get("status"))
+        .and_then(serde_json::Value::as_str)
+        == Some("ok")
+}
+
+async fn handle_existing_backend(
+    cfg: &mut InferenceConfig,
+    pending_rollback: &mut PendingInferenceRollback,
+    status: &SharedStatus,
+) -> bool {
+    // Attach only to a verified local health response. Never send a staged key
+    // to a process the desktop app did not start.
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    match client
+        .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            if !is_ready_health(resp).await {
+                let mut s = status.lock().await;
+                s.error = Some(format!(
+                    "An unrecognized service answered on port {}.",
+                    JARVIS_PORT
+                ));
+                return true;
+            }
+            // Confirm with a second probe — the first might have caught
+            // a flickering server (engine half-loaded, dying mid-stop,
+            // etc.) and we don't want to claim ready off a 2-second
+            // snapshot. Small sleep between to give the server room.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let confirm = match client
+                .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
+                .send()
+                .await
+            {
+                Ok(response) => is_ready_health(response).await,
+                Err(_) => false,
+            };
+            if !confirm {
+                return false;
+            }
+            // A newly staged key may only enter a child process that
+            // this desktop instance launched. A listener that merely
+            // answers /health could be a port squatter; never POST or
+            // otherwise disclose the pending secret to it.
+            match pending_rollback.staged_credential_present() {
+                Ok(true) => {
+                    let mut s = status.lock().await;
+                    s.error = Some(format!(
+                        "An API server is already running on port {}, but Igris cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
+                        JARVIS_PORT,
+                    ));
+                    return true;
+                }
+                Err(err) => {
+                    let mut s = status.lock().await;
+                    s.error = Some(format!(
+                        "Could not verify the staged inference API key: {}",
+                        err
+                    ));
+                    return true;
+                }
+                Ok(false) => {}
+            }
+            // Attach to the existing healthy server. Mark every
+            // pre-spawn step done so the setup UI doesn't show a
+            // half-progress bar (model_ready / ollama_ready stay
+            // false otherwise because we skipped those steps).
+            if let Err(err) = pending_rollback.confirm(cfg) {
+                let mut s = status.lock().await;
+                s.error = Some(format!("Could not confirm inference setup: {}", err));
+                return true;
+            }
+            let mut s = status.lock().await;
+            s.phase = "ready".into();
+            s.detail = format!("Connected to existing API server on port {}.", JARVIS_PORT);
+            s.server_ready = true;
+            s.model_ready = true;
+            s.ollama_ready = true;
+            return true;
+        }
+        Ok(resp) if resp.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE => {
+            let mut s = status.lock().await;
+            s.error = Some(format!(
+                "An API server is already running on port {} but its \
+                 inference engine isn't ready (HTTP 503). If this is your \
+                 `igris serve`, wait for it to finish loading and relaunch. \
+                 Otherwise, stop that service or change the port.",
+                JARVIS_PORT,
+            ));
+            return true;
+        }
+        Ok(resp) => {
+            // Something else (a different web server, a stale process,
+            // a 4xx-returning instance) is on our port. Don't kill it —
+            // give the user actionable info instead.
+            let mut s = status.lock().await;
+            s.error = Some(format!(
+                "Port {} is already in use by another service (it answered \
+                 /health with HTTP {}). Stop that service or change the \
+                 Igris port, then relaunch.\n\nTo identify it:\n  {}",
+                JARVIS_PORT,
+                resp.status(),
+                port_owner_hint(),
+            ));
+            return true;
+        }
+        Err(_) => {
+            // Nothing listening — proceed to the normal spawn path.
+        }
+    }
+    false
+}
+
 async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // Never infer consent from a missing or malformed config. A fresh desktop
     // install must persist an explicit source choice before this function can
@@ -1078,6 +1207,10 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             SourceKind::Custom => "custom",
         }
         .into();
+    }
+
+    if cfg.confirmed && handle_existing_backend(&mut cfg, &mut pending_rollback, &status).await {
+        return;
     }
 
     // For the Ollama path, model resolution may fall back to FALLBACK_MODEL; we
@@ -1332,8 +1465,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 "--depth",
                 "1",
                 "--branch",
-                "Test",
-                "https://github.com/myself-dominator/Igris-as-Jarvis.git",
+                "Master",
+                "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git",
                 &clone_target,
             ])
             .stdout(std::process::Stdio::null())
@@ -1351,7 +1484,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.error = Some(format!(
                         "Failed to download Igris: {}. \
-                         Clone manually: git clone --branch Test https://github.com/myself-dominator/Igris-as-Jarvis.git {}",
+                         Clone manually: git clone --branch Master https://github.com/myself-dominator/Igris-The-Personal-Assistant.git {}",
                         stderr.trim(),
                         clone_target,
                     ));
@@ -1361,7 +1494,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.error = Some(format!(
                         "Failed to download Igris: {}. \
-                         Clone manually: git clone --branch Test https://github.com/myself-dominator/Igris-as-Jarvis.git {}",
+                         Clone manually: git clone --branch Master https://github.com/myself-dominator/Igris-The-Personal-Assistant.git {}",
                         e, clone_target,
                     ));
                     return;
@@ -1379,129 +1512,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    // If something is already serving on our port, decide what to do based
-    // on what it actually responds with — don't blindly kill it (#455).
-    //
-    // The OLD behaviour was: any HTTP response (even 404) → `fuser -k 8000/tcp`
-    // / `taskkill /PID /F`. That broke the legitimate case where a user had
-    // already started `igris serve` in a terminal and then launched the
-    // desktop app — the app killed their server, then raced to spawn its
-    // own, sometimes losing the race and hanging.
-    //
-    // New behaviour, by response shape:
-    //   * 2xx /health        — healthy igris serve. Attach to it; skip the
-    //                          uv-sync + spawn dance entirely. Done.
-    //   * 503                — server is up but engine isn't ready. Surface
-    //                          an actionable message; don't kill (matches
-    //                          our wait_for_jarvis_health 503 contract).
-    //   * any other status   — something else is listening on the port. Tell
-    //                          the user via the error banner instead of
-    //                          force-killing a foreign service.
-    //   * Err (conn refused) — nothing is listening. Proceed to spawn.
-    //
-    // TODO(#455 follow-up): validate /health response body before attaching
-    // so a multi-user host can't trivially spoof us. Also accept a port
-    // override from config instead of hard-coding JARVIS_PORT.
-    {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(2))
-            .build()
-            .unwrap();
-        match client
-            .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => {
-                // Confirm with a second probe — the first might have caught
-                // a flickering server (engine half-loaded, dying mid-stop,
-                // etc.) and we don't want to claim ready off a 2-second
-                // snapshot. Small sleep between to give the server room.
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                let confirm = client
-                    .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
-                    .send()
-                    .await
-                    .map(|r| r.status().is_success())
-                    .unwrap_or(false);
-                if !confirm {
-                    // First probe was 2xx but the second wasn't — fall
-                    // through to the spawn path. The server probably went
-                    // away between probes.
-                    // (No early return — we want to spawn our own.)
-                } else {
-                    // A newly staged key may only enter a child process that
-                    // this desktop instance launched. A listener that merely
-                    // answers /health could be a port squatter; never POST or
-                    // otherwise disclose the pending secret to it.
-                    match pending_rollback.staged_credential_present() {
-                        Ok(true) => {
-                            let mut s = status.lock().await;
-                            s.error = Some(format!(
-                                "An API server is already running on port {}, but Igris cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
-                                JARVIS_PORT,
-                            ));
-                            return;
-                        }
-                        Err(err) => {
-                            let mut s = status.lock().await;
-                            s.error = Some(format!(
-                                "Could not verify the staged inference API key: {}",
-                                err
-                            ));
-                            return;
-                        }
-                        Ok(false) => {}
-                    }
-                    // Attach to the existing healthy server. Mark every
-                    // pre-spawn step done so the setup UI doesn't show a
-                    // half-progress bar (model_ready / ollama_ready stay
-                    // false otherwise because we skipped those steps).
-                    if let Err(err) = pending_rollback.confirm(&mut cfg) {
-                        let mut s = status.lock().await;
-                        s.error = Some(format!("Could not confirm inference setup: {}", err));
-                        return;
-                    }
-                    let mut s = status.lock().await;
-                    s.phase = "ready".into();
-                    s.detail =
-                        format!("Connected to existing API server on port {}.", JARVIS_PORT,);
-                    s.server_ready = true;
-                    s.model_ready = true;
-                    s.ollama_ready = true;
-                    return;
-                }
-            }
-            Ok(resp) if resp.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE => {
-                let mut s = status.lock().await;
-                s.error = Some(format!(
-                    "An API server is already running on port {} but its \
-                     inference engine isn't ready (HTTP 503). If this is your \
-                     `igris serve`, wait for it to finish loading and relaunch. \
-                     Otherwise, stop that service or change the port.",
-                    JARVIS_PORT,
-                ));
-                return;
-            }
-            Ok(resp) => {
-                // Something else (a different web server, a stale process,
-                // a 4xx-returning instance) is on our port. Don't kill it —
-                // give the user actionable info instead.
-                let mut s = status.lock().await;
-                s.error = Some(format!(
-                    "Port {} is already in use by another service (it answered \
-                     /health with HTTP {}). Stop that service or change the \
-                     Igris port, then relaunch.\n\nTo identify it:\n  {}",
-                    JARVIS_PORT,
-                    resp.status(),
-                    port_owner_hint(),
-                ));
-                return;
-            }
-            Err(_) => {
-                // Nothing listening — proceed to the normal spawn path.
-            }
-        }
+    if !cfg.confirmed && handle_existing_backend(&mut cfg, &mut pending_rollback, &status).await {
+        return;
     }
 
     if let Err(err) = check_jarvis_port_available() {
@@ -3469,7 +3481,6 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -3533,7 +3544,8 @@ pub fn run() {
                 native_overlay::create(include_str!("overlay.html"), JARVIS_PORT);
             }
 
-            // Register Cmd+Shift+Space to toggle the overlay
+            // Register the shortcut alongside the macOS-only overlay.
+            #[cfg(target_os = "macos")]
             {
                 use tauri_plugin_global_shortcut::{
                     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
@@ -3541,7 +3553,6 @@ pub fn run() {
                 let sc = Shortcut::new(Some(Modifiers::META | Modifiers::SHIFT), Code::Space);
                 if let Err(e) = app.global_shortcut().on_shortcut(sc, |_app, _sc, ev| {
                     if ev.state == ShortcutState::Pressed {
-                        #[cfg(target_os = "macos")]
                         unsafe {
                             native_overlay::toggle();
                         }

@@ -123,10 +123,10 @@ class IngestionPipeline:
             try:
                 import io
 
-                import pdfplumber
+                from pypdf import PdfReader
 
-                with pdfplumber.open(io.BytesIO(att.content)) as pdf:
-                    return "\n".join(page.extract_text() or "" for page in pdf.pages)
+                reader = PdfReader(io.BytesIO(att.content))
+                return "\n".join(page.extract_text() or "" for page in reader.pages)
             except Exception:  # noqa: BLE001
                 return ""
         if att.mime_type in ("text/plain", "text/markdown", "text/csv"):

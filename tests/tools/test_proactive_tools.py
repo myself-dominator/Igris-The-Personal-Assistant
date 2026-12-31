@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from igris.tools.approval_store import (
+    DECISION_ALWAYS_APPROVE,
     STATUS_APPROVED,
     STATUS_EXECUTED,
     TIER_LOW,
@@ -25,6 +27,54 @@ def _approved_sms_draft(store: ApprovalStore, payload: dict[str, str]):
     )
     store.update_status(action.id, STATUS_APPROVED)
     return action
+
+
+def test_only_one_background_worker_claims_an_approval(tmp_path) -> None:
+    store = ApprovalStore(str(tmp_path / "approvals.db"))
+    try:
+        action = _approved_sms_draft(store, {"body": "Test"})
+
+        def claim(_worker: int):
+            store.list_approved()
+            return store.claim_approved_action(
+                action.id,
+                action_type=action.action_type,
+                permission_key=action.permission_key,
+            )
+
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            claims = [item for item in workers.map(claim, range(32)) if item]
+        assert len(claims) == 1
+        assert claims[0].status == STATUS_EXECUTED
+        assert store.get_action(action.id) == claims[0]
+    finally:
+        store.close()
+
+
+def test_concurrent_permission_updates_keep_counts_and_notes(tmp_path) -> None:
+    path = str(tmp_path / "approvals.db")
+    primary = ApprovalStore(path)
+    second = ApprovalStore(path)
+    key = "test:permission"
+    try:
+        primary.set_permission(
+            key, DECISION_ALWAYS_APPROVE, approved=True, notes="Original note"
+        )
+
+        def remember(index: int) -> None:
+            store = primary if index % 2 else second
+            store.set_permission(key, DECISION_ALWAYS_APPROVE, approved=True)
+
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            list(workers.map(remember, range(32)))
+        result = primary.get_permission(key)
+        assert result is not None
+        assert result.times_approved == 33
+        assert result.times_denied == 0
+        assert result.notes == "Original note"
+    finally:
+        second.close()
+        primary.close()
 
 
 def test_sms_draft_uses_documented_body_and_marks_success(tmp_path) -> None:

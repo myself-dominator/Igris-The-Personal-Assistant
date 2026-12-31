@@ -8,7 +8,6 @@ zero desktop automation or shell invocation.
 
 from __future__ import annotations
 
-import errno
 import os
 import re
 from pathlib import Path
@@ -64,12 +63,22 @@ _LINE_OP_RE = re.compile(
 )
 
 
-def _validate_target_path(raw_path: str, *, allowed_dirs: Optional[List[str]] = None, must_exist: bool) -> Tuple[Optional[Path], Optional[Dict[str, Any]]]:
+def _validate_target_path(
+    raw_path: str, *, allowed_dirs: Optional[List[str]] = None, must_exist: bool
+) -> Tuple[Optional[Path], Optional[Dict[str, Any]]]:
     text = (raw_path or "").strip()
     if not text or "\x00" in text:
-        return None, {"ok": False, "status": "invalid_path", "message": "Provide a valid absolute file path."}
+        return None, {
+            "ok": False,
+            "status": "invalid_path",
+            "message": "Provide a valid absolute file path.",
+        }
     if text.startswith("\\\\") or text.startswith("//"):
-        return None, {"ok": False, "status": "blocked_path", "message": "Network/UNC paths are not allowed."}
+        return None, {
+            "ok": False,
+            "status": "blocked_path",
+            "message": "Network/UNC paths are not allowed.",
+        }
     candidate = Path(text)
     if not candidate.is_absolute():
         return None, {
@@ -78,27 +87,55 @@ def _validate_target_path(raw_path: str, *, allowed_dirs: Optional[List[str]] = 
             "message": f"Path must be explicit and absolute (got {text!r}).",
         }
     if is_sensitive_file(candidate) or is_sensitive_path(str(candidate)):
-        return None, {"ok": False, "status": "sensitive_file", "message": "Access denied: sensitive file path."}
+        return None, {
+            "ok": False,
+            "status": "sensitive_file",
+            "message": "Access denied: sensitive file path.",
+        }
     resolved_roots = [Path(d).resolve() for d in resolve_allowed_dirs(allowed_dirs)]
     if _has_reparse_ancestor(candidate, resolved_roots):
-        return None, {"ok": False, "status": "reparse_blocked", "message": "Symlinks and NTFS junctions are blocked."}
+        return None, {
+            "ok": False,
+            "status": "reparse_blocked",
+            "message": "Symlinks and NTFS junctions are blocked.",
+        }
     try:
         resolved = candidate.resolve(strict=must_exist)
     except FileNotFoundError:
-        return None, {"ok": False, "status": "not_found", "message": f"File not found: {candidate}"}
+        return None, {
+            "ok": False,
+            "status": "not_found",
+            "message": f"File not found: {candidate}",
+        }
     except OSError as exc:
-        return None, {"ok": False, "status": "invalid_path", "message": f"Cannot resolve path: {exc}"}
+        return None, {
+            "ok": False,
+            "status": "invalid_path",
+            "message": f"Cannot resolve path: {exc}",
+        }
 
-    if resolved_roots and not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
+    if resolved_roots and not any(
+        resolved == root or resolved.is_relative_to(root) for root in resolved_roots
+    ):
         return None, {
             "ok": False,
             "status": "outside_allowed_dirs",
-            "message": f"Access denied: {resolved} is outside configured allowed directories.",
+            "message": (
+                f"Access denied: {resolved} is outside configured allowed directories."
+            ),
         }
     if is_sensitive_file(resolved) or is_sensitive_path(str(resolved)):
-        return None, {"ok": False, "status": "sensitive_file", "message": "Access denied: sensitive file path."}
+        return None, {
+            "ok": False,
+            "status": "sensitive_file",
+            "message": "Access denied: sensitive file path.",
+        }
     if _is_symlink_or_reparse(resolved):
-        return None, {"ok": False, "status": "reparse_blocked", "message": "Symlinks and NTFS junctions are blocked."}
+        return None, {
+            "ok": False,
+            "status": "reparse_blocked",
+            "message": "Symlinks and NTFS junctions are blocked.",
+        }
     return resolved, None
 
 
@@ -111,14 +148,28 @@ def create_file_exact(
 ) -> Dict[str, Any]:
     """Create a brand-new file at an explicit allowed path without overwriting."""
     if not isinstance(content, str):
-        return {"ok": False, "status": "invalid_content", "message": "content must be text."}
+        return {
+            "ok": False,
+            "status": "invalid_content",
+            "message": "content must be text.",
+        }
     encoded = content.encode(encoding)
     if len(encoded) > _MAX_CREATE_BYTES:
-        return {"ok": False, "status": "too_large", "message": f"File content exceeds {_MAX_CREATE_BYTES} bytes."}
+        return {
+            "ok": False,
+            "status": "too_large",
+            "message": f"File content exceeds {_MAX_CREATE_BYTES} bytes.",
+        }
 
-    target, err = _validate_target_path(path, allowed_dirs=allowed_dirs, must_exist=False)
+    target, err = _validate_target_path(
+        path, allowed_dirs=allowed_dirs, must_exist=False
+    )
     if err is not None or target is None:
-        return err or {"ok": False, "status": "invalid_path", "message": "Invalid path."}
+        return err or {
+            "ok": False,
+            "status": "invalid_path",
+            "message": "Invalid path.",
+        }
     if not target.parent.is_dir():
         return {
             "ok": False,
@@ -145,8 +196,16 @@ def create_file_exact(
         }
     except OSError as exc:
         if _is_locked_error(exc):
-            return {"ok": False, "status": "locked", "message": f"Permission denied or directory locked: {target}"}
-        return {"ok": False, "status": "io_error", "message": f"Could not create file: {exc}"}
+            return {
+                "ok": False,
+                "status": "locked",
+                "message": f"Permission denied or directory locked: {target}",
+            }
+        return {
+            "ok": False,
+            "status": "io_error",
+            "message": f"Could not create file: {exc}",
+        }
 
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -158,7 +217,11 @@ def create_file_exact(
             target.unlink()
         except OSError:
             pass
-        return {"ok": False, "status": "io_error", "message": f"Write failed (rolled back): {exc}"}
+        return {
+            "ok": False,
+            "status": "io_error",
+            "message": f"Write failed (rolled back): {exc}",
+        }
 
     # Readback verification
     readback = target.read_bytes()
@@ -191,22 +254,46 @@ def edit_file_exact(
     line: str = "",
     allowed_dirs: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Edit an existing file precisely while preserving encoding/BOM/EOLs and verifying readback."""
-    target, err = _validate_target_path(path, allowed_dirs=allowed_dirs, must_exist=True)
+    """Edit an existing file precisely while preserving encoding/BOM/EOLs andverifying
+    readback.
+    """
+    target, err = _validate_target_path(
+        path, allowed_dirs=allowed_dirs, must_exist=True
+    )
     if err is not None or target is None:
-        return err or {"ok": False, "status": "invalid_path", "message": "Invalid path."}
+        return err or {
+            "ok": False,
+            "status": "invalid_path",
+            "message": "Invalid path.",
+        }
     if not target.is_file():
-        return {"ok": False, "status": "not_a_file", "message": f"Target is not a regular file: {target}"}
+        return {
+            "ok": False,
+            "status": "not_a_file",
+            "message": f"Target is not a regular file: {target}",
+        }
 
     try:
         st = os.lstat(target)
         if st.st_size > _MAX_EDIT_BYTES:
-            return {"ok": False, "status": "too_large", "message": f"File exceeds {_MAX_EDIT_BYTES} bytes."}
+            return {
+                "ok": False,
+                "status": "too_large",
+                "message": f"File exceeds {_MAX_EDIT_BYTES} bytes.",
+            }
         raw = target.read_bytes()
     except OSError as exc:
         if _is_locked_error(exc):
-            return {"ok": False, "status": "locked", "message": f"File is locked or unreadable: {target}"}
-        return {"ok": False, "status": "io_error", "message": f"Cannot read file: {exc}"}
+            return {
+                "ok": False,
+                "status": "locked",
+                "message": f"File is locked or unreadable: {target}",
+            }
+        return {
+            "ok": False,
+            "status": "io_error",
+            "message": f"Cannot read file: {exc}",
+        }
 
     expected_identity = _stat_identity(st)
     expected_sha = sha256_bytes_hex(raw)
@@ -217,17 +304,30 @@ def edit_file_exact(
 
     if action == "replace":
         if not old_text:
-            return {"ok": False, "status": "invalid_edit", "message": "old_text must be non-empty."}
+            return {
+                "ok": False,
+                "status": "invalid_edit",
+                "message": "old_text must be non-empty.",
+            }
         count = decoded.count(old_text)
         if count == 0:
-            return {"ok": False, "status": "not_found_text", "path": str(target), "message": "Target text was not found in file."}
+            return {
+                "ok": False,
+                "status": "not_found_text",
+                "path": str(target),
+                "message": "Target text was not found in file.",
+            }
         if count > 1:
             return {
                 "ok": False,
                 "status": "ambiguous_text",
                 "path": str(target),
                 "matches": count,
-                "message": f"Target text matched {count} locations; provide more specific context.",
+                "message": (
+                    "Target text matched "
+                    f"{count}"
+                    " locations; provide more specific context."
+                ),
             }
         updated_text = decoded.replace(old_text, new_text, 1)
         verify_present = new_text if new_text else None
@@ -239,7 +339,12 @@ def edit_file_exact(
             return {"ok": False, "status": "invalid_edit", "message": str(exc)}
         pieces = _split_lines_exact(decoded)
         if any(_line_body_and_eol(p)[0] == clean_line for p in pieces):
-            return {"ok": False, "status": "duplicate_line", "path": str(target), "message": "Line already exists in file."}
+            return {
+                "ok": False,
+                "status": "duplicate_line",
+                "path": str(target),
+                "message": "Line already exists in file.",
+            }
         eol = _dominant_eol(pieces)
         if pieces:
             last_body, last_eol = _line_body_and_eol(pieces[-1])
@@ -255,23 +360,38 @@ def edit_file_exact(
         except ValueError as exc:
             return {"ok": False, "status": "invalid_edit", "message": str(exc)}
         pieces = _split_lines_exact(decoded)
-        matches = [i for i, p in enumerate(pieces) if _line_body_and_eol(p)[0] == clean_line]
+        matches = [
+            i for i, p in enumerate(pieces) if _line_body_and_eol(p)[0] == clean_line
+        ]
         if not matches:
-            return {"ok": False, "status": "missing_line", "path": str(target), "message": "Exact line was not found in file."}
+            return {
+                "ok": False,
+                "status": "missing_line",
+                "path": str(target),
+                "message": "Exact line was not found in file.",
+            }
         if len(matches) > 1:
             return {
                 "ok": False,
                 "status": "ambiguous_line",
                 "path": str(target),
                 "matches": len(matches),
-                "message": f"Exact line matched {len(matches)} times; refusing ambiguous removal.",
+                "message": (
+                    "Exact line matched "
+                    f"{len(matches)}"
+                    " times; refusing ambiguous removal."
+                ),
             }
         pieces.pop(matches[0])
         updated_text = "".join(pieces)
         verify_present = None
         verify_absent = clean_line
     else:
-        return {"ok": False, "status": "invalid_action", "message": f"Unsupported file edit action: {action}"}
+        return {
+            "ok": False,
+            "status": "invalid_action",
+            "message": f"Unsupported file edit action: {action}",
+        }
 
     updated_bytes = bom + updated_text.encode(codec)
     try:
@@ -283,13 +403,19 @@ def edit_file_exact(
         )
     except Exception as exc:
         if isinstance(exc, OSError) and _is_locked_error(exc):
-            return {"ok": False, "status": "locked", "message": f"File is locked: {target}"}
+            return {
+                "ok": False,
+                "status": "locked",
+                "message": f"File is locked: {target}",
+            }
         return {"ok": False, "status": "write_conflict", "message": str(exc)}
 
     # Explicit readback verification
     readback = target.read_bytes()
     readback_ok = readback == updated_bytes
-    rb_decoded = readback[len(bom):].decode(codec, errors="strict") if readback_ok else ""
+    rb_decoded = (
+        readback[len(bom) :].decode(codec, errors="strict") if readback_ok else ""
+    )
     if readback_ok and verify_present is not None and verify_present not in rb_decoded:
         readback_ok = False
     if readback_ok and verify_absent is not None and action == "remove_line":
@@ -328,7 +454,11 @@ def parse_direct_file_command(text: str) -> Optional[Dict[str, Any]]:
     m = _CREATE_FILE_RE.match(raw) or _CREATE_FILE_NOLEAD_RE.match(raw)
     if m:
         path = (m.group(1) or m.group(2) or m.group(3) or "").strip()
-        content = m.group(4) if m.group(4) is not None else (m.group(5) if m.group(5) is not None else (m.group(6) or ""))
+        content = (
+            m.group(4)
+            if m.group(4) is not None
+            else (m.group(5) if m.group(5) is not None else (m.group(6) or ""))
+        )
         return {"operation": "create_file", "path": path, "content": content}
     m = _CREATE_EMPTY_FILE_RE.match(raw)
     if m:
@@ -347,11 +477,22 @@ def parse_direct_file_command(text: str) -> Optional[Dict[str, Any]]:
         }
     m = _REPLACE_FILE_RE.match(raw)
     if m:
-        path = (m.group(1) or m.group(2) or m.group(3) or m.group(8) or m.group(9) or m.group(10) or "").strip()
+        path = (
+            m.group(1)
+            or m.group(2)
+            or m.group(3)
+            or m.group(8)
+            or m.group(9)
+            or m.group(10)
+            or ""
+        ).strip()
         old_text = m.group(4) if m.group(4) is not None else (m.group(5) or "")
         new_text = m.group(6) if m.group(6) is not None else (m.group(7) or "")
         if not path:
-            return {"operation": "ambiguous_file", "message": "Specify the exact absolute file path to edit."}
+            return {
+                "operation": "ambiguous_file",
+                "message": "Specify the exact absolute file path to edit.",
+            }
         return {
             "operation": "edit_file",
             "action": "replace",

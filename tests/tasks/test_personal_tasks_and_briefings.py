@@ -1,11 +1,13 @@
-"""Synthetic tests for chat-independent tasks, IST briefings, approvals, and delivery."""
+"""Synthetic tests for chat-independent tasks, IST briefings, approvals,
+and delivery.
+"""
 
 from __future__ import annotations
 
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -46,7 +48,9 @@ class TestTaskStoreAndReminders(unittest.TestCase):
         self.assertEqual(datetime.fromisoformat(utc_iso).astimezone(IST).hour, 18)
         self.assertEqual(datetime.fromisoformat(utc_iso).astimezone(IST).minute, 30)
 
-        t = self.store.add_task("Pay broadband bill", remind_at="today 6:30 PM", now=ref)
+        t = self.store.add_task(
+            "Pay broadband bill", remind_at="today 6:30 PM", now=ref
+        )
         self.store.close()
 
         reopened = TaskStore(db_path=self.db_path)
@@ -87,7 +91,9 @@ class TestTaskStoreAndReminders(unittest.TestCase):
                 t1["id"], approval_id="", approval_store=self.approvals
             )
 
-        req1 = self.store.request_permanent_delete(t1["id"], approval_store=self.approvals)
+        req1 = self.store.request_permanent_delete(
+            t1["id"], approval_store=self.approvals
+        )
         # Still denied while pending
         with self.assertRaises(PermissionError):
             self.store.permanent_delete_task(
@@ -103,7 +109,9 @@ class TestTaskStoreAndReminders(unittest.TestCase):
         self.assertIsNotNone(self.store.get_task(t1["id"]))
 
         # Approve for t1 only; cannot reuse for t2
-        req1_b = self.store.request_permanent_delete(t1["id"], approval_store=self.approvals)
+        req1_b = self.store.request_permanent_delete(
+            t1["id"], approval_store=self.approvals
+        )
         self.approvals.update_status(req1_b.id, STATUS_APPROVED)
         with self.assertRaises(PermissionError):
             self.store.permanent_delete_task(
@@ -123,7 +131,9 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.store = TaskStore(db_path=str(Path(self._tmp.name) / "tasks.db"))
-        self.approvals = ApprovalStore(db_path=str(Path(self._tmp.name) / "approvals.db"))
+        self.approvals = ApprovalStore(
+            db_path=str(Path(self._tmp.name) / "approvals.db")
+        )
         self.toasts: list[tuple[str, str]] = []
         self.emails: list[tuple[str, str]] = []
 
@@ -136,10 +146,20 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
         return PersonalService(
             task_store=self.store,
             approval_store=self.approvals,
-            toast_fn=lambda t, b: (self.toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}),
-            email_fn=lambda s, b: (self.emails.append((s, b)) or {"enabled": True, "status": "sent"}),
+            toast_fn=lambda t, b: (
+                self.toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}
+            ),
+            email_fn=lambda s, b: (
+                self.emails.append((s, b)) or {"enabled": True, "status": "sent"}
+            ),
             email_fetcher=lambda: (
-                [{"sender": "Calendar Bot", "subject": "Synthetic weekly sync", "time": "10:00 AM IST"}],
+                [
+                    {
+                        "sender": "Calendar Bot",
+                        "subject": "Synthetic weekly sync",
+                        "time": "10:00 AM IST",
+                    }
+                ],
                 "gmail",
             ),
             calendar_fetcher=lambda: (
@@ -154,8 +174,11 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
         self.assertIsNone(latest_due_briefing_slot(t_before))
         self.assertEqual(next_briefing_ist(t_before), "2026-12-21 01:00 PM IST")
 
-        # Add one active task (remind at 10 PM so 9 PM briefing tick doesn't fire its reminder) and one deleted task
-        self.store.add_task("Submit synthetic report", remind_at="2026-12-21 22:00", now=t_before)
+        # Add one active task (remind at 10 PM so the 9 PM briefing tick doesn't
+        # fire its reminder) and one deleted task.
+        self.store.add_task(
+            "Submit synthetic report", remind_at="2026-12-21 22:00", now=t_before
+        )
         done_t = self.store.add_task("Old completed item", now=t_before)
         self.store.complete_or_delete_task(done_t["id"], completed=True)
 
@@ -163,7 +186,13 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
         t_1pm = datetime(2026, 12, 21, 13, 1, tzinfo=IST)
         with patch(
             "igris.tasks.personal_service._load_smtp_config",
-            return_value={"email": "self@example.test", "password": "app-pw", "host": "smtp.gmail.com", "port": 587, "source": "gmail_imap"},
+            return_value={
+                "email": "self@example.test",
+                "password": "app-pw",
+                "host": "smtp.gmail.com",
+                "port": 587,
+                "source": "gmail_imap",
+            },
         ):
             res1 = svc.tick(now=t_1pm)
             # Re-ticking in the same 1 PM slot must not duplicate
@@ -188,12 +217,20 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
 
     def test_reminder_fires_at_due_time_and_stays_active_until_done(self) -> None:
         base = datetime(2026, 12, 21, 14, 0, tzinfo=IST)
-        task = self.store.add_task("Call mentor", remind_at="2026-12-21 15:00", now=base)
+        task = self.store.add_task(
+            "Call mentor", remind_at="2026-12-21 15:00", now=base
+        )
         svc = self._make_service()
 
         with patch(
             "igris.tasks.personal_service._load_smtp_config",
-            return_value={"email": "self@example.test", "password": "app-pw", "host": "smtp.gmail.com", "port": 587, "source": "gmail_imap"},
+            return_value={
+                "email": "self@example.test",
+                "password": "app-pw",
+                "host": "smtp.gmail.com",
+                "port": 587,
+                "source": "gmail_imap",
+            },
         ):
             # Before 3:00 PM IST: nothing fires
             early = svc.tick(now=datetime(2026, 12, 21, 14, 59, tzinfo=IST))
@@ -214,22 +251,34 @@ class TestPersonalServiceBriefingsAndDelivery(unittest.TestCase):
             self.store.complete_or_delete_task(task["id"], completed=True)
             self.assertEqual(len(self.store.list_active()), 0)
 
-    def test_outbound_email_skips_when_unconfigured_and_blocks_sensitive_content(self) -> None:
+    def test_outbound_email_skips_when_unconfigured_and_blocks_sensitive_content(
+        self,
+    ) -> None:
         svc = self._make_service()
         # 1) Unconfigured email: never guesses
         with patch("igris.tasks.personal_service._load_smtp_config", return_value={}):
-            n1 = svc.deliver(kind="reminder", title="Water plants", body="Scheduled now")
+            n1 = svc.deliver(
+                kind="reminder", title="Water plants", body="Scheduled now"
+            )
             self.assertEqual(n1["channels"]["email"]["status"], "not_configured")
             self.assertEqual(len(self.emails), 0)
 
         # 2) Sensitive/consequential content: queued for per-action approval, not sent
-        sensitive_flag, reasons = assess_outbound_sensitivity("OTP code 482910 for wire transfer")
+        sensitive_flag, reasons = assess_outbound_sensitivity(
+            "OTP code 482910 for wire transfer"
+        )
         self.assertTrue(sensitive_flag)
         self.assertTrue(len(reasons) >= 1)
 
         with patch(
             "igris.tasks.personal_service._load_smtp_config",
-            return_value={"email": "self@example.test", "password": "app-pw", "host": "smtp.gmail.com", "port": 587, "source": "gmail_imap"},
+            return_value={
+                "email": "self@example.test",
+                "password": "app-pw",
+                "host": "smtp.gmail.com",
+                "port": 587,
+                "source": "gmail_imap",
+            },
         ):
             n2 = svc.deliver(
                 kind="reminder",
@@ -253,8 +302,12 @@ class TestTaskToolAndRoutes(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_task_manage_tool_lifecycle(self) -> None:
-        tool = TaskManageTool(db_path=self.db_path, approval_db_path=self.approval_db_path)
-        add_res = tool.execute(action="add", title="Buy groceries", remind_at="tomorrow 7 PM")
+        tool = TaskManageTool(
+            db_path=self.db_path, approval_db_path=self.approval_db_path
+        )
+        add_res = tool.execute(
+            action="add", title="Buy groceries", remind_at="tomorrow 7 PM"
+        )
         self.assertTrue(add_res.success)
         tid = add_res.metadata["task"]["id"]
 
@@ -310,7 +363,9 @@ class TestTaskToolAndRoutes(unittest.TestCase):
         done = client.post(f"/v1/tasks/{tid}/complete")
         self.assertEqual(done.status_code, 200)
         self.assertEqual(client.get("/v1/tasks").json()["count"], 0)
-        self.assertEqual(len(client.get("/v1/tasks?include_deleted=true").json()["deleted_tasks"]), 1)
+        self.assertEqual(
+            len(client.get("/v1/tasks?include_deleted=true").json()["deleted_tasks"]), 1
+        )
 
         # Permanent delete without approval returns 409 and queues approval
         perm_req = client.delete(f"/v1/tasks/{tid}/permanent")
@@ -321,7 +376,27 @@ class TestTaskToolAndRoutes(unittest.TestCase):
         approved = client.post(f"/v1/approvals/{aid}/approve")
         self.assertEqual(approved.status_code, 200)
         self.assertTrue(approved.json()["purged"])
-        self.assertEqual(len(client.get("/v1/tasks?include_deleted=true").json()["deleted_tasks"]), 0)
+        self.assertEqual(
+            len(client.get("/v1/tasks?include_deleted=true").json()["deleted_tasks"]), 0
+        )
+
+        email = approvals.queue_action(
+            action_type="outbound_email_approval",
+            description="Send a test email",
+            payload={},
+            permission_key="email.send",
+            tier="high",
+        )
+        with patch(
+            "igris.tasks.personal_service.execute_approved_outbound_email",
+            return_value={"status": "sent"},
+        ) as send:
+            response = client.post(f"/v1/approvals/{email.id}/approve")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "sent")
+        self.assertEqual(approvals.get_action(email.id).status, STATUS_EXECUTED)
+        send.assert_called_once()
+
         svc.stop()
         store.close()
         approvals.close()

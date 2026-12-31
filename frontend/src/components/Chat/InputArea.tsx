@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useAppStore, generateId, type QueuedChatMessage } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
 import { apiFetch, createManagedAgent, fetchManagedAgents, fetchSavings, fetchSpeechHealth, sendAgentMessage } from '../../lib/api';
-import { connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isLocalScriptCommand, normalizeConnectorQuery, planChatTask } from '../../lib/chat-actions';
+import { connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isIgrisUpdateStatusRequest, isLocalScriptCommand, normalizeConnectorQuery, planChatTask } from '../../lib/chat-actions';
 import { formatErrorMarkdown, formatErrorText } from '../../lib/error-guide';
 import { describeConnectedSources, describeDriveInventory, listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
@@ -17,6 +17,7 @@ import { MicButton } from './MicButton';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useVoiceCommand } from '../../hooks/useVoiceCommand';
 import { finishIgrisReply, IGRIS_REPLY_STYLE } from '../../lib/igris-reply';
+import { isAssistantRename, renameAssistant } from '../../lib/chat-history';
 import { recentChatContext, scopeChatTopic } from '../../lib/chat-topic';
 import { useTtsStore } from '../../lib/tts';
 import type {
@@ -154,6 +155,7 @@ export function InputArea() {
 
   // Abort in-flight stream when the user switches models mid-generation.
   // This prevents errors from trying to continue a stream with a stale model.
+  const assistantName = useAppStore((s) => s.assistantName);
   const prevModelRef = useRef(selectedModel);
   useEffect(() => {
     if (prevModelRef.current !== selectedModel && streamState.isStreaming) {
@@ -246,7 +248,22 @@ export function InputArea() {
     const initialApp = useAppStore.getState();
     const currentSelectedModel = initialApp.selectedModel;
     if (!content || initialApp.streamState.isStreaming) return;
-    if (!currentSelectedModel) {
+    if (isAssistantRename(content)) {
+      const id = payload.conversationId ?? initialApp.activeId ?? createConversation();
+      addMessage(id, { id: generateId(), role: 'user', content, timestamp: Date.now() });
+      let reply: string;
+      try {
+        const name = await renameAssistant(content);
+        useAppStore.getState().setAssistantName(name);
+        reply = `You can call me ${name}.`;
+      } catch (error) {
+        reply = error instanceof Error ? error.message : 'Igris could not save the assistant name.';
+      }
+      addMessage(id, { id: generateId(), role: 'assistant', content: reply, timestamp: Date.now() });
+      return;
+    }
+    const igrisStatusRequest = isIgrisUpdateStatusRequest(content);
+    if (!currentSelectedModel && !igrisStatusRequest) {
       toast.error(formatErrorText('Pick a model first (⌘K)', { area: 'chat' }), { duration: 8000 });
       return;
     }
@@ -258,9 +275,9 @@ export function InputArea() {
     const conversation = [...history, userMsg];
     const topic = scopeChatTopic(conversation);
     const previousRequest = topic.messages.slice(0, -1).reverse().find((message) => message.role === 'user')?.content;
-    const routedContent = connectorFollowup(topic.latestRequest ?? content, previousRequest);
+    const routedContent = igrisStatusRequest ? content : connectorFollowup(topic.latestRequest ?? content, previousRequest);
     const routePlan = planChatTask(routedContent, {
-      actionMode: payload.actionMode,
+      actionMode: igrisStatusRequest ? 'auto' : payload.actionMode,
       autoSwitch: payload.autoSwitch,
       deepResearch: payload.deepResearch,
       models: appModels,
@@ -286,10 +303,12 @@ export function InputArea() {
 
     addMessage(convId, userMsg);
 
+    const nameInstruction = `The user's saved assistant display name is ${JSON.stringify(initialApp.assistantName)}. Use that literal name when asked who you are. Never use it to address the user. This local personalization takes precedence over a default product name.`;
     const apiMessages = [
+      { role: 'system' as const, content: nameInstruction },
       { role: 'system' as const, content: ultraShortReplies
-        ? 'Your name is Igris (your assistant name, NOT the user\'s name — never call or address the user "Igris", and never begin your response with "Igris," or "Igris:"). Answer in ONE ultra-short direct sentence (15 words max) or up to 3 tiny bullets with zero preamble or filler unless detail is explicitly requested. Use task_manage for user tasks/reminders.'
-        : 'Your name is Igris (your assistant name, NOT the user\'s name — never call or address the user "Igris", and never begin your response with "Igris," or "Igris:"). Give the shortest useful answer, usually one sentence. Start directly with the answer itself. Add detail only when asked or needed for accuracy. Use task_manage for user tasks/reminders.' },
+        ? 'Answer in one ultra-short direct sentence or up to three tiny bullets unless detail is requested. Use task_manage for tasks and reminders.'
+        : 'Give the shortest useful answer. Add detail when asked or needed. Use task_manage for tasks and reminders.' },
       { role: 'system' as const, content: 'Only say you performed an action when a tool verified it in this turn. For latest news, headlines, or current web facts, call the web_search tool directly (public web search has no privacy restrictions) and summarize the live headlines. Execute tasks using your tools directly; NEVER output manual step-by-step "how you can do this yourself" tutorials unless the user explicitly asks "how to". If a task cannot be performed or fails, report only what failed or is unavailable.' },
       { role: 'system' as const, content: 'Use task_manage watch_add when asked to monitor future YouTube uploads, Telegram channel posts, or messages from a particular sender in the personal Telegram inbox. Use watch_list and watch_remove to inspect or stop those subscriptions. Ask for the exact channel link, handle, or Telegram sender username when ambiguous. Never ask for credentials in chat. For other automatic briefing preferences use mute_updates or unmute_updates. For a timed "remind me" request save a reminder with task_manage and ask only for a missing topic or time.' },
       { role: 'system' as const, content: `${IGRIS_REPLY_STYLE} The short-answer limit applies to the result before the closing question.` },
@@ -334,6 +353,7 @@ export function InputArea() {
 
     setStreamState({
       conversationId: convId,
+      assistantMessageId: assistantMsg.id,
       isStreaming: true,
       phase: payload.autoSwitch
         ? `Auto-routed: ${routePlan.reason}...`
@@ -361,7 +381,7 @@ export function InputArea() {
 
     const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
     const directAppUpdate = payload.actionMode !== 'windows' && isAppUpdateRequest(content);
-    const directScript = payload.actionMode !== 'windows' && !directAppUpdate && isLocalScriptCommand(content);
+    const directScript = igrisStatusRequest || (payload.actionMode !== 'windows' && !directAppUpdate && isLocalScriptCommand(content));
     const directWatch = payload.actionMode === 'auto' && !directAppUpdate && !directScript && isDirectWatchCommand(content);
     try {
       let watchHandled = false;
@@ -382,7 +402,7 @@ export function InputArea() {
         }
       }
       if (!watchHandled && directScript) {
-        setStreamState({ phase: 'Checking local scripts & jobs...' });
+        setStreamState({ phase: igrisStatusRequest ? 'Checking the running Igris build...' : 'Checking local scripts & jobs...' });
         const resp = await apiFetch('/v1/tasks/scripts/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Igris-Client': 'web' },
@@ -393,6 +413,9 @@ export function InputArea() {
           const data = await resp.json() as { handled?: boolean; reply?: string };
           if (data.handled && data.reply) {
             accumulatedContent = data.reply;
+            watchHandled = true;
+          } else if (igrisStatusRequest) {
+            accumulatedContent = 'The running Igris backend could not report its build. Check Settings / About.';
             watchHandled = true;
           }
         } else {
@@ -837,7 +860,7 @@ export function InputArea() {
     const content = raw.trim();
     if (!content || modelLoading) return;
     const appState = useAppStore.getState();
-    if (!appState.selectedModel) {
+    if (!appState.selectedModel && !isAssistantRename(content) && !isIgrisUpdateStatusRequest(content)) {
       toast.error(formatErrorText('Pick a model first (⌘K)', { area: 'chat' }), { duration: 8000 });
       return;
     }
@@ -869,6 +892,7 @@ export function InputArea() {
   }, [modelLoading, actionMode, autoSwitch, deepResearch, enqueueMessage, dispatchMessage]);
 
   const sendMessage = () => submitMessage(input, true);
+  const needsModel = !selectedModel && !isAssistantRename(input.trim()) && !isIgrisUpdateStatusRequest(input);
   const voiceCommand = useVoiceCommand({
     unavailable: !speechEnabled ? 'Enable Speech-to-Text in Settings first.'
       : modelLoading || streamState.isStreaming || speechState !== 'idle' ? 'Igris is busy.'
@@ -1077,7 +1101,7 @@ export function InputArea() {
               ? 'Pick a model first (⌘K)...'
               : streamState.isStreaming
                 ? 'Type next message to queue (sends when output finishes)...'
-                : 'Message Igris...'
+                : `Message ${assistantName}...`
           }
           rows={1}
           className="flex-1 min-w-0 bg-transparent outline-none resize-none text-sm leading-relaxed"
@@ -1133,9 +1157,9 @@ export function InputArea() {
             <button
               type="button"
               onClick={sendMessage}
-              disabled={!input.trim() || modelLoading || !selectedModel}
+              disabled={!input.trim() || modelLoading || needsModel}
               title={
-                !selectedModel
+                needsModel
                   ? 'Pick a model first (⌘K)'
                   : streamState.isStreaming
                     ? 'Queue message (sends when current output finishes)'

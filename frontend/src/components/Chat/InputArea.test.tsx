@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 const mockState = vi.hoisted(() => ({
   activeId: 'conv-1' as string | null,
   selectedModel: 'qwen3.5:4b',
+  assistantName: 'Igris',
   modelLoading: false,
   deepResearch: false,
   streamState: {
@@ -34,6 +35,7 @@ vi.mock('../../lib/store', () => ({
       selector({
         activeId: mockState.activeId,
         selectedModel: mockState.selectedModel,
+        assistantName: mockState.assistantName,
         setSelectedModel: vi.fn(),
         streamState: mockState.streamState,
         queuedMessages: mockState.queuedMessages,

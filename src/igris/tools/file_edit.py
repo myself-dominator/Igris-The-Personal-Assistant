@@ -42,7 +42,10 @@ _MAX_FILE_BYTES = 10_485_760
 _LINE_SPLIT_RE = re.compile(r"[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+")
 _WIN_RESERVED_NAMES = frozenset(
     {
-        "con", "prn", "aux", "nul",
+        "con",
+        "prn",
+        "aux",
+        "nul",
         *(f"com{i}" for i in range(1, 10)),
         *(f"lpt{i}" for i in range(1, 10)),
     }
@@ -84,7 +87,7 @@ def _is_symlink_or_reparse(path: Path) -> bool:
 
 
 def _has_reparse_ancestor(path: Path, stop_at: Optional[List[Path]] = None) -> bool:
-    """Reject symlinks and Windows NTFS junctions along the path inside allowed roots."""
+    "Reject symlinks and Windows NTFS junctions along the path inside allowed roots."
     stops = {p.resolve() for p in (stop_at or [])}
     current = path
     visited: set[Path] = set()
@@ -121,11 +124,13 @@ def _detect_encoding_and_bom(raw: bytes) -> Tuple[str, bytes, str]:
     """Return (codec_name, bom_bytes, decoded_text) or raise ValueError."""
     for bom, codec in _BOMS:
         if raw.startswith(bom):
-            body = raw[len(bom):]
+            body = raw[len(bom) :]
             try:
                 text = body.decode(codec)
             except UnicodeDecodeError as exc:
-                raise ValueError(f"File bytes do not match detected {codec} BOM encoding.") from exc
+                raise ValueError(
+                    f"File bytes do not match detected {codec} BOM encoding."
+                ) from exc
             return codec, bom, text
 
     try:
@@ -143,7 +148,9 @@ def _detect_encoding_and_bom(raw: bytes) -> Tuple[str, bytes, str]:
     except (UnicodeDecodeError, UnicodeEncodeError):
         pass
 
-    raise ValueError("File encoding is unsupported; refusing to rewrite unrelated bytes.")
+    raise ValueError(
+        "File encoding is unsupported; refusing to rewrite unrelated bytes."
+    )
 
 
 def _split_lines_exact(text: str) -> List[str]:
@@ -183,7 +190,9 @@ def _validate_single_line(value: Any, label: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{label} must be a string.")
     if "\r" in value or "\n" in value or "\x00" in value:
-        raise ValueError(f"{label} must be a single line without newline or NUL characters.")
+        raise ValueError(
+            f"{label} must be a single line without newline or NUL characters."
+        )
     if value == "":
         raise ValueError(f"{label} must not be empty.")
     return value
@@ -196,7 +205,9 @@ def _validate_child_name(raw_name: Any) -> str:
     if not name or name in {".", ".."}:
         raise ValueError("child_name must be a single direct entry name.")
     if "/" in name or "\\" in name or ":" in name or "\x00" in name:
-        raise ValueError("child_name must not contain path separators, drive letters, or NUL bytes.")
+        raise ValueError(
+            "child_name must not contain path separators, drive letters, or NUL bytes."
+        )
     if any(ord(ch) < 0x20 for ch in name):
         raise ValueError("child_name must not contain control characters.")
     if name.endswith((" ", ".")):
@@ -207,7 +218,9 @@ def _validate_child_name(raw_name: Any) -> str:
 
 
 def _replace_preserving_acls(tmp_path: Path, target: Path) -> None:
-    """Atomically replace *target* with *tmp_path*, preserving Windows ACLs via ReplaceFileW."""
+    """Atomically replace *target* with *tmp_path*, preserving Windows ACLs
+    viaReplaceFileW.
+    """
     if os.name == "nt" and target.exists():
         import ctypes.wintypes as wintypes
 
@@ -266,15 +279,24 @@ def _atomic_write_bytes(
             handle.flush()
             os.fsync(handle.fileno())
         if _is_symlink_or_reparse(path):
-            raise _ConcurrentEditConflictError("Target became a symlink or junction before replace.")
+            raise _ConcurrentEditConflictError(
+                "Target became a symlink or junction before replace."
+            )
         if expected_identity is not None:
             current_st = os.lstat(path)
             if _stat_identity(current_st) != expected_identity:
-                raise _ConcurrentEditConflictError("File changed on disk while editing; no changes were written.")
+                raise _ConcurrentEditConflictError(
+                    "File changed on disk while editing; no changes were written."
+                )
         if expected_sha256 is not None:
             current_hash = hashlib.sha256(path.read_bytes()).hexdigest()
             if current_hash != expected_sha256:
-                raise _ConcurrentEditConflictError("File content changed on disk while editing; no changes were written.")
+                raise _ConcurrentEditConflictError(
+                    (
+                        "File content changed on disk while editing; no changes were "
+                        "written."
+                    )
+                )
         _replace_preserving_acls(tmp_path, path)
     except Exception:
         if fd_owned:
@@ -292,7 +314,10 @@ def _atomic_write_bytes(
 def _default_move_to_trash(path: Path) -> Tuple[bool, str]:
     """Send a local file or folder to the Windows Recycle Bin via Shell API."""
     if sys.platform != "win32":
-        return False, "Reversible trash is only configured via Windows Recycle Bin on this host."
+        return (
+            False,
+            "Reversible trash is only configured via Windows Recycle Bin on this host.",
+        )
     from ctypes import wintypes
 
     class _SHFILEOPSTRUCTW(ctypes.Structure):
@@ -320,7 +345,16 @@ def _default_move_to_trash(path: Path) -> Tuple[bool, str]:
     shell32 = ctypes.windll.shell32
     result = shell32.SHFileOperationW(ctypes.byref(op))
     if result != 0 or op.fAnyOperationsAborted:
-        return False, f"Recycle Bin removal failed (code={result}, aborted={bool(op.fAnyOperationsAborted)})."
+        return (
+            False,
+            (
+                "Recycle Bin removal failed (code="
+                f"{result}"
+                ", aborted="
+                f"{bool(op.fAnyOperationsAborted)}"
+                ")."
+            ),
+        )
     return True, "Moved to Recycle Bin."
 
 
@@ -332,7 +366,9 @@ def _approval_permission_key(
 ) -> str:
     id_part = ":".join(map(str, identity))
     digest = hashlib.sha256(
-        f"{str(resolved).casefold()}|{int(is_dir)}|{removal_mode}|{id_part}".encode("utf-8")
+        f"{str(resolved).casefold()}|{int(is_dir)}|{removal_mode}|{id_part}".encode(
+            "utf-8"
+        )
     ).hexdigest()[:16]
     return f"file_remove_child:{removal_mode}:{digest}"
 
@@ -373,7 +409,9 @@ class FileEditTool(BaseTool):
         if not self._allowed_dirs:
             return True
         resolved = path.resolve()
-        return any(resolved == d or resolved.is_relative_to(d) for d in self._allowed_dirs)
+        return any(
+            resolved == d or resolved.is_relative_to(d) for d in self._allowed_dirs
+        )
 
     def _search_roots(self) -> List[Path]:
         if self._allowed_dirs:
@@ -424,7 +462,11 @@ class FileEditTool(BaseTool):
                 return None, ToolResult(
                     tool_name=self.tool_id,
                     success=False,
-                    content=f"Access denied: {cleaned} is or traverses a symlink or junction.",
+                    content=(
+                        "Access denied: "
+                        f"{cleaned}"
+                        " is or traverses a symlink or junction."
+                    ),
                 )
             resolved = candidate.resolve()
             if not self._is_path_allowed(resolved):
@@ -487,8 +529,16 @@ class FileEditTool(BaseTool):
             return None, ToolResult(
                 tool_name=self.tool_id,
                 success=False,
-                metadata={"status": "ambiguous", "candidates": [str(m) for m in matches]},
-                content=f"Multiple targets match {cleaned!r}. Which exact path should I use?\n{listed}",
+                metadata={
+                    "status": "ambiguous",
+                    "candidates": [str(m) for m in matches],
+                },
+                content=(
+                    "Multiple targets match "
+                    f"{cleaned!r}"
+                    ". Which exact path should I use?\n"
+                    f"{listed}"
+                ),
             )
         target = matches[0]
         if is_sensitive_file(target):
@@ -504,9 +554,12 @@ class FileEditTool(BaseTool):
         return ToolSpec(
             name=self.tool_id,
             description=(
-                "Scoped OS file API tool for exact line add/remove edits (preserving encoding, "
-                "BOM, and CRLF/LF endings byte-for-byte) and single-level child create/remove "
-                "inside an exact folder. Destructive child removal is approval-gated and "
+                "Scoped OS file API tool for exact line add/remove edits (preserving "
+                "encoding, "
+                "BOM, and CRLF/LF endings byte-for-byte) and single-level child "
+                "create/remove "
+                "inside an exact folder. Destructive child removal is approval-gated "
+                "and "
                 "defaults to reversible Recycle Bin removal."
             ),
             parameters={
@@ -514,12 +567,20 @@ class FileEditTool(BaseTool):
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["add_line", "remove_line", "create_child", "remove_child"],
+                        "enum": [
+                            "add_line",
+                            "remove_line",
+                            "create_child",
+                            "remove_child",
+                        ],
                         "description": "Operation to perform.",
                     },
                     "path": {
                         "type": "string",
-                        "description": "Exact file path (for add_line/remove_line) or parent folder path (for create_child/remove_child).",
+                        "description": (
+                            "Exact file path (for add_line/remove_line) or parent "
+                            "folder path (for create_child/remove_child)."
+                        ),
                     },
                     "line": {
                         "type": "string",
@@ -532,41 +593,68 @@ class FileEditTool(BaseTool):
                     },
                     "anchor": {
                         "type": "string",
-                        "description": "Exact existing line required when position is 'before' or 'after'.",
+                        "description": (
+                            "Exact existing line required when position is 'before' or "
+                            "'after'."
+                        ),
                     },
                     "allow_duplicate": {
                         "type": "boolean",
-                        "description": "For add_line, allow inserting even if the exact line already exists (default: false).",
+                        "description": (
+                            "For add_line, allow inserting even if the exact line "
+                            "already exists (default: false)."
+                        ),
                     },
                     "occurrence": {
                         "type": "integer",
-                        "description": "For remove_line, 1-based match index when the same exact line appears multiple times.",
+                        "description": (
+                            "For remove_line, 1-based match index when the same exact "
+                            "line appears multiple times."
+                        ),
                     },
                     "remove_all": {
                         "type": "boolean",
-                        "description": "For remove_line, remove every exact match (default: false).",
+                        "description": (
+                            "For remove_line, remove every exact match (default: "
+                            "false)."
+                        ),
                     },
                     "child_name": {
                         "type": "string",
-                        "description": "Single direct child file or folder name inside path (no separators).",
+                        "description": (
+                            "Single direct child file or folder name inside path (no "
+                            "separators)."
+                        ),
                     },
                     "child_type": {
                         "type": "string",
                         "enum": ["file", "folder"],
-                        "description": "For create_child, whether to create a file or folder (default: 'file').",
+                        "description": (
+                            "For create_child, whether to create a file or folder "
+                            "(default: 'file')."
+                        ),
                     },
                     "content": {
                         "type": "string",
-                        "description": "Optional initial UTF-8 text content when create_child creates a file.",
+                        "description": (
+                            "Optional initial UTF-8 text content when create_child "
+                            "creates a file."
+                        ),
                     },
                     "removal_mode": {
                         "type": "string",
                         "enum": ["trash", "permanent"],
-                        "description": "For remove_child, default 'trash' (reversible Recycle Bin) or 'permanent'.",
+                        "description": (
+                            "For remove_child, default 'trash' (reversible Recycle "
+                            "Bin) or 'permanent'."
+                        ),
                     },
                     "approval_id": {
                         "type": "string",
-                        "description": "Approved TIER_HIGH approval ID required to execute remove_child.",
+                        "description": (
+                            "Approved TIER_HIGH approval ID required to execute "
+                            "remove_child."
+                        ),
                     },
                 },
                 "required": ["action", "path"],
@@ -578,7 +666,9 @@ class FileEditTool(BaseTool):
     def _edit_lines(self, action: str, params: Dict[str, Any]) -> ToolResult:
         target, err = self._resolve_target(str(params.get("path") or ""), expect="file")
         if err is not None or target is None:
-            return err or ToolResult(tool_name=self.tool_id, success=False, content="Target unresolved.")
+            return err or ToolResult(
+                tool_name=self.tool_id, success=False, content="Target unresolved."
+            )
 
         try:
             line_text = _validate_single_line(params.get("line"), "line")
@@ -598,7 +688,13 @@ class FileEditTool(BaseTool):
                 return ToolResult(
                     tool_name=self.tool_id,
                     success=False,
-                    content=f"File exceeds size limit ({size} bytes; max {_MAX_FILE_BYTES}).",
+                    content=(
+                        "File exceeds size limit ("
+                        f"{size}"
+                        " bytes; max "
+                        f"{_MAX_FILE_BYTES}"
+                        ")."
+                    ),
                 )
             raw = target.read_bytes()
             snapshot_identity = _stat_identity(st_before)
@@ -642,17 +738,27 @@ class FileEditTool(BaseTool):
                 return ToolResult(
                     tool_name=self.tool_id,
                     success=False,
-                    content=f"Invalid position {position!r}. Use 'end', 'start', 'before', or 'after'.",
+                    content=(
+                        "Invalid position "
+                        f"{position!r}"
+                        ". Use 'end', 'start', 'before', or 'after'."
+                    ),
                 )
             allow_duplicate = bool(params.get("allow_duplicate", False))
             existing_hits = [
-                idx + 1 for idx, piece in enumerate(pieces) if _line_body_and_eol(piece)[0] == line_text
+                idx + 1
+                for idx, piece in enumerate(pieces)
+                if _line_body_and_eol(piece)[0] == line_text
             ]
             if existing_hits and not allow_duplicate:
                 return ToolResult(
                     tool_name=self.tool_id,
                     success=False,
-                    metadata={"status": "duplicate", "lines": existing_hits, "path": str(target)},
+                    metadata={
+                        "status": "duplicate",
+                        "lines": existing_hits,
+                        "path": str(target),
+                    },
                     content=(
                         f"Line already exists in {target.name} at line(s) "
                         f"{', '.join(map(str, existing_hits))}; no change made."
@@ -663,30 +769,47 @@ class FileEditTool(BaseTool):
                 try:
                     anchor = _validate_single_line(params.get("anchor"), "anchor")
                 except ValueError as exc:
-                    return ToolResult(tool_name=self.tool_id, success=False, content=str(exc))
+                    return ToolResult(
+                        tool_name=self.tool_id, success=False, content=str(exc)
+                    )
                 anchor_hits = [
-                    idx for idx, piece in enumerate(pieces) if _line_body_and_eol(piece)[0] == anchor
+                    idx
+                    for idx, piece in enumerate(pieces)
+                    if _line_body_and_eol(piece)[0] == anchor
                 ]
                 if not anchor_hits:
                     return ToolResult(
                         tool_name=self.tool_id,
                         success=False,
                         metadata={"status": "missing", "path": str(target)},
-                        content=f"Anchor line not found in {target.name}; no change made.",
+                        content=(
+                            f"Anchor line not found in {target.name}; no change made."
+                        ),
                     )
                 if len(anchor_hits) > 1:
                     hit_nums = [i + 1 for i in anchor_hits]
                     return ToolResult(
                         tool_name=self.tool_id,
                         success=False,
-                        metadata={"status": "ambiguous", "lines": hit_nums, "path": str(target)},
+                        metadata={
+                            "status": "ambiguous",
+                            "lines": hit_nums,
+                            "path": str(target),
+                        },
                         content=(
                             f"Anchor line appears {len(hit_nums)} times (lines "
-                            f"{', '.join(map(str, hit_nums))}). Clarify which line to target."
+                            f"{', '.join(map(str, hit_nums))}). Clarify which line "
+                            "to target."
                         ),
                     )
-                insert_idx = anchor_hits[0] if position == "before" else anchor_hits[0] + 1
-                if position == "after" and insert_idx == len(pieces) and not _line_body_and_eol(pieces[-1])[1]:
+                insert_idx = (
+                    anchor_hits[0] if position == "before" else anchor_hits[0] + 1
+                )
+                if (
+                    position == "after"
+                    and insert_idx == len(pieces)
+                    and not _line_body_and_eol(pieces[-1])[1]
+                ):
                     pieces.append(eol + line_text)
                 else:
                     pieces.insert(insert_idx, line_text + eol)
@@ -709,7 +832,9 @@ class FileEditTool(BaseTool):
             meta_extra: Dict[str, Any] = {"line_number": changed_line_num}
         else:
             matches = [
-                idx for idx, piece in enumerate(pieces) if _line_body_and_eol(piece)[0] == line_text
+                idx
+                for idx, piece in enumerate(pieces)
+                if _line_body_and_eol(piece)[0] == line_text
             ]
             if not matches:
                 return ToolResult(
@@ -721,7 +846,12 @@ class FileEditTool(BaseTool):
             remove_all = bool(params.get("remove_all", False))
             occurrence = params.get("occurrence")
             if occurrence is not None:
-                if not isinstance(occurrence, int) or isinstance(occurrence, bool) or occurrence < 1 or occurrence > len(matches):
+                if (
+                    not isinstance(occurrence, int)
+                    or isinstance(occurrence, bool)
+                    or occurrence < 1
+                    or occurrence > len(matches)
+                ):
                     return ToolResult(
                         tool_name=self.tool_id,
                         success=False,
@@ -733,10 +863,15 @@ class FileEditTool(BaseTool):
                 return ToolResult(
                     tool_name=self.tool_id,
                     success=False,
-                    metadata={"status": "ambiguous", "lines": hit_nums, "path": str(target)},
+                    metadata={
+                        "status": "ambiguous",
+                        "lines": hit_nums,
+                        "path": str(target),
+                    },
                     content=(
                         f"Line appears {len(hit_nums)} times in {target.name} (lines "
-                        f"{', '.join(map(str, hit_nums))}). Specify occurrence (1..{len(hit_nums)}) "
+                        f"{', '.join(map(str, hit_nums))}). Specify occurrence "
+                        f"(1..{len(hit_nums)}) "
                         "or remove_all=true."
                     ),
                 )
@@ -755,7 +890,9 @@ class FileEditTool(BaseTool):
                 tool_name=self.tool_id,
                 success=False,
                 metadata={"status": "encoding_mismatch"},
-                content=f"Line cannot be encoded in existing file encoding ({codec}): {exc}",
+                content=(
+                    f"Line cannot be encoded in existing file encoding ({codec}): {exc}"
+                ),
             )
 
         try:
@@ -801,7 +938,11 @@ class FileEditTool(BaseTool):
     def _create_child(self, params: Dict[str, Any]) -> ToolResult:
         parent, err = self._resolve_target(str(params.get("path") or ""), expect="dir")
         if err is not None or parent is None:
-            return err or ToolResult(tool_name=self.tool_id, success=False, content="Parent folder unresolved.")
+            return err or ToolResult(
+                tool_name=self.tool_id,
+                success=False,
+                content="Parent folder unresolved.",
+            )
 
         try:
             child_name = _validate_child_name(params.get("child_name"))
@@ -843,10 +984,18 @@ class FileEditTool(BaseTool):
             else:
                 initial = params.get("content") or ""
                 if not isinstance(initial, str):
-                    return ToolResult(tool_name=self.tool_id, success=False, content="content must be a string.")
+                    return ToolResult(
+                        tool_name=self.tool_id,
+                        success=False,
+                        content="content must be a string.",
+                    )
                 data = initial.encode("utf-8")
                 if len(data) > _MAX_FILE_BYTES:
-                    return ToolResult(tool_name=self.tool_id, success=False, content="content exceeds size limit.")
+                    return ToolResult(
+                        tool_name=self.tool_id,
+                        success=False,
+                        content="content exceeds size limit.",
+                    )
                 with open(child_path, "xb") as handle:
                     handle.write(data)
                     handle.flush()
@@ -877,7 +1026,11 @@ class FileEditTool(BaseTool):
     def _remove_child(self, params: Dict[str, Any]) -> ToolResult:
         parent, err = self._resolve_target(str(params.get("path") or ""), expect="dir")
         if err is not None or parent is None:
-            return err or ToolResult(tool_name=self.tool_id, success=False, content="Parent folder unresolved.")
+            return err or ToolResult(
+                tool_name=self.tool_id,
+                success=False,
+                content="Parent folder unresolved.",
+            )
 
         try:
             child_name = _validate_child_name(params.get("child_name"))
@@ -914,11 +1067,19 @@ class FileEditTool(BaseTool):
             )
 
         resolved_child = child_path.resolve()
-        if resolved_child.parent != parent.resolve() or not self._is_path_allowed(resolved_child):
+        if resolved_child.parent != parent.resolve() or not self._is_path_allowed(
+            resolved_child
+        ):
             return ToolResult(
                 tool_name=self.tool_id,
                 success=False,
-                content=f"Access denied: {child_name} resolves outside {parent} or allowed directories.",
+                content=(
+                    "Access denied: "
+                    f"{child_name}"
+                    " resolves outside "
+                    f"{parent}"
+                    " or allowed directories."
+                ),
             )
 
         if removal_mode == "trash":
@@ -927,7 +1088,10 @@ class FileEditTool(BaseTool):
                 return ToolResult(
                     tool_name=self.tool_id,
                     success=False,
-                    metadata={"status": "trash_unsupported", "path": str(resolved_child)},
+                    metadata={
+                        "status": "trash_unsupported",
+                        "path": str(resolved_child),
+                    },
                     content=unsupported_reason,
                 )
 
@@ -940,7 +1104,9 @@ class FileEditTool(BaseTool):
                 content=f"Could not inspect {resolved_child}: {exc}",
             )
         is_dir = resolved_child.is_dir()
-        perm_key = _approval_permission_key(resolved_child, is_dir, removal_mode, child_identity)
+        perm_key = _approval_permission_key(
+            resolved_child, is_dir, removal_mode, child_identity
+        )
         approval_id = str(params.get("approval_id") or "").strip()
 
         store = self._approval_store or ApprovalStore()
@@ -948,7 +1114,11 @@ class FileEditTool(BaseTool):
         try:
             if not approval_id:
                 summary = _entry_summary(resolved_child)
-                action_label = "move to Recycle Bin" if removal_mode == "trash" else "permanently delete"
+                action_label = (
+                    "move to Recycle Bin"
+                    if removal_mode == "trash"
+                    else "permanently delete"
+                )
                 pending = store.queue_action(
                     action_type="file_remove_child",
                     description=f"Approve {action_label}: {resolved_child} ({summary})",
@@ -974,7 +1144,8 @@ class FileEditTool(BaseTool):
                         "removal_mode": removal_mode,
                     },
                     content=(
-                        f"Approval required to {action_label} {resolved_child} ({summary}). "
+                        f"Approval required to {action_label} {resolved_child} "
+                        f"({summary}). "
                         f"Approve request {pending.id} and retry with approval_id."
                     ),
                 )
@@ -991,7 +1162,10 @@ class FileEditTool(BaseTool):
                     tool_name=self.tool_id,
                     success=False,
                     metadata={"status": "approval_denied"},
-                    content="Approval ID is missing, unapproved, expired, or does not match this exact file/folder identity and removal mode.",
+                    content=(
+                        "Approval ID is missing, unapproved, expired, or does not "
+                        "match this exact file/folder identity and removal mode."
+                    ),
                 )
 
             if _is_symlink_or_reparse(resolved_child):
@@ -999,7 +1173,9 @@ class FileEditTool(BaseTool):
                     tool_name=self.tool_id,
                     success=False,
                     metadata={"status": "unsafe_target"},
-                    content="Target became a symlink or junction before removal; aborted.",
+                    content=(
+                        "Target became a symlink or junction before removal; aborted."
+                    ),
                 )
 
             if removal_mode == "trash":
@@ -1008,7 +1184,10 @@ class FileEditTool(BaseTool):
                     return ToolResult(
                         tool_name=self.tool_id,
                         success=False,
-                        metadata={"status": "trash_failed", "path": str(resolved_child)},
+                        metadata={
+                            "status": "trash_failed",
+                            "path": str(resolved_child),
+                        },
                         content=msg,
                     )
             else:
@@ -1030,7 +1209,11 @@ class FileEditTool(BaseTool):
             return ToolResult(
                 tool_name=self.tool_id,
                 success=True,
-                metadata={"path": str(resolved_child), "removal_mode": removal_mode, "approval_id": approval_id},
+                metadata={
+                    "path": str(resolved_child),
+                    "removal_mode": removal_mode,
+                    "approval_id": approval_id,
+                },
                 content=(
                     f"Moved {resolved_child} to Recycle Bin."
                     if removal_mode == "trash"
@@ -1052,7 +1235,11 @@ class FileEditTool(BaseTool):
         return ToolResult(
             tool_name=self.tool_id,
             success=False,
-            content=f"Unsupported action {action!r}. Use add_line, remove_line, create_child, or remove_child.",
+            content=(
+                "Unsupported action "
+                f"{action!r}"
+                ". Use add_line, remove_line, create_child, or remove_child."
+            ),
         )
 
 

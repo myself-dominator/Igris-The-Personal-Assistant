@@ -16,10 +16,6 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from igris.connectors.embeddings import default_embedder
-from igris.connectors.pipeline import IngestionPipeline
-from igris.connectors.store import KnowledgeStore
-from igris.connectors.sync_engine import SyncEngine
 from igris.core.config import DEFAULT_CONFIG_DIR
 
 # ---------------------------------------------------------------------------
@@ -247,7 +243,7 @@ def _instantiate_connector(connector_id: str, config: Dict[str, Any]) -> Any:
 
 def ingest_sources(
     sources: List[Dict[str, Any]],
-    store: KnowledgeStore,
+    store: Any,
     *,
     state_db: str = "",
 ) -> int:
@@ -261,6 +257,10 @@ def ingest_sources(
 
     Returns total chunks indexed across all sources.
     """
+    from igris.connectors.embeddings import default_embedder
+    from igris.connectors.pipeline import IngestionPipeline
+    from igris.connectors.sync_engine import SyncEngine
+
     pipeline = IngestionPipeline(store, embedder=default_embedder())
     engine = SyncEngine(pipeline, state_db=state_db)
     total = 0
@@ -276,7 +276,7 @@ def ingest_sources(
 # ---------------------------------------------------------------------------
 
 
-def _launch_chat(store: KnowledgeStore, console: Console) -> None:
+def _launch_chat(store: Any, console: Console) -> None:
     """Start an interactive Deep Research chat session."""
     from igris.agents.deep_research import DeepResearchAgent
     from igris.connectors.retriever import TwoStageRetriever
@@ -422,6 +422,11 @@ def deep_research_setup(obsidian_vault: Optional[str], skip_chat: bool) -> None:
 
     db_path = DEFAULT_CONFIG_DIR / "knowledge.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    from igris.connectors.embeddings import default_embedder
+    from igris.connectors.pipeline import IngestionPipeline
+    from igris.connectors.store import KnowledgeStore
+    from igris.connectors.sync_engine import SyncEngine
+
     store = KnowledgeStore(str(db_path))
 
     embedder = default_embedder()

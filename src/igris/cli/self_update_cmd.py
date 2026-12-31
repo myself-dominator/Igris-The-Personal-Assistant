@@ -40,14 +40,22 @@ def _update_git_checkout(repo_root: Path) -> int:
     )
     if branch_result.returncode:
         click.echo(
-            "Detached HEAD checkout cannot be updated automatically; switch to Master or Test first.",
+            (
+                "Detached HEAD checkout cannot be updated automatically; switch to "
+                "Master or Test first."
+            ),
             err=True,
         )
         return branch_result.returncode or 1
     branch = branch_result.stdout.strip()
     if branch not in SUPPORTED_UPDATE_BRANCHES:
         click.echo(
-            f"Unsupported branch '{branch}' for automatic self-update; switch to Master or Test or update manually.",
+            (
+                "Unsupported branch '"
+                f"{branch}"
+                "' for automatic self-update; switch to Master or Test or update "
+                "manually."
+            ),
             err=True,
         )
         return 1

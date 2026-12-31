@@ -1,4 +1,4 @@
-"""Tests verifying right-panel telemetry, energy, and savings persist across restarts."""
+"Tests verifying right-panel telemetry, energy, and savings persist across restarts."
 
 from __future__ import annotations
 
@@ -59,9 +59,15 @@ class TestTelemetryPersistenceAcrossRestarts(unittest.TestCase):
                         energy_resp = client.get("/v1/telemetry/energy")
                         self.assertEqual(energy_resp.status_code, 200)
                         energy_data = energy_resp.json()
-                        self.assertAlmostEqual(energy_data["total_energy_j"], 250.0, places=2)
-                        self.assertAlmostEqual(energy_data["avg_power_w"], 25.0, places=2)
-                        self.assertAlmostEqual(energy_data["gpu_temp_c"], 54.5, places=1)
+                        self.assertAlmostEqual(
+                            energy_data["total_energy_j"], 250.0, places=2
+                        )
+                        self.assertAlmostEqual(
+                            energy_data["avg_power_w"], 25.0, places=2
+                        )
+                        self.assertAlmostEqual(
+                            energy_data["gpu_temp_c"], 54.5, places=1
+                        )
 
                         savings_resp = client.get("/v1/savings")
                         self.assertEqual(savings_resp.status_code, 200)

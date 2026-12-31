@@ -150,6 +150,7 @@ export interface ConversationStore {
 
 export interface StreamState {
   conversationId: string | null;
+  assistantMessageId?: string;
   isStreaming: boolean;
   phase: string;
   elapsedMs: number;

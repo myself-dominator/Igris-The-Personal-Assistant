@@ -14,7 +14,6 @@ from igris.tools.web_search import (
     _is_news_query,
 )
 
-
 _SAMPLE_RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
@@ -24,7 +23,8 @@ _SAMPLE_RSS = """<?xml version="1.0" encoding="UTF-8"?>
       <link>https://news.google.com/rss/articles/abc</link>
       <pubDate>Wed, 16 Dec 2026 14:30:00 GMT</pubDate>
       <source url="https://www.reuters.com">Reuters</source>
-      <description>&lt;a href="https://news.google.com/rss/articles/abc"&gt;Global Summit Concludes With Trade Accord&lt;/a&gt;</description>
+      <description>&lt;a href="https://news.google.com/rss/articles/abc"&gt;\
+Global Summit Concludes With Trade Accord&lt;/a&gt;</description>
     </item>
   </channel>
 </rss>
@@ -104,7 +104,9 @@ class TestWebSearchNews(unittest.TestCase):
 
         self.assertTrue(res.success)
         self.assertEqual(res.metadata["engine"], "youcom")
-        self.assertEqual(mock_get.call_args[0][0], "https://api.you.com/v1/agents/search")
+        self.assertEqual(
+            mock_get.call_args[0][0], "https://api.you.com/v1/agents/search"
+        )
 
 
 if __name__ == "__main__":

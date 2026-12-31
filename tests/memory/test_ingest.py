@@ -56,11 +56,26 @@ def test_read_document_utf8_fallback(tmp_path: Path):
 
 
 def test_read_document_pdf_missing_dep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setitem(sys.modules, "pdfplumber", None)
+    monkeypatch.setitem(sys.modules, "pypdf", None)
     p = tmp_path / "doc.pdf"
     p.write_bytes(b"%PDF-1.4 fake pdf content")
-    with pytest.raises(ImportError, match="pdfplumber"):
+    with pytest.raises(ImportError, match="pypdf"):
         read_document(p)
+
+
+def test_read_document_pdf_real(tmp_path: Path):
+    from tests.tools.test_pdf_tool import build_test_pdf
+
+    p = tmp_path / "brief.pdf"
+    p.write_bytes(build_test_pdf(["Quarterly alpha note.", "Appendix beta note."]))
+    text, meta = read_document(p)
+    assert "Quarterly alpha note." in text
+    assert "Appendix beta note." in text
+    assert meta.file_type == "pdf"
+    assert meta.size_bytes > 0
+    chunks = ingest_path(p)
+    assert len(chunks) >= 1
+    assert any("Quarterly alpha note." in c.content for c in chunks)
 
 
 def test_read_document_not_found(tmp_path: Path):

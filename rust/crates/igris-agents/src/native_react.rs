@@ -1,7 +1,7 @@
 //! NativeReActAgent — Thought-Action-Observation loop with regex parsing.
 //!
-//! Keeps custom ReAct loop (rig-core has no built-in ReAct).
-//! Uses rig-core's `CompletionModel` via `Agent.chat()` for generation.
+//! Preserves the native ReAct loop.
+//! Uses the Igris inference engine for each model turn.
 
 use crate::loop_guard::LoopGuard;
 use crate::traits::OjAgent;
@@ -9,15 +9,15 @@ use crate::utils::strip_think_tags;
 use igris_core::{AgentContext, AgentResult, IgrisError, ToolResult};
 use igris_tools::executor::ToolExecutor;
 use regex::Regex;
-use rig::agent::AgentBuilder;
-use rig::completion::message::Message as RigMessage;
-use rig::completion::request::{Chat, CompletionModel};
+use crate::completion::{AgentCompletion, text_history};
+use igris_core::Message;
+use igris_engine::completion::CompletionModel;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// ReAct agent with Thought-Action-Observation loop.
 pub struct NativeReActAgent<M: CompletionModel> {
-    agent: rig::agent::Agent<M>,
+    agent: AgentCompletion<M>,
     executor: Arc<ToolExecutor>,
     max_turns: usize,
 }
@@ -43,10 +43,7 @@ impl<M: CompletionModel> NativeReActAgent<M> {
             executor.list_tools().join(", ")
         );
 
-        let agent = AgentBuilder::new(model)
-            .preamble(&system_prompt)
-            .temperature(temperature)
-            .build();
+        let agent = AgentCompletion::new(model, &system_prompt, temperature);
         Self {
             agent,
             executor,
@@ -96,23 +93,7 @@ impl<M: CompletionModel + 'static> OjAgent for NativeReActAgent<M> {
         input: &str,
         context: Option<&AgentContext>,
     ) -> Result<AgentResult, IgrisError> {
-        let mut history: Vec<RigMessage> = context
-            .map(|ctx| {
-                ctx.conversation
-                    .messages
-                    .iter()
-                    .filter_map(|m| match m.role {
-                        igris_core::Role::User => {
-                            Some(RigMessage::user(&m.content))
-                        }
-                        igris_core::Role::Assistant => {
-                            Some(RigMessage::assistant(&m.content))
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut history = text_history(context);
 
         let mut all_tool_results = Vec::new();
         let mut guard = LoopGuard::default();
@@ -121,7 +102,7 @@ impl<M: CompletionModel + 'static> OjAgent for NativeReActAgent<M> {
         for turn in 1..=self.max_turns {
             let response = self
                 .agent
-                .chat(&current_input, history.clone())
+                .chat(&current_input, &history)
                 .await
                 .map_err(|e| {
                     IgrisError::Agent(igris_core::error::AgentError::Execution(
@@ -163,7 +144,7 @@ impl<M: CompletionModel + 'static> OjAgent for NativeReActAgent<M> {
                     Err(e) => ToolResult::failure(&action, e.to_string()),
                 };
 
-                history.push(RigMessage::assistant(&text));
+                history.push(Message::assistant(&text));
                 current_input = format!("Observation: {}", tool_result.content);
 
                 all_tool_results.push(tool_result);
@@ -190,9 +171,9 @@ impl<M: CompletionModel + 'static> OjAgent for NativeReActAgent<M> {
 mod tests {
     use super::*;
 
-    // Use RigModelAdapter<Engine> as a concrete CompletionModel type for parse tests
-    use igris_engine::rig_adapter::RigModelAdapter;
-    type ReactAgent = NativeReActAgent<RigModelAdapter<igris_engine::Engine>>;
+    // Use EngineCompletion<Engine> as a concrete CompletionModel type for parse tests
+    use igris_engine::completion::EngineCompletion;
+    type ReactAgent = NativeReActAgent<EngineCompletion<igris_engine::Engine>>;
 
     #[test]
     fn test_parse_action() {

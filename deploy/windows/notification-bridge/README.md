@@ -28,5 +28,22 @@ Windows `UserNotificationListener` requires **package identity** (sparse MSIX wi
   - Exit `5`: Notification access unspecified (`permission_unspecified`) — run `--request-consent` once.
 - Check API state: `GET http://127.0.0.1:8000/v1/tasks/notifications/bridge/status` (reports `state`, `delivery_supported`, `heartbeat_fresh`, `apps_seen`, and `message_content_stored: false`).
 
+If the package is registered but a direct probe returns exit `3`, run the
+probe under the registered app identity from Windows PowerShell in the
+signed-in desktop session. Run it from this directory once Igris has created
+its bridge configuration. Add `--request-consent` to `-Args` to request
+Windows notification access when needed.
+
+```powershell
+$package = Get-AppxPackage -Name 'Igris.NotificationBridge'
+$bridge = (Resolve-Path -LiteralPath '.\out\IgrisNotificationBridge.exe').Path
+Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName `
+  -AppId 'IgrisNotificationBridge' -Command $bridge -Args '--once'
+```
+
+Verify the result in the Igris status endpoint. A fresh `supported_ready`
+heartbeat confirms access. Real sender alerts also require an incoming
+notification with a visible sender header.
+
 ## Fallback Criteria (Android)
 Only if Windows notifications are unavailable (no desktop app / web notifications disabled) or consistently hide sender names behind privacy previews, consider an opt-in local Android `NotificationListenerService` bridge using authenticated local pairing. No scraping or paid APIs are enabled.

@@ -634,9 +634,7 @@ def test_config_root_error_returns_fail_without_local_store_scan(tmp_path):
     report = build_data_boundary_report(
         config,
         None,
-        root_error=(
-            "ConfigurationError: bad IGRIS_HOME at /Users/alice/private/igris"
-        ),
+        root_error=("ConfigurationError: bad IGRIS_HOME at /Users/alice/private/igris"),
     )
 
     findings = {finding.id: finding for finding in report.findings}

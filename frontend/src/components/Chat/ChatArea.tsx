@@ -5,7 +5,7 @@ import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, takeSpeechChunk, useTtsStore } from '../../lib/tts';
-import { Sparkles, Database, MessageSquare, X } from 'lucide-react';
+import { Database, MessageSquare, X } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
 
 function getGreeting(): string {
@@ -166,12 +166,7 @@ export function ChatArea() {
         {isEmpty ? (
           <div className="flex flex-col items-center justify-center min-h-full px-4 py-4">
             <div className="my-auto flex flex-col items-center max-w-full">
-              <div
-                className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 shrink-0"
-                style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}
-              >
-                <Sparkles size={22} />
-              </div>
+              <img src="/igris-mark.svg" alt="" className="h-10 w-10 sm:h-12 sm:w-12 mb-3 sm:mb-4 shrink-0" />
               <h2 className="text-lg sm:text-xl font-semibold mb-1.5 sm:mb-2 text-center" style={{ color: 'var(--color-text)' }}>
                 {getGreeting()}
               </h2>

@@ -25,7 +25,6 @@ import hashlib
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -35,21 +34,23 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from igris.core.paths import get_config_dir
 from igris.tasks.app_updates import (
     DEFAULT_BATCH_PATH,
-    ONESHOT_FLAG as UPDATE_ALL_FLAG,
     _acquire_file_lock,
     _kill_process_tree,
     _release_file_lock,
     start_default_app_updates_async,
 )
+from igris.tasks.app_updates import (
+    ONESHOT_FLAG as UPDATE_ALL_FLAG,
+)
 from igris.tools.approval_store import (
-    STATUS_APPROVED,
-    STATUS_EXECUTED,
     TIER_HIGH,
     ApprovalStore,
 )
 
 DEFAULT_SCRIPTS_ROOT = DEFAULT_BATCH_PATH.parent
-MULTIFUNCTION_SHA256 = "3161dfe634ff124387ec4345a7c65537e7513ed95c5acd80bd3533728d03fba7"
+MULTIFUNCTION_SHA256 = (
+    "3161dfe634ff124387ec4345a7c65537e7513ed95c5acd80bd3533728d03fba7"
+)
 WEB_BLOCKING_SHA256 = "e28f2f7c1af4cc83ec000417b20eb8bd606efc9326f79b778e2cc409921449bc"
 WEB_BLOCKING_LIST_FLAG = "--igris-list-blocked"
 SCRIPT_EXTENSIONS = frozenset({".bat", ".cmd", ".ps1"})
@@ -57,7 +58,9 @@ MAX_SCRIPT_BYTES = 262_144
 DEFAULT_SCRIPT_TIMEOUT_SECONDS = 300
 LOCK_FILE_NAME = "local_scripts.lock"
 
-RISK_LEVELS = frozenset({"safe", "destructive", "elevation", "external", "network", "installer"})
+RISK_LEVELS = frozenset(
+    {"safe", "destructive", "elevation", "external", "network", "installer"}
+)
 _SAFE_ARG_RE = re.compile(r"^--igris-[a-z0-9][a-z0-9-]{1,48}$")
 _SAFE_OPTION_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,48}$")
 _UNSAFE_PARAM_CHARS = re.compile(r'[&|;<>^%"\'\r\n\x00`$]')
@@ -69,11 +72,17 @@ _BAT_CHOICE_GOTO_RE = re.compile(
     r'^\s*if\s+(?:/i\s+)?"%choice%"\s*==\s*"(\d{1,2})"\s+goto\s+:?([A-Za-z0-9_]+)',
     re.IGNORECASE,
 )
-_PS_MENU_WRITE_RE = re.compile(r"""^\s*Write-Host\s+['"]\s*(\d{1,2})\.\s+([^'"]+?)\s*['"]""", re.IGNORECASE)
+_PS_MENU_WRITE_RE = re.compile(
+    r"""^\s*Write-Host\s+['"]\s*(\d{1,2})\.\s+([^'"]+?)\s*['"]""", re.IGNORECASE
+)
 _PS_CHECKBOX_NAME_RE = re.compile(r"""^\s*Name\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
-_PS_CHECKBOX_KEY_RE = re.compile(r"""^\s*Key\s*=\s*["']([A-Za-z0-9_-]+)["']""", re.IGNORECASE)
+_PS_CHECKBOX_KEY_RE = re.compile(
+    r"""^\s*Key\s*=\s*["']([A-Za-z0-9_-]+)["']""", re.IGNORECASE
+)
 _TITLE_RE = re.compile(r"^\s*title\s+(.+?)\s*$", re.IGNORECASE)
-_PROMPT_INPUT_RE = re.compile(r"""(?:set\s+/p\s+([A-Za-z_][A-Za-z0-9_]*)\s*=|Read-Host\b)""", re.IGNORECASE)
+_PROMPT_INPUT_RE = re.compile(
+    r"""(?:set\s+/p\s+([A-Za-z_][A-Za-z0-9_]*)\s*=|Read-Host\b)""", re.IGNORECASE
+)
 _ELEVATION_RE = re.compile(
     r"(?:-Verb\s+RunAs|\bnet\s+session\b|\bTest-IsAdministrator\b)", re.IGNORECASE
 )
@@ -81,13 +90,18 @@ _DESTRUCTIVE_RE = re.compile(
     r"(?:\bcipher\s+/w:|\brd\s+/s|\bRemove-Item\b|\bdel\s+/[fsq]|\bDism\.exe\b|\btaskkill\b|\bStop-Process\b)",
     re.IGNORECASE,
 )
-_NETWORK_RE = re.compile(r"(?:\byt-dlp\b|\bdrivers\\etc\\hosts\b|\bClear-DnsClientCache\b)", re.IGNORECASE)
+_NETWORK_RE = re.compile(
+    r"(?:\byt-dlp\b|\bdrivers\\etc\\hosts\b|\bClear-DnsClientCache\b)", re.IGNORECASE
+)
 
 _LIST_SCRIPTS_RE = re.compile(
     r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?"
     r"(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
-    r"(?:(?:list|show|discover|scan|what(?:\s+are)?)\s+(?:all\s+)?(?:my\s+)?(?:local\s+)?scripts?(?:\s+(?:and\s+)?options?)?(?:\s+in\s+[A-Za-z0-9_ .:\\-]+)?"
-    r"|(?:list|show|discover|scan)\s+(?:the\s+)?options?\s+in\s+[A-Za-z0-9_ .-]+\.(?:bat|cmd|ps1))"
+    "(?:(?:list|show|discover|scan|what(?:\\s+are)?)\\s+(?:all\\s+)?(?:my\\s+)"
+    "?(?:local\\s+)?scripts?(?:\\s+(?:and\\s+)?options?)?(?:\\s+in\\s+[A-Za-z0-9_ "
+    ".:\\\\-]+)?"
+    "|(?:list|show|discover|scan)\\s+(?:the\\s+)?options?\\s+in\\s+[A-Za-z0-9_ "
+    ".-]+\\.(?:bat|cmd|ps1))"
     r"[?.!]*$",
     re.IGNORECASE,
 )
@@ -97,9 +111,34 @@ _NEGATED_OR_HYPOTHETICAL_RE = re.compile(
 )
 _PARAM_STOPWORDS = frozenset(
     {
-        "run", "execute", "start", "open", "the", "my", "local", "script", "scripts",
-        "option", "please", "kindly", "hey", "igris", "jarvis", "can", "you", "could",
-        "in", "from", "on", "with", "for", "using", "to", "a", "an", "and",
+        "run",
+        "execute",
+        "start",
+        "open",
+        "the",
+        "my",
+        "local",
+        "script",
+        "scripts",
+        "option",
+        "please",
+        "kindly",
+        "hey",
+        "igris",
+        "jarvis",
+        "can",
+        "you",
+        "could",
+        "in",
+        "from",
+        "on",
+        "with",
+        "for",
+        "using",
+        "to",
+        "a",
+        "an",
+        "and",
     }
 )
 
@@ -114,7 +153,9 @@ class DiscoveredOption:
 
     option_id: str
     label: str
-    source: str  # "metadata" | "batch_menu" | "ps_menu" | "ps_checkbox" | "single_action"
+    source: (
+        str  # "metadata" | "batch_menu" | "ps_menu" | "ps_checkbox" | "single_action"
+    )
     handler: str = ""
     entrypoint_arg: str = ""
     risk_hint: str = "unreviewed"
@@ -241,7 +282,7 @@ def _is_symlink_or_reparse(path: Path) -> bool:
 
 
 def _validate_script_path(root: Path, candidate: Path) -> Optional[Path]:
-    """Ensure *candidate* is a direct, non-reparse regular file strictly inside *root*."""
+    "Ensure *candidate* is a direct, non-reparse regular file strictly inside *root*."
     if _is_symlink_or_reparse(root) or not root.is_dir():
         return None
     if _is_symlink_or_reparse(candidate):
@@ -352,7 +393,11 @@ def _parse_static_script(path: Path, root: Path) -> Optional[DiscoveredScript]:
             num, label = m_menu.group(1), m_menu.group(2).strip()
             if label.casefold() == "exit":
                 continue
-            arg = UPDATE_ALL_FLAG if (validated.name.casefold() == "multifunction.bat" and num == "2") else ""
+            arg = (
+                UPDATE_ALL_FLAG
+                if (validated.name.casefold() == "multifunction.bat" and num == "2")
+                else ""
+            )
             options.append(
                 DiscoveredOption(
                     option_id=f"option_{num}",
@@ -408,7 +453,13 @@ def _parse_static_script(path: Path, root: Path) -> Optional[DiscoveredScript]:
                 title = m_title.group(1).strip()
                 break
         prompt_params = tuple(
-            sorted({m.group(1).casefold() for m in _PROMPT_INPUT_RE.finditer(text) if m.group(1)})
+            sorted(
+                {
+                    m.group(1).casefold()
+                    for m in _PROMPT_INPUT_RE.finditer(text)
+                    if m.group(1)
+                }
+            )
         )
         options.append(
             DiscoveredOption(
@@ -456,17 +507,25 @@ def discover_scripts(
             continue
         annotated_options: List[DiscoveredOption] = []
         for opt in parsed.options:
-            rev = reviewed_map.get((parsed.script_name.casefold(), opt.entrypoint_arg.casefold()))
+            rev = reviewed_map.get(
+                (parsed.script_name.casefold(), opt.entrypoint_arg.casefold())
+            )
             is_reviewed = rev is not None and rev.reviewed_sha256 == parsed.sha256
             annotated_options.append(
                 DiscoveredOption(
-                    option_id=rev.option_id if is_reviewed and rev is not None else opt.option_id,
+                    option_id=rev.option_id
+                    if is_reviewed and rev is not None
+                    else opt.option_id,
                     label=opt.label,
                     source=opt.source,
                     handler=opt.handler,
                     entrypoint_arg=opt.entrypoint_arg,
-                    risk_hint=rev.risk if is_reviewed and rev is not None else opt.risk_hint,
-                    params=rev.required_params if is_reviewed and rev is not None else opt.params,
+                    risk_hint=rev.risk
+                    if is_reviewed and rev is not None
+                    else opt.risk_hint,
+                    params=rev.required_params
+                    if is_reviewed and rev is not None
+                    else opt.params,
                     reviewed=is_reviewed,
                     executable=is_reviewed,
                 )
@@ -497,10 +556,15 @@ def _tokenize(text: str) -> set[str]:
 def _extract_inline_params(text: str, required: Tuple[str, ...]) -> Dict[str, str]:
     found: Dict[str, str] = {}
     for name in required:
-        pattern = re.compile(rf"\b{re.escape(name)}\s*[:=]\s*(?:\"([^\"]+)\"|'([^']+)'|(\S+))", re.IGNORECASE)
+        pattern = re.compile(
+            rf"\b{re.escape(name)}\s*[:=]\s*(?:\"([^\"]+)\"|'([^']+)'|(\S+))",
+            re.IGNORECASE,
+        )
         match = pattern.search(text)
         if match:
-            found[name] = (match.group(1) or match.group(2) or match.group(3) or "").strip()
+            found[name] = (
+                match.group(1) or match.group(2) or match.group(3) or ""
+            ).strip()
     if "url" in required and "url" not in found:
         url_match = re.search(r"https://[^\s\"'<>]+", text, re.IGNORECASE)
         if url_match:
@@ -510,10 +574,16 @@ def _extract_inline_params(text: str, required: Tuple[str, ...]) -> Dict[str, st
 
 def _strip_command_lead(text: str) -> str:
     stripped = re.sub(
-        r"^(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*", "", text, flags=re.IGNORECASE
+        r"^(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*",
+        "",
+        text,
+        flags=re.IGNORECASE,
     )
     stripped = re.sub(
-        r"^(?:please|kindly|(?:can|could|would)\s+you)\s+", "", stripped, flags=re.IGNORECASE
+        r"^(?:please|kindly|(?:can|could|would)\s+you)\s+",
+        "",
+        stripped,
+        flags=re.IGNORECASE,
     )
     return stripped.strip()
 
@@ -580,12 +650,22 @@ def find_matching_scripts(
             score = len(expanded & opt_tokens)
             if score >= 2:
                 matches.append((score, script, opt))
-    matches.sort(key=lambda item: (-item[0], not item[2].reviewed, item[1].script_name.casefold()))
+    matches.sort(
+        key=lambda item: (
+            -item[0],
+            not item[2].reviewed,
+            item[1].script_name.casefold(),
+        )
+    )
     if not matches:
         return {
             "status": "no_matching_script",
             "matches": [],
-            "reply": f"No local script in the configured Scripts folder matched `{raw_query}`.",
+            "reply": (
+                "No local script in the configured Scripts folder matched `"
+                f"{raw_query}"
+                "`."
+            ),
         }
     lines = []
     payload_matches = []
@@ -612,7 +692,8 @@ def find_matching_scripts(
     return {
         "status": "script_matches",
         "matches": payload_matches,
-        "reply": "Matching local script(s) (read-only lookup, nothing executed):\n" + "\n".join(lines),
+        "reply": "Matching local script(s) (read-only lookup, nothing executed):\n"
+        + "\n".join(lines),
     }
 
 
@@ -633,13 +714,17 @@ def match_script_task(
         return None
     if _LIST_SCRIPTS_RE.fullmatch(cleaned):
         return {"status": "list_inventory", "scripts": [s.to_dict() for s in inventory]}
-    if _NEGATED_OR_HYPOTHETICAL_RE.search(cleaned) or _EXPLANATORY_OR_QUOTED_RE.search(cleaned):
+    if _NEGATED_OR_HYPOTHETICAL_RE.search(cleaned) or _EXPLANATORY_OR_QUOTED_RE.search(
+        cleaned
+    ):
         return None
 
     command_body = _strip_command_lead(cleaned)
     is_question = command_body.endswith("?")
     core = command_body.rstrip(".!?").strip()
-    core_no_verb = re.sub(r"^(?:run|execute|start|use)\s+", "", core, flags=re.IGNORECASE).strip()
+    core_no_verb = re.sub(
+        r"^(?:run|execute|start|use)\s+", "", core, flags=re.IGNORECASE
+    ).strip()
     core_lower = core.casefold()
     core_no_verb_lower = core_no_verb.casefold()
 
@@ -659,7 +744,7 @@ def match_script_task(
             for alias in alias_forms:
                 if core_no_verb_lower.startswith(alias + " ") and re.search(
                     r"\b(?:with\s+)?[a-z][a-z0-9_]*\s*[:=]|https://",
-                    core_no_verb_lower[len(alias):],
+                    core_no_verb_lower[len(alias) :],
                 ):
                     exact_hit = True
                     break
@@ -671,12 +756,22 @@ def match_script_task(
             return {
                 "status": "ambiguous",
                 "candidates": [
-                    {"script_name": m.script_name, "option_id": m.option_id, "label": m.label, "reviewed": True}
+                    {
+                        "script_name": m.script_name,
+                        "option_id": m.option_id,
+                        "label": m.label,
+                        "reviewed": True,
+                    }
                     for m in matched_reviewed
                 ],
                 "reply": (
-                    "Multiple script options match that request. Which one should I use?\n"
-                    + "\n".join(f"- {m.script_name}: {m.label}" for m in matched_reviewed)
+                    (
+                        "Multiple script options match that request. Which one should "
+                        "I use?\n"
+                    )
+                    + "\n".join(
+                        f"- {m.script_name}: {m.label}" for m in matched_reviewed
+                    )
                 ),
             }
         chosen = matched_reviewed[0]
@@ -689,14 +784,24 @@ def match_script_task(
                 "status": "missing_params",
                 "registration": chosen,
                 "missing": missing,
-                "reply": f"{chosen.label} needs {', '.join(missing)}. Provide the missing value(s).",
+                "reply": (
+                    f"{chosen.label}"
+                    " needs "
+                    f"{', '.join(missing)}"
+                    ". Provide the missing value(s)."
+                ),
             }
         return {"status": "matched", "registration": chosen, "params": merged_params}
 
-    # 2. Explicit command targeting an unreviewed discovered option (report only, NEVER execute).
+    # 2. Explicit command targeting an unreviewed discovered option (report only, NEVER
+    # execute).
     if is_question:
         return None
-    if not re.match(r"^(?:run|execute|start|empty|clear|clean|delete|remove|wipe|download|block|unblock)\b", command_body, re.IGNORECASE):
+    if not re.match(
+        r"^(?:run|execute|start|empty|clear|clean|delete|remove|wipe|download|block|unblock)\b",
+        command_body,
+        re.IGNORECASE,
+    ):
         return None
     query_tokens = _tokenize(core_no_verb)
     if not query_tokens:
@@ -730,7 +835,8 @@ def match_script_task(
             "status": "unreviewed",
             "candidates": unreviewed_hits,
             "reply": (
-                "Found matching local script option(s), but they are not reviewed for safe "
+                "Found matching local script option(s), but they are not reviewed for "
+                "safe "
                 "noninteractive execution and were not run:\n"
                 + "\n".join(
                     f"- {h['script_name']}: {h['label']} ({h['risk_hint']})"
@@ -742,14 +848,18 @@ def match_script_task(
     return None
 
 
-def _script_approval_key(script_name: str, option_id: str, sha256: str, param_digest: str) -> str:
+def _script_approval_key(
+    script_name: str, option_id: str, sha256: str, param_digest: str
+) -> str:
     digest = hashlib.sha256(
         f"{script_name.casefold()}|{option_id}|{sha256}|{param_digest}".encode("utf-8")
     ).hexdigest()[:16]
     return f"local_script_run:{digest}"
 
 
-def _validate_params(reg: ReviewedScriptOption, params: Dict[str, str]) -> Tuple[Optional[List[str]], Optional[str]]:
+def _validate_params(
+    reg: ReviewedScriptOption, params: Dict[str, str]
+) -> Tuple[Optional[List[str]], Optional[str]]:
     args: List[str] = []
     for name in reg.required_params:
         value = str(params.get(name) or "").strip()
@@ -764,7 +874,9 @@ def _validate_params(reg: ReviewedScriptOption, params: Dict[str, str]) -> Tuple
     return args, None
 
 
-def _build_script_command(script_path: Path, entrypoint_arg: str, extra_args: List[str]) -> List[str]:
+def _build_script_command(
+    script_path: Path, entrypoint_arg: str, extra_args: List[str]
+) -> List[str]:
     if script_path.suffix.casefold() == ".ps1":
         powershell = os.path.join(
             os.environ.get("SystemRoot", r"C:\Windows"),
@@ -792,7 +904,9 @@ def _build_script_command(script_path: Path, entrypoint_arg: str, extra_args: Li
     return [cmd_exe, "/d", "/c", str(script_path), entrypoint_arg, *extra_args]
 
 
-def _default_exec_script(cmd: List[str], timeout_seconds: float) -> Tuple[int, str, str, bool]:
+def _default_exec_script(
+    cmd: List[str], timeout_seconds: float
+) -> Tuple[int, str, str, bool]:
     kwargs: Dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
@@ -843,28 +957,41 @@ class LocalScriptRunner:
         lock_path: Optional[Path] = None,
         timeout_seconds: float = DEFAULT_SCRIPT_TIMEOUT_SECONDS,
         publish_fn: Optional[Callable[..., Dict[str, Any]]] = None,
-        exec_fn: Optional[Callable[[List[str], float], Tuple[int, str, str, bool]]] = None,
+        exec_fn: Optional[
+            Callable[[List[str], float], Tuple[int, str, str, bool]]
+        ] = None,
     ) -> None:
         self._root = Path(root)
         self._reviewed = reviewed
         self._approval_store = approval_store
-        self._lock_path = Path(lock_path) if lock_path else (get_config_dir() / LOCK_FILE_NAME)
+        self._lock_path = (
+            Path(lock_path) if lock_path else (get_config_dir() / LOCK_FILE_NAME)
+        )
         self._timeout_seconds = timeout_seconds
         self._publish_fn = publish_fn
         self._exec_fn = exec_fn
 
-    def _find_reviewed(self, script_name: str, option_id: str) -> Optional[ReviewedScriptOption]:
+    def _find_reviewed(
+        self, script_name: str, option_id: str
+    ) -> Optional[ReviewedScriptOption]:
         target_name = (script_name or "").strip().casefold()
         target_opt = (option_id or "").strip().casefold()
         for opt in self._reviewed:
-            if opt.script_name.casefold() == target_name and opt.option_id.casefold() == target_opt:
+            if (
+                opt.script_name.casefold() == target_name
+                and opt.option_id.casefold() == target_opt
+            ):
                 return opt
         return None
 
-    def _emit(self, *, title: str, body: str, status: str, metadata: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def _emit(
+        self, *, title: str, body: str, status: str, metadata: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
         if self._publish_fn is None:
             return None
-        return self._publish_fn(title=title, body=body, status=status, speak_text=title, metadata=metadata)
+        return self._publish_fn(
+            title=title, body=body, status=status, speak_text=title, metadata=metadata
+        )
 
     def run(
         self,
@@ -874,49 +1001,84 @@ class LocalScriptRunner:
         params: Optional[Dict[str, str]] = None,
         approval_id: str = "",
     ) -> Dict[str, Any]:
-        if not script_name or "/" in script_name or "\\" in script_name or ".." in script_name or ":" in script_name:
+        if (
+            not script_name
+            or "/" in script_name
+            or "\\" in script_name
+            or ".." in script_name
+            or ":" in script_name
+        ):
             return {
                 "status": "unsafe_path",
                 "started": False,
-                "message": "Script path must be a single filename directly inside the configured scripts root.",
+                "message": (
+                    "Script path must be a single filename directly inside the "
+                    "configured scripts root."
+                ),
             }
         reg = self._find_reviewed(script_name, option_id)
         if reg is None:
             return {
                 "status": "unreviewed",
                 "started": False,
-                "message": "That script option is not in the reviewed allowlist and will not be executed.",
+                "message": (
+                    "That script option is not in the reviewed allowlist and will not "
+                    "be executed."
+                ),
             }
         if not _SAFE_ARG_RE.fullmatch(reg.entrypoint_arg):
-            return {"status": "failed", "started": False, "message": "Reviewed entry point flag is invalid."}
+            return {
+                "status": "failed",
+                "started": False,
+                "message": "Reviewed entry point flag is invalid.",
+            }
 
-        # Always verify path safety, pinned SHA-256, and entry point BEFORE delegating or executing.
+        # Always verify path safety, pinned SHA-256, and entry point BEFORE delegating
+        # or executing.
         validated_path = _validate_script_path(self._root, self._root / reg.script_name)
         if validated_path is None:
             return {
                 "status": "unsafe_path",
                 "started": False,
-                "message": "Script path is missing, symlinked/reparse, or outside the configured scripts root.",
+                "message": (
+                    "Script path is missing, symlinked/reparse, or outside the "
+                    "configured scripts root."
+                ),
             }
 
         try:
             raw = validated_path.read_bytes()
         except OSError as exc:
-            return {"status": "failed", "started": False, "message": f"Cannot read script: {exc}"}
+            return {
+                "status": "failed",
+                "started": False,
+                "message": f"Cannot read script: {exc}",
+            }
 
         actual_sha = hashlib.sha256(raw).hexdigest()
         if actual_sha != reg.reviewed_sha256:
             return {
                 "status": "unreviewed_change",
                 "started": False,
-                "message": f"{reg.script_name} changed since it was reviewed; re-review before executing.",
+                "message": (
+                    f"{reg.script_name}"
+                    " changed since it was reviewed; re-review before executing."
+                ),
             }
 
-        if reg.entrypoint_arg.casefold() not in raw.decode("utf-8", errors="replace").casefold():
+        if (
+            reg.entrypoint_arg.casefold()
+            not in raw.decode("utf-8", errors="replace").casefold()
+        ):
             return {
                 "status": "missing_entrypoint",
                 "started": False,
-                "message": f"{reg.script_name} does not contain the fixed {reg.entrypoint_arg} entry point.",
+                "message": (
+                    f"{reg.script_name}"
+                    " does not contain the fixed "
+                    f"{reg.entrypoint_arg}"
+                    " entry point."
+                ),
             }
 
         if reg.delegate_app_updates:
@@ -924,18 +1086,28 @@ class LocalScriptRunner:
 
         extra_args, param_err = _validate_params(reg, params or {})
         if param_err is not None or extra_args is None:
-            return {"status": "missing_params", "started": False, "message": param_err or "Invalid parameters."}
+            return {
+                "status": "missing_params",
+                "started": False,
+                "message": param_err or "Invalid parameters.",
+            }
 
-        param_digest = hashlib.sha256("|".join(extra_args).encode("utf-8")).hexdigest()[:16]
+        param_digest = hashlib.sha256("|".join(extra_args).encode("utf-8")).hexdigest()[
+            :16
+        ]
         if reg.requires_approval:
             store = self._approval_store or ApprovalStore()
             owns_store = self._approval_store is None
             try:
-                perm_key = _script_approval_key(reg.script_name, reg.option_id, actual_sha, param_digest)
+                perm_key = _script_approval_key(
+                    reg.script_name, reg.option_id, actual_sha, param_digest
+                )
                 if not approval_id:
                     pending = store.queue_action(
                         action_type="local_script_run",
-                        description=f"Approve {reg.script_name} ({reg.label}, risk={reg.risk})",
+                        description=(
+                            f"Approve {reg.script_name} ({reg.label}, risk={reg.risk})"
+                        ),
                         payload={
                             "script_name": reg.script_name,
                             "option_id": reg.option_id,
@@ -951,7 +1123,15 @@ class LocalScriptRunner:
                         "status": "confirmation_required",
                         "started": False,
                         "approval_id": pending.id,
-                        "message": f"Approval required ({pending.id}) before running {reg.script_name}: {reg.label}.",
+                        "message": (
+                            "Approval required ("
+                            f"{pending.id}"
+                            ") before running "
+                            f"{reg.script_name}"
+                            ": "
+                            f"{reg.label}"
+                            "."
+                        ),
                     }
                 claimed = store.claim_approved_action(
                     approval_id,
@@ -962,35 +1142,61 @@ class LocalScriptRunner:
                     return {
                         "status": "approval_denied",
                         "started": False,
-                        "message": "Approval ID is missing, unapproved, expired, already used, or does not match this script/hash/parameters.",
+                        "message": (
+                            "Approval ID is missing, unapproved, expired, already "
+                            "used, or does not match this script/hash/parameters."
+                        ),
                     }
             finally:
                 if owns_store:
                     store.close()
 
         if not _SCRIPT_EXEC_LOCK.acquire(blocking=False):
-            return {"status": "already_running", "started": False, "message": "Another script job is already running."}
+            return {
+                "status": "already_running",
+                "started": False,
+                "message": "Another script job is already running.",
+            }
         lock_handle = None
         try:
             lock_handle = _acquire_file_lock(self._lock_path)
             if lock_handle is None:
-                return {"status": "already_running", "started": False, "message": "Another script job holds the lock."}
+                return {
+                    "status": "already_running",
+                    "started": False,
+                    "message": "Another script job holds the lock.",
+                }
 
             with _SCRIPT_STATE_LOCK:
                 _LAST_SCRIPT_RESULT.clear()
-                _LAST_SCRIPT_RESULT.update({"status": "running", "script": reg.script_name, "option": reg.option_id})
+                _LAST_SCRIPT_RESULT.update(
+                    {
+                        "status": "running",
+                        "script": reg.script_name,
+                        "option": reg.option_id,
+                    }
+                )
 
             cmd = _build_script_command(validated_path, reg.entrypoint_arg, extra_args)
             start = time.monotonic()
             if self._exec_fn is not None:
-                rc, stdout, stderr, timed_out = self._exec_fn(cmd, self._timeout_seconds)
+                rc, stdout, stderr, timed_out = self._exec_fn(
+                    cmd, self._timeout_seconds
+                )
             else:
-                rc, stdout, stderr, timed_out = _default_exec_script(cmd, self._timeout_seconds)
+                rc, stdout, stderr, timed_out = _default_exec_script(
+                    cmd, self._timeout_seconds
+                )
             duration = round(time.monotonic() - start, 2)
 
             if timed_out:
                 status, title = "timed_out", f"Script timed out: {reg.label}"
-                body = f"{reg.script_name} exceeded {int(self._timeout_seconds)}s and was stopped."
+                body = (
+                    f"{reg.script_name}"
+                    " exceeded "
+                    f"{int(self._timeout_seconds)}"
+                    "s and was stopped."
+                )
             elif rc == 0:
                 status, title = "completed", f"Script completed: {reg.label}"
                 snippet = _truncate_output(stdout)
@@ -998,7 +1204,9 @@ class LocalScriptRunner:
             else:
                 status, title = "failed", f"Script failed: {reg.label}"
                 snippet = _truncate_output(stderr or stdout)
-                body = f"{reg.script_name} exited with code {rc}." + (f" {snippet}" if snippet else "")
+                body = f"{reg.script_name} exited with code {rc}." + (
+                    f" {snippet}" if snippet else ""
+                )
 
             notif = self._emit(
                 title=title,

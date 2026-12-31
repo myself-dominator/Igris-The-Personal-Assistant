@@ -1,4 +1,6 @@
-"""Comprehensive unittest suite for YouTube watcher, FileEditTool, notification bridge, and app updates."""
+"""Comprehensive unittest suite for YouTube watcher, FileEditTool, notification
+bridge, and app updates.
+"""
 
 from __future__ import annotations
 
@@ -15,18 +17,18 @@ from unittest.mock import patch
 
 import httpx
 
-from igris.tasks import activity_watches, notification_bridge, personal_service
+from igris.tasks import activity_watches, notification_bridge
 from igris.tasks.activity_watches import (
+    YOUTUBE_SUBSCRIPTIONS_COVERAGE,
     Activity,
     ActivityWatchService,
-    YOUTUBE_SUBSCRIPTIONS_COVERAGE,
     parse_watch_request,
     parse_youtube_activity,
     parse_youtube_subscription_import,
 )
 from igris.tasks.app_updates import (
-    AppUpdateRunner,
     DEFAULT_BATCH_PATH,
+    AppUpdateRunner,
     classify_winget_result,
     get_app_update_status,
     is_app_update_request,
@@ -34,7 +36,12 @@ from igris.tasks.app_updates import (
 )
 from igris.tasks.personal_service import PersonalService, send_windows_toast
 from igris.tasks.store import IST, TaskStore
-from igris.tools.approval_store import STATUS_APPROVED, STATUS_DENIED, STATUS_EXECUTED, ApprovalStore
+from igris.tools.approval_store import (
+    STATUS_APPROVED,
+    STATUS_DENIED,
+    STATUS_EXECUTED,
+    ApprovalStore,
+)
 from igris.tools.file_edit import FileEditTool
 from igris.tools.task_manage import TaskManageTool
 
@@ -52,14 +59,34 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
     def test_first_run_quiet_single_alert_distinct_ids_and_restart_dedup(self) -> None:
         created = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
         initial = [
-            Activity("vid_old_001", created - timedelta(minutes=5), "New YouTube video", "Older\nhttps://www.youtube.com/watch?v=vid_old_001"),
-            Activity("vid_init_01", created + timedelta(seconds=5), "New YouTube video", "PostCreate\nhttps://www.youtube.com/watch?v=vid_init_01"),
+            Activity(
+                "vid_old_001",
+                created - timedelta(minutes=5),
+                "New YouTube video",
+                "Older\nhttps://www.youtube.com/watch?v=vid_old_001",
+            ),
+            Activity(
+                "vid_init_01",
+                created + timedelta(seconds=5),
+                "New YouTube video",
+                "PostCreate\nhttps://www.youtube.com/watch?v=vid_init_01",
+            ),
         ]
         same_ts = created + timedelta(minutes=2)
         later = [
             *initial,
-            Activity("vid_new_001", same_ts, "New YouTube video", "First\nhttps://www.youtube.com/watch?v=vid_new_001"),
-            Activity("vid_new_002", same_ts, "New YouTube video", "Second\nhttps://www.youtube.com/watch?v=vid_new_002"),
+            Activity(
+                "vid_new_001",
+                same_ts,
+                "New YouTube video",
+                "First\nhttps://www.youtube.com/watch?v=vid_new_001",
+            ),
+            Activity(
+                "vid_new_002",
+                same_ts,
+                "New YouTube video",
+                "Second\nhttps://www.youtube.com/watch?v=vid_new_002",
+            ),
         ]
         feed_state = {"items": list(initial)}
 
@@ -74,50 +101,81 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
         now_ist = datetime.now(IST)
         q_start = (now_ist - timedelta(minutes=30)).strftime("%H:%M")
         q_end = (now_ist + timedelta(minutes=30)).strftime("%H:%M")
-        store.set_state("personal_preferences", json.dumps({"quiet_start": q_start, "quiet_end": q_end}))
+        store.set_state(
+            "personal_preferences",
+            json.dumps({"quiet_start": q_start, "quiet_end": q_end}),
+        )
         store.add_activity_watch("youtube", "@samplechannel", now=created)
         try:
             svc = PersonalService(
                 task_store=store,
                 approval_store=approvals,
-                toast_fn=lambda t, b: (toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}),
+                toast_fn=lambda t, b: (
+                    toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}
+                ),
             )
-            with patch.object(activity_watches, "_youtube_activity", side_effect=fake_fetch):
-                # Poll 1 seeds older upload quietly and still alerts on post-creation upload once.
+            with patch.object(
+                activity_watches, "_youtube_activity", side_effect=fake_fetch
+            ):
+                # Poll 1 seeds older upload quietly and still alerts on post-creation
+                # upload once.
                 svc._activity_watches.run_once(now=created + timedelta(seconds=10))
                 self.assertEqual(len(toasts), 1)
                 self.assertIn("vid_init_01", toasts[0][1])
-                self.assertEqual(store.list_activity_watches()[0]["resolved_channel_id"], CHANNEL)
+                self.assertEqual(
+                    store.list_activity_watches()[0]["resolved_channel_id"], CHANNEL
+                )
 
                 feed_state["items"] = list(later)
                 svc._activity_watches.run_once(now=created + timedelta(minutes=3))
                 self.assertEqual(len(toasts), 3)
                 notifs = store.list_notifications(kind="activity")
                 self.assertEqual(len(notifs), 3)
-                self.assertTrue(all(n["channels"]["quiet_hours"] is True for n in notifs))
-                self.assertTrue(all(n["channels"]["voice"]["status"] == "suppressed_quiet_hours" for n in notifs))
-                self.assertTrue(all(n["channels"]["windows_toast"]["status"] == "dispatched" for n in notifs))
+                self.assertTrue(
+                    all(n["channels"]["quiet_hours"] is True for n in notifs)
+                )
+                self.assertTrue(
+                    all(
+                        n["channels"]["voice"]["status"] == "suppressed_quiet_hours"
+                        for n in notifs
+                    )
+                )
+                self.assertTrue(
+                    all(
+                        n["channels"]["windows_toast"]["status"] == "dispatched"
+                        for n in notifs
+                    )
+                )
 
                 # Adding the same channel by UC ID reuses the existing handle watch.
-                reused = store.add_activity_watch("youtube", CHANNEL, now=created + timedelta(minutes=4))
+                reused = store.add_activity_watch(
+                    "youtube", CHANNEL, now=created + timedelta(minutes=4)
+                )
                 self.assertEqual(reused["target"], "@samplechannel")
         finally:
             approvals.close()
             store.close()
 
-        # Reopen after simulated restart: duplicates stay suppressed and resolved ID persists.
+        # Reopen after simulated restart: duplicates stay suppressed and resolved ID
+        # persists.
         reopened = TaskStore(self.db_path)
         approvals2 = ApprovalStore(self.approval_path)
         try:
             svc2 = PersonalService(
                 task_store=reopened,
                 approval_store=approvals2,
-                toast_fn=lambda t, b: (toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}),
+                toast_fn=lambda t, b: (
+                    toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}
+                ),
             )
-            with patch.object(activity_watches, "_youtube_activity", side_effect=fake_fetch):
+            with patch.object(
+                activity_watches, "_youtube_activity", side_effect=fake_fetch
+            ):
                 svc2._activity_watches.run_once(now=created + timedelta(minutes=5))
             self.assertEqual(len(toasts), 3)
-            self.assertEqual(reopened.list_activity_watches()[0]["resolved_channel_id"], CHANNEL)
+            self.assertEqual(
+                reopened.list_activity_watches()[0]["resolved_channel_id"], CHANNEL
+            )
         finally:
             approvals2.close()
             reopened.close()
@@ -126,7 +184,7 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
         now = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
         store = TaskStore(self.db_path)
         self.addCleanup(store.close)
-        watch = store.add_activity_watch("youtube", CHANNEL, now=now)
+        store.add_activity_watch("youtube", CHANNEL, now=now)
         delivered = []
         calls = {"count": 0}
 
@@ -137,7 +195,9 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
             raise httpx.HTTPStatusError("rate limited", request=req, response=resp)
 
         service = ActivityWatchService(store, delivered.append)
-        with patch.object(activity_watches, "_youtube_activity", side_effect=rate_limited):
+        with patch.object(
+            activity_watches, "_youtube_activity", side_effect=rate_limited
+        ):
             service.run_once(now=now)
             self.assertEqual(calls["count"], 1)
             row = store.list_activity_watches()[0]
@@ -187,7 +247,7 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
             f'<outline xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id={CHANNEL_2}"/>'
             f'<outline xmlUrl="https://www.youtube.com/xml/feeds/videos.xml?channel_id={CHANNEL}"/>'
             f'<outline xmlUrl="https://evil.invalid/feed"/>'
-            f'</body></opml>'
+            f"</body></opml>"
         )
         targets, invalid = parse_youtube_subscription_import(opml)
         self.assertEqual(targets, [CHANNEL_2, CHANNEL])
@@ -201,19 +261,31 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
         self.assertEqual(targets, ["@alphachannel", CHANNEL])
         self.assertEqual(invalid, 1)
 
-    def test_natural_language_clarifies_own_channel_and_imports_subscriptions(self) -> None:
+    def test_natural_language_clarifies_own_channel_and_imports_subscriptions(
+        self,
+    ) -> None:
         self.assertEqual(
             parse_watch_request("Notify me when my youtube account uploads a video"),
             {"action": "watch_add", "watch_kind": "youtube", "target": "my account"},
         )
         self.assertEqual(
             parse_watch_request("Watch all my YouTube subscriptions"),
-            {"action": "watch_add", "watch_kind": "youtube", "target": "all subscriptions"},
+            {
+                "action": "watch_add",
+                "watch_kind": "youtube",
+                "target": "all subscriptions",
+            },
         )
-        self.assertEqual(parse_watch_request("List my activity watches"), {"action": "watch_list"})
+        self.assertEqual(
+            parse_watch_request("List my activity watches"), {"action": "watch_list"}
+        )
         self.assertEqual(
             parse_watch_request("Stop watching @ExampleHandle"),
-            {"action": "watch_remove_target", "watch_kind": "youtube", "target": "@examplehandle"},
+            {
+                "action": "watch_remove_target",
+                "watch_kind": "youtube",
+                "target": "@examplehandle",
+            },
         )
         # Negated and hypothetical phrasing must never mutate watches automatically.
         for non_action in (
@@ -226,12 +298,16 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
                 self.assertIsNone(parse_watch_request(non_action))
 
         tool = TaskManageTool(db_path=str(self.db_path))
-        clarify = tool.execute(action="watch_add", watch_kind="youtube", target="my account")
+        clarify = tool.execute(
+            action="watch_add", watch_kind="youtube", target="my account"
+        )
         self.assertTrue(clarify.success)
         self.assertTrue(clarify.metadata["needs_clarification"])
         self.assertIn("subscriptions", clarify.content.lower())
 
-        offer = tool.execute(action="watch_add", watch_kind="youtube", target="all subscriptions")
+        offer = tool.execute(
+            action="watch_add", watch_kind="youtube", target="all subscriptions"
+        )
         self.assertTrue(offer.success)
         self.assertTrue(offer.metadata["needs_import"])
         self.assertIn(YOUTUBE_SUBSCRIPTIONS_COVERAGE, offer.content)
@@ -242,32 +318,57 @@ class TestYouTubeWatcherEnhancements(unittest.TestCase):
         )
         self.assertTrue(imported.success)
         self.assertEqual(imported.metadata["imported"], 2)
-        removed = tool.execute(action="watch_remove", watch_kind="youtube", target="@ExampleHandle")
+        removed = tool.execute(
+            action="watch_remove", watch_kind="youtube", target="@ExampleHandle"
+        )
         self.assertTrue(removed.success)
 
         # Sensitive import file rejected
         secret_file = Path(self._tmp.name) / ".env"
         secret_file.write_text(CHANNEL, encoding="utf-8")
-        with patch("igris.tools.task_manage.resolve_allowed_dirs", return_value=[self._tmp.name]):
-            blocked = tool.execute(action="watch_import_subscriptions", subscriptions_file=str(secret_file))
+        with patch(
+            "igris.tools.task_manage.resolve_allowed_dirs",
+            return_value=[self._tmp.name],
+        ):
+            blocked = tool.execute(
+                action="watch_import_subscriptions", subscriptions_file=str(secret_file)
+            )
         self.assertFalse(blocked.success)
 
     def test_send_windows_toast_uses_no_window_and_honest_status(self) -> None:
-        fake_proc = type("Proc", (), {"returncode": 0, "stdout": "SETTING=Enabled;SHOWN=1", "stderr": ""})()
+        fake_proc = type(
+            "Proc",
+            (),
+            {"returncode": 0, "stdout": "SETTING=Enabled;SHOWN=1", "stderr": ""},
+        )()
         with (
             patch("igris.functions.windows_toast.sys.platform", "win32"),
-            patch("igris.functions.windows_toast.ensure_desktop_app_identity", return_value={"registered": True}),
+            patch(
+                "igris.functions.windows_toast.ensure_desktop_app_identity",
+                return_value={"registered": True},
+            ),
             patch(
                 "igris.functions.windows_toast.query_user_notification_state",
-                return_value={"code": 5, "name": "QUNS_ACCEPTS_NOTIFICATIONS", "dnd_active": False},
+                return_value={
+                    "code": 5,
+                    "name": "QUNS_ACCEPTS_NOTIFICATIONS",
+                    "dnd_active": False,
+                },
             ),
-            patch("igris.functions.windows_toast.subprocess.run", return_value=fake_proc) as run_mock,
+            patch(
+                "igris.functions.windows_toast.subprocess.run", return_value=fake_proc
+            ) as run_mock,
         ):
-            res = send_windows_toast("Test title", "Test body", dedup_key="test-toast-no-window")
+            res = send_windows_toast(
+                "Test title", "Test body", dedup_key="test-toast-no-window"
+            )
         self.assertEqual(res["status"], "delivered_native")
         self.assertEqual(res["aumid"], "Igris.Desktop")
         if hasattr(subprocess, "CREATE_NO_WINDOW"):
-            self.assertEqual(run_mock.call_args.kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(
+                run_mock.call_args.kwargs.get("creationflags"),
+                subprocess.CREATE_NO_WINDOW,
+            )
 
 
 class TestScopedFileEditTool(unittest.TestCase):
@@ -278,7 +379,9 @@ class TestScopedFileEditTool(unittest.TestCase):
         self.root.mkdir()
         self.other = Path(self._tmp.name) / "other"
         self.other.mkdir()
-        self.approvals = ApprovalStore(db_path=str(Path(self._tmp.name) / "approvals.db"))
+        self.approvals = ApprovalStore(
+            db_path=str(Path(self._tmp.name) / "approvals.db")
+        )
         self.addCleanup(self.approvals.close)
         self.trash_calls: list[Path] = []
 
@@ -302,25 +405,42 @@ class TestScopedFileEditTool(unittest.TestCase):
         original_bom = b"\xef\xbb\xbfalpha\r\nbeta\ngamma\r\n"
         bom_file.write_bytes(original_bom)
 
-        res = self.tool.execute(action="add_line", path=str(bom_file), line="delta", position="after", anchor="beta")
+        res = self.tool.execute(
+            action="add_line",
+            path=str(bom_file),
+            line="delta",
+            position="after",
+            anchor="beta",
+        )
         self.assertTrue(res.success, res.content)
-        self.assertEqual(bom_file.read_bytes(), b"\xef\xbb\xbfalpha\r\nbeta\ndelta\r\ngamma\r\n")
+        self.assertEqual(
+            bom_file.read_bytes(), b"\xef\xbb\xbfalpha\r\nbeta\ndelta\r\ngamma\r\n"
+        )
 
-        res_rm = self.tool.execute(action="remove_line", path=str(bom_file), line="beta")
+        res_rm = self.tool.execute(
+            action="remove_line", path=str(bom_file), line="beta"
+        )
         self.assertTrue(res_rm.success, res_rm.content)
-        self.assertEqual(bom_file.read_bytes(), b"\xef\xbb\xbfalpha\r\ndelta\r\ngamma\r\n")
+        self.assertEqual(
+            bom_file.read_bytes(), b"\xef\xbb\xbfalpha\r\ndelta\r\ngamma\r\n"
+        )
 
         # UTF-16-LE with BOM + CRLF
         u16_file = self.root / "u16.txt"
         u16_file.write_bytes(b"\xff\xfe" + "first\r\nsecond\r\n".encode("utf-16-le"))
         res_u16 = self.tool.execute(action="add_line", path=str(u16_file), line="third")
         self.assertTrue(res_u16.success, res_u16.content)
-        self.assertEqual(u16_file.read_bytes(), b"\xff\xfe" + "first\r\nsecond\r\nthird\r\n".encode("utf-16-le"))
+        self.assertEqual(
+            u16_file.read_bytes(),
+            b"\xff\xfe" + "first\r\nsecond\r\nthird\r\n".encode("utf-16-le"),
+        )
 
         # CP1252 without BOM + LF
         cp_file = self.root / "cp.txt"
         cp_file.write_bytes("café\nline2\n".encode("cp1252"))
-        res_cp = self.tool.execute(action="remove_line", path=str(cp_file), line="line2")
+        res_cp = self.tool.execute(
+            action="remove_line", path=str(cp_file), line="line2"
+        )
         self.assertTrue(res_cp.success, res_cp.content)
         self.assertEqual(cp_file.read_bytes(), "café\n".encode("cp1252"))
 
@@ -341,13 +461,18 @@ class TestScopedFileEditTool(unittest.TestCase):
         self.assertEqual(amb.metadata["status"], "ambiguous")
         self.assertEqual(amb.metadata["lines"], [1, 3])
 
-        occ = self.tool.execute(action="remove_line", path=str(note), line="dup", occurrence=2)
+        occ = self.tool.execute(
+            action="remove_line", path=str(note), line="dup", occurrence=2
+        )
         self.assertTrue(occ.success)
         self.assertEqual(note.read_bytes(), b"dup\nkeep\n")
 
         # Locked file: original bytes unchanged and no .tmp left behind
         before = note.read_bytes()
-        with patch("igris.tools.file_edit._replace_preserving_acls", side_effect=PermissionError(13, "locked")):
+        with patch(
+            "igris.tools.file_edit._replace_preserving_acls",
+            side_effect=PermissionError(13, "locked"),
+        ):
             locked = self.tool.execute(action="add_line", path=str(note), line="extra")
         self.assertFalse(locked.success)
         self.assertEqual(locked.metadata["status"], "locked")
@@ -355,14 +480,21 @@ class TestScopedFileEditTool(unittest.TestCase):
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
         # Concurrent modification detected before replace
-        with patch("igris.tools.file_edit._stat_identity", side_effect=[(1, 2, 10, 100), (1, 2, 11, 200)]):
-            conflict = self.tool.execute(action="add_line", path=str(note), line="extra")
+        with patch(
+            "igris.tools.file_edit._stat_identity",
+            side_effect=[(1, 2, 10, 100), (1, 2, 11, 200)],
+        ):
+            conflict = self.tool.execute(
+                action="add_line", path=str(note), line="extra"
+            )
         self.assertFalse(conflict.success)
         self.assertEqual(conflict.metadata["status"], "conflict")
         self.assertEqual(note.read_bytes(), before)
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
-    def test_ambiguous_relative_target_sensitive_and_outside_paths_blocked(self) -> None:
+    def test_ambiguous_relative_target_sensitive_and_outside_paths_blocked(
+        self,
+    ) -> None:
         (self.root / "shared.txt").write_text("a\n", encoding="utf-8")
         (self.other / "shared.txt").write_text("b\n", encoding="utf-8")
         amb = self.tool.execute(action="add_line", path="shared.txt", line="c")
@@ -381,20 +513,35 @@ class TestScopedFileEditTool(unittest.TestCase):
         self.assertFalse(out_res.success)
 
     def test_child_create_and_approval_gated_reversible_remove(self) -> None:
-        bad_child = self.tool.execute(action="create_child", path=str(self.root), child_name="../escape")
+        bad_child = self.tool.execute(
+            action="create_child", path=str(self.root), child_name="../escape"
+        )
         self.assertFalse(bad_child.success)
-        reserved = self.tool.execute(action="create_child", path=str(self.root), child_name="CON.txt")
+        reserved = self.tool.execute(
+            action="create_child", path=str(self.root), child_name="CON.txt"
+        )
         self.assertFalse(reserved.success)
 
-        created_dir = self.tool.execute(action="create_child", path=str(self.root), child_name="Sub", child_type="folder")
+        created_dir = self.tool.execute(
+            action="create_child",
+            path=str(self.root),
+            child_name="Sub",
+            child_type="folder",
+        )
         self.assertTrue(created_dir.success)
         created_file = self.tool.execute(
-            action="create_child", path=str(self.root / "Sub"), child_name="item.txt", child_type="file", content="hi"
+            action="create_child",
+            path=str(self.root / "Sub"),
+            child_name="item.txt",
+            child_type="file",
+            content="hi",
         )
         self.assertTrue(created_file.success)
 
         # Without approval -> queued, file untouched
-        req = self.tool.execute(action="remove_child", path=str(self.root / "Sub"), child_name="item.txt")
+        req = self.tool.execute(
+            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt"
+        )
         self.assertFalse(req.success)
         self.assertEqual(req.metadata["status"], "confirmation_required")
         approval_id = req.metadata["approval_id"]
@@ -403,13 +550,18 @@ class TestScopedFileEditTool(unittest.TestCase):
         # Denied approval rejected
         self.approvals.update_status(approval_id, STATUS_DENIED)
         denied = self.tool.execute(
-            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt", approval_id=approval_id
+            action="remove_child",
+            path=str(self.root / "Sub"),
+            child_name="item.txt",
+            approval_id=approval_id,
         )
         self.assertFalse(denied.success)
         self.assertTrue((self.root / "Sub" / "item.txt").exists())
 
         # Fresh approved trash request cannot be reused for permanent mode
-        req2 = self.tool.execute(action="remove_child", path=str(self.root / "Sub"), child_name="item.txt")
+        req2 = self.tool.execute(
+            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt"
+        )
         aid2 = req2.metadata["approval_id"]
         self.approvals.update_status(aid2, STATUS_APPROVED)
         mismatch = self.tool.execute(
@@ -423,22 +575,34 @@ class TestScopedFileEditTool(unittest.TestCase):
         self.assertTrue((self.root / "Sub" / "item.txt").exists())
 
         # Swapping file contents invalidates the prior approval identity.
-        req_swap = self.tool.execute(action="remove_child", path=str(self.root / "Sub"), child_name="item.txt")
+        req_swap = self.tool.execute(
+            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt"
+        )
         aid_swap = req_swap.metadata["approval_id"]
         self.approvals.update_status(aid_swap, STATUS_APPROVED)
-        (self.root / "Sub" / "item.txt").write_text("replaced content", encoding="utf-8")
+        (self.root / "Sub" / "item.txt").write_text(
+            "replaced content", encoding="utf-8"
+        )
         swap_blocked = self.tool.execute(
-            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt", approval_id=aid_swap
+            action="remove_child",
+            path=str(self.root / "Sub"),
+            child_name="item.txt",
+            approval_id=aid_swap,
         )
         self.assertFalse(swap_blocked.success)
         self.assertEqual(swap_blocked.metadata["status"], "approval_denied")
 
         # Matching trash approval succeeds and records EXECUTED
-        req3 = self.tool.execute(action="remove_child", path=str(self.root / "Sub"), child_name="item.txt")
+        req3 = self.tool.execute(
+            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt"
+        )
         aid3 = req3.metadata["approval_id"]
         self.approvals.update_status(aid3, STATUS_APPROVED)
         removed = self.tool.execute(
-            action="remove_child", path=str(self.root / "Sub"), child_name="item.txt", approval_id=aid3
+            action="remove_child",
+            path=str(self.root / "Sub"),
+            child_name="item.txt",
+            approval_id=aid3,
         )
         self.assertTrue(removed.success)
         self.assertFalse((self.root / "Sub" / "item.txt").exists())
@@ -450,7 +614,9 @@ class TestNotificationBridge(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        self.cfg_patch = patch.object(notification_bridge, "get_config_dir", return_value=Path(self._tmp.name))
+        self.cfg_patch = patch.object(
+            notification_bridge, "get_config_dir", return_value=Path(self._tmp.name)
+        )
         self.cfg_patch.start()
         self.addCleanup(self.cfg_patch.stop)
         self.store = TaskStore(Path(self._tmp.name) / "tasks.db")
@@ -471,14 +637,23 @@ class TestNotificationBridge(unittest.TestCase):
             )[0],
             "unattributable_browser_notification",
         )
-        # Spoofed non-official app package family containing 'whatsapp' must be rejected.
+        # Spoofed non-official app package family containing 'whatsapp' must be
+        # rejected.
         self.assertEqual(
             notification_bridge.classify_and_sanitize_notification(
-                app_id="Evil.Fake.WhatsApp.Clone", app_name="WhatsApp", title="Alice Example"
+                app_id="Evil.Fake.WhatsApp.Clone",
+                app_name="WhatsApp",
+                title="Alice Example",
             )[0],
             "unsupported_app",
         )
-        for hidden in ("", "WhatsApp", "New message", "3 new messages", "Content hidden"):
+        for hidden in (
+            "",
+            "WhatsApp",
+            "New message",
+            "3 new messages",
+            "Content hidden",
+        ):
             self.assertEqual(
                 notification_bridge.classify_and_sanitize_notification(
                     app_id="5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
@@ -494,7 +669,11 @@ class TestNotificationBridge(unittest.TestCase):
         self.assertFalse(notification_bridge.verify_bridge_token("wrong"))
 
         now = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
-        self.store.add_activity_watch(notification_bridge.WHATSAPP_KIND, "Alice Example", now=now - timedelta(seconds=5))
+        self.store.add_activity_watch(
+            notification_bridge.WHATSAPP_KIND,
+            "Alice Example",
+            now=now - timedelta(seconds=5),
+        )
         published = []
         secret = "TOP_SECRET_DM_CONTENT"
         res = notification_bridge.ingest_sender_event(
@@ -535,17 +714,27 @@ class TestNotificationBridge(unittest.TestCase):
 
         # Push-only watches skipped by polling loop
         svc = ActivityWatchService(self.store, lambda _n: None)
-        with patch.object(activity_watches, "fetch_telegram_activity", side_effect=AssertionError("Must not poll push watch")):
+        with patch.object(
+            activity_watches,
+            "fetch_telegram_activity",
+            side_effect=AssertionError("Must not poll push watch"),
+        ):
             svc.run_once(now=now)
 
         # Status distinguishes ready vs hidden preview vs denied
-        ready_status = notification_bridge.get_bridge_status(self.store, now=now + timedelta(seconds=5))
+        ready_status = notification_bridge.get_bridge_status(
+            self.store, now=now + timedelta(seconds=5)
+        )
         self.assertEqual(ready_status["state"], "supported_ready")
         self.assertTrue(ready_status["delivery_supported"])
         self.assertNotIn(token, json.dumps(ready_status))
 
-        notification_bridge.record_bridge_heartbeat(self.store, "permission_denied", now=now + timedelta(seconds=10))
-        denied_status = notification_bridge.get_bridge_status(self.store, now=now + timedelta(seconds=15))
+        notification_bridge.record_bridge_heartbeat(
+            self.store, "permission_denied", now=now + timedelta(seconds=10)
+        )
+        denied_status = notification_bridge.get_bridge_status(
+            self.store, now=now + timedelta(seconds=15)
+        )
         self.assertEqual(denied_status["state"], "permission_denied")
         self.assertFalse(denied_status["delivery_supported"])
 
@@ -563,7 +752,9 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
         self.svc = PersonalService(
             task_store=self.store,
             approval_store=self.approvals,
-            toast_fn=lambda t, b: (self.toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}),
+            toast_fn=lambda t, b: (
+                self.toasts.append((t, b)) or {"enabled": True, "status": "dispatched"}
+            ),
         )
 
     def test_routing_accepts_only_plain_requests_and_exact_batch_path(self) -> None:
@@ -575,7 +766,10 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
 
     def test_status_is_non_blocking_while_update_runs(self) -> None:
         patched = self.dir / "ok_async.bat"
-        patched.write_text("@echo off\nif /i \"%~1\"==\"--igris-winget-update\" exit /b 0\n", encoding="ascii")
+        patched.write_text(
+            '@echo off\nif /i "%~1"=="--igris-winget-update" exit /b 0\n',
+            encoding="ascii",
+        )
         entered = threading.Event()
         release = threading.Event()
 
@@ -584,7 +778,9 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
             release.wait(timeout=5)
             return {"status": "completed", "started": True}
 
-        with patch("igris.tasks.app_updates.run_default_app_updates", side_effect=slow_run):
+        with patch(
+            "igris.tasks.app_updates.run_default_app_updates", side_effect=slow_run
+        ):
             first = start_default_app_updates_async()
             self.assertEqual(first["status"], "started")
             self.assertTrue(entered.wait(timeout=2))
@@ -597,26 +793,45 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
             finally:
                 release.set()
         import time
+
         for _ in range(50):
             if get_app_update_status().get("status") != "running":
                 break
             time.sleep(0.02)
         from igris.tasks import app_updates
+
         app_updates._set_last_result({"status": "idle"})
 
     def test_classification_exit_codes(self) -> None:
-        self.assertEqual(classify_winget_result(0, "Successfully installed\nIGRIS_WINGET_EXIT=0")[0], "completed")
-        self.assertEqual(classify_winget_result(0, "No available upgrade found.\nIGRIS_WINGET_EXIT=0")[0], "no_updates")
-        self.assertEqual(classify_winget_result(-1978335189, "IGRIS_WINGET_EXIT=-1978335189")[0], "no_updates")
+        self.assertEqual(
+            classify_winget_result(0, "Successfully installed\nIGRIS_WINGET_EXIT=0")[0],
+            "completed",
+        )
+        self.assertEqual(
+            classify_winget_result(
+                0, "No available upgrade found.\nIGRIS_WINGET_EXIT=0"
+            )[0],
+            "no_updates",
+        )
+        self.assertEqual(
+            classify_winget_result(-1978335189, "IGRIS_WINGET_EXIT=-1978335189")[0],
+            "no_updates",
+        )
         self.assertEqual(classify_winget_result(5, "IGRIS_WINGET_EXIT=5")[0], "failed")
-        self.assertEqual(classify_winget_result(9009, "IGRIS_WINGET_EXIT=9009")[0], "winget_missing")
+        self.assertEqual(
+            classify_winget_result(9009, "IGRIS_WINGET_EXIT=9009")[0], "winget_missing"
+        )
         reboot = classify_winget_result(3010, "IGRIS_WINGET_EXIT=3010")
         self.assertEqual(reboot[0], "completed")
         self.assertIn("did not force a reboot", reboot[2])
 
-    @unittest.skipUnless(os.name == "nt", "Batch execution test requires Windows cmd.exe")
+    @unittest.skipUnless(
+        os.name == "nt", "Batch execution test requires Windows cmd.exe"
+    )
     def test_synthetic_patched_batch_with_fake_winget(self) -> None:
-        self.assertTrue(DEFAULT_BATCH_PATH.exists(), "Expected patched Multifunction.bat")
+        self.assertTrue(
+            DEFAULT_BATCH_PATH.exists(), "Expected patched Multifunction.bat"
+        )
         spaced_dir = self.dir / "Batch Folder With Spaces"
         spaced_dir.mkdir()
         fake_batch = spaced_dir / "Multifunction.bat"
@@ -627,15 +842,18 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
         fake_winget = fake_bin / "winget.cmd"
         fake_winget.write_text(
             "@echo off\r\n"
-            "if \"%1\"==\"source\" exit /b 0\r\n"
-            "echo %* > \"%FAKE_ARGS_LOG%\"\r\n"
+            'if "%1"=="source" exit /b 0\r\n'
+            'echo %* > "%FAKE_ARGS_LOG%"\r\n'
             "if defined FAKE_MSG echo %FAKE_MSG%\r\n"
             "exit /b %FAKE_RC%\r\n",
             encoding="ascii",
         )
 
         # Quiet hours active during synthetic check
-        self.store.set_state("personal_preferences", json.dumps({"quiet_start": "00:00", "quiet_end": "23:59"}))
+        self.store.set_state(
+            "personal_preferences",
+            json.dumps({"quiet_start": "00:00", "quiet_end": "23:59"}),
+        )
         for rc, msg, expected in (
             (0, "Updated synthetic app", "completed"),
             (0, "No available upgrade found.", "no_updates"),
@@ -663,10 +881,19 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
         notifs = self.store.list_notifications(kind="app_update")
         self.assertEqual(len(notifs), 3)
         self.assertTrue(all(n["channels"]["quiet_hours"] is True for n in notifs))
-        self.assertTrue(all(n["channels"]["voice"]["status"] == "suppressed_quiet_hours" for n in notifs))
+        self.assertTrue(
+            all(
+                n["channels"]["voice"]["status"] == "suppressed_quiet_hours"
+                for n in notifs
+            )
+        )
 
         # Missing winget path returns 9009 / winget_missing cleanly.
-        env_no_winget = {"PATH": r"C:\Windows\System32", "SystemRoot": r"C:\Windows", "COMSPEC": r"C:\Windows\System32\cmd.exe"}
+        env_no_winget = {
+            "PATH": r"C:\Windows\System32",
+            "SystemRoot": r"C:\Windows",
+            "COMSPEC": r"C:\Windows\System32\cmd.exe",
+        }
         with patch.dict(os.environ, env_no_winget, clear=True):
             runner = AppUpdateRunner(
                 batch_path=fake_batch,
@@ -678,7 +905,9 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
         self.assertEqual(missing_res["status"], "winget_missing")
         self.assertEqual(missing_res["exit_code"], 9009)
 
-    def test_prevents_simultaneous_runs_and_fails_closed_on_unpatched_script(self) -> None:
+    def test_prevents_simultaneous_runs_and_fails_closed_on_unpatched_script(
+        self,
+    ) -> None:
         unpatched = self.dir / "old.bat"
         unpatched.write_text("@echo off\nnet session\n", encoding="ascii")
         res = AppUpdateRunner(batch_path=unpatched, lock_path=self.dir / "u.lock").run()
@@ -686,7 +915,10 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
         self.assertFalse(res["started"])
 
         patched = self.dir / "ok.bat"
-        patched.write_text("@echo off\nif /i \"%~1\"==\"--igris-winget-update\" exit /b 0\n", encoding="ascii")
+        patched.write_text(
+            '@echo off\nif /i "%~1"=="--igris-winget-update" exit /b 0\n',
+            encoding="ascii",
+        )
         entered = threading.Event()
         release = threading.Event()
 
@@ -696,12 +928,16 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
             return 0, "ok", "", False
 
         holder: dict[str, object] = {}
-        r1 = AppUpdateRunner(batch_path=patched, lock_path=self.dir / "dup.lock", exec_fn=slow_exec)
+        r1 = AppUpdateRunner(
+            batch_path=patched, lock_path=self.dir / "dup.lock", exec_fn=slow_exec
+        )
         t = threading.Thread(target=lambda: holder.setdefault("r1", r1.run()))
         t.start()
         self.assertTrue(entered.wait(timeout=2))
         try:
-            r2 = AppUpdateRunner(batch_path=patched, lock_path=self.dir / "dup.lock", exec_fn=slow_exec).run()
+            r2 = AppUpdateRunner(
+                batch_path=patched, lock_path=self.dir / "dup.lock", exec_fn=slow_exec
+            ).run()
             self.assertEqual(r2["status"], "already_running")
             self.assertFalse(r2["started"])
         finally:
@@ -709,7 +945,9 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
             t.join(timeout=5)
         self.assertEqual(holder["r1"]["status"], "completed")  # type: ignore[index]
 
-    def test_app_update_route_requires_client_header_and_trusted_loopback_origin(self) -> None:
+    def test_app_update_route_requires_client_header_and_trusted_loopback_origin(
+        self,
+    ) -> None:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
@@ -718,8 +956,13 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
         app = FastAPI()
         app.state.task_store = self.store
         app.include_router(create_tasks_router())
-        with patch("igris.server.tasks_routes.start_default_app_updates_async", return_value={"status": "started", "started": True}) as mock_start:
-            client = TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345))
+        with patch(
+            "igris.server.tasks_routes.start_default_app_updates_async",
+            return_value={"status": "started", "started": True},
+        ) as mock_start:
+            client = TestClient(
+                app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 12345)
+            )
             self.assertEqual(client.post("/v1/tasks/app-updates/run").status_code, 403)
             self.assertEqual(
                 client.post(
@@ -731,7 +974,10 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
             self.assertEqual(
                 client.post(
                     "/v1/tasks/app-updates/run",
-                    headers={"X-Igris-Client": "web", "Origin": "http://127.0.0.1.evil.example"},
+                    headers={
+                        "X-Igris-Client": "web",
+                        "Origin": "http://127.0.0.1.evil.example",
+                    },
                 ).status_code,
                 403,
             )
@@ -746,7 +992,11 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
 
             ok = client.post(
                 "/v1/tasks/app-updates/run",
-                headers={"X-Igris-Client": "web", "Origin": "http://127.0.0.1:5173", "Sec-Fetch-Site": "same-site"},
+                headers={
+                    "X-Igris-Client": "web",
+                    "Origin": "http://127.0.0.1:5173",
+                    "Sec-Fetch-Site": "same-site",
+                },
             )
             self.assertEqual(ok.status_code, 200)
             self.assertEqual(ok.json()["status"], "started")
@@ -754,7 +1004,9 @@ class TestAppUpdatesWithSyntheticBatch(unittest.TestCase):
 
             neg = client.post(
                 "/v1/tasks/watches/command",
-                json={"text": "Don't notify me when the YouTube channel @Example uploads"},
+                json={
+                    "text": "Don't notify me when the YouTube channel @Example uploads"
+                },
             )
             self.assertEqual(neg.status_code, 200)
             self.assertFalse(neg.json()["handled"])

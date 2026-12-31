@@ -299,18 +299,35 @@ class MemoryService:
         if not clean or len(clean) > 500:
             raise ValueError("Give me a short fact to remember, up to 500 characters.")
         if (
-            re.search(r"\b(?:password|passphrase|seed phrase|api key|access token|client secret|private key)\s*(?:is|=|:)", clean, re.I)
+            re.search(
+                (
+                    "\\b(?:password|passphrase|seed phrase|api key|access token|client "
+                    "secret|private key)\\s*(?:is|=|:)"
+                ),
+                clean,
+                re.I,
+            )
             or not SecretScanner().scan(clean).clean
             or self._flagged(self._scan(clean))
         ):
-            raise ValueError("That text looks like a credential or an instruction. Give me a non-sensitive fact to remember.")
+            raise ValueError(
+                (
+                    "That text looks like a credential or an instruction. Give me a "
+                    "non-sensitive fact to remember."
+                )
+            )
         if self._store.add_many_with_trust([clean], source="user", trust=TRUST_TRUSTED):
             self._sync_backend([clean])
             return True
         for index, fact in enumerate(self._store.list()):
             if fact.text.casefold() == clean.casefold():
                 if not fact.trusted_for_recall:
-                    raise ValueError("This fact was flagged. Review it in Saved Memory before trusting it.")
+                    raise ValueError(
+                        (
+                            "This fact was flagged. Review it in Saved Memory before "
+                            "trusting it."
+                        )
+                    )
                 return False
         raise RuntimeError("The memory could not be verified after saving.")
 

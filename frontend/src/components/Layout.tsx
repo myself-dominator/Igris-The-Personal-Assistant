@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { PanelLeft, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { ApprovalBell } from './ApprovalBell';
@@ -205,7 +205,9 @@ export function Layout() {
             </div>
           </header>
           <div className="flex-1 flex flex-col min-w-0 min-h-0 relative z-[2]">
-            <Outlet />
+            <Suspense fallback={<div role="status" className="p-4 text-sm">Loading page…</div>}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

@@ -68,9 +68,7 @@ class TestGetConfigDir:
         monkeypatch.setenv("IGRIS_HOME", str(tmp_path / "igris_override"))
         assert paths.get_config_dir() == (tmp_path / "igris_override").resolve()
 
-    def test_expands_user_in_igris_home(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_expands_user_in_igris_home(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _clear_env(monkeypatch)
         monkeypatch.setenv("OPENJARVIS_HOME", "~/relocated-oj")
         assert paths.get_config_dir() == (Path.home() / "relocated-oj").resolve()

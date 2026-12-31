@@ -22,13 +22,17 @@ _MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 
 def _load_smtp_config() -> dict[str, Any]:
-    """Resolve SMTP settings from environment variables or saved Gmail IMAP credentials."""
-    env_user = (os.environ.get("EMAIL_USERNAME") or os.environ.get("SMTP_USERNAME") or "").strip()
+    "Resolve SMTP settings from environment variables or saved Gmail IMAP credentials."
+    env_user = (
+        os.environ.get("EMAIL_USERNAME") or os.environ.get("SMTP_USERNAME") or ""
+    ).strip()
     env_pass = os.environ.get("EMAIL_PASSWORD") or os.environ.get("SMTP_PASSWORD") or ""
     env_host = (os.environ.get("SMTP_HOST") or "").strip()
     env_port = int(os.environ.get("SMTP_PORT") or 587)
     if env_user and env_pass:
-        host = env_host or ("smtp.gmail.com" if env_user.lower().endswith("@gmail.com") else "")
+        host = env_host or (
+            "smtp.gmail.com" if env_user.lower().endswith("@gmail.com") else ""
+        )
         if host:
             return {
                 "source": "env",
@@ -46,7 +50,11 @@ def _load_smtp_config() -> dict[str, Any]:
             password = data.get("password") or ""
             if email_addr and password:
                 imap_host = (data.get("imap_host") or "imap.gmail.com").lower()
-                smtp_host = "smtp.gmail.com" if "gmail" in imap_host or email_addr.lower().endswith("@gmail.com") else imap_host.replace("imap.", "smtp.", 1)
+                smtp_host = (
+                    "smtp.gmail.com"
+                    if "gmail" in imap_host or email_addr.lower().endswith("@gmail.com")
+                    else imap_host.replace("imap.", "smtp.", 1)
+                )
                 return {
                     "source": "gmail_imap",
                     "email": email_addr,
@@ -62,7 +70,7 @@ def _load_smtp_config() -> dict[str, Any]:
 
 @ToolRegistry.register("send_message")
 class SendMessageTool(BaseTool):
-    """Send messages, file summaries, or file attachments to an email or channel recipient."""
+    """Send messages, summaries, or files to email or channel recipients."""
 
     tool_id = "send_message"
     is_local = False
@@ -82,8 +90,10 @@ class SendMessageTool(BaseTool):
         return ToolSpec(
             name="send_message",
             description=(
-                "Send a message and/or attach laptop files to anyone via configured email "
-                "(Gmail/SMTP) or messaging channels. Use action='status' first if unsure what "
+                "Send a message and/or attach laptop files to anyone via configured "
+                "email "
+                "(Gmail/SMTP) or messaging channels. Use action='status' first if "
+                "unsure what "
                 "send channels are ready."
             ),
             parameters={
@@ -92,11 +102,17 @@ class SendMessageTool(BaseTool):
                     "action": {
                         "type": "string",
                         "enum": ["send", "status"],
-                        "description": "'status' lists ready delivery methods; 'send' delivers message/files.",
+                        "description": (
+                            "'status' lists ready delivery methods; 'send' delivers "
+                            "message/files."
+                        ),
                     },
                     "recipient": {
                         "type": "string",
-                        "description": "Email address (e.g. name@example.com) or messaging channel/chat ID.",
+                        "description": (
+                            "Email address (e.g. name@example.com) or messaging "
+                            "channel/chat ID."
+                        ),
                     },
                     "content": {
                         "type": "string",
@@ -109,7 +125,10 @@ class SendMessageTool(BaseTool):
                     "attachments": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Optional list of local file paths to attach from this laptop.",
+                        "description": (
+                            "Optional list of local file paths to attach from this "
+                            "laptop."
+                        ),
                     },
                     "via": {
                         "type": "string",
@@ -127,7 +146,9 @@ class SendMessageTool(BaseTool):
         if not self._allowed_dirs:
             return True
         resolved = path.resolve()
-        return any(resolved == d or resolved.is_relative_to(d) for d in self._allowed_dirs)
+        return any(
+            resolved == d or resolved.is_relative_to(d) for d in self._allowed_dirs
+        )
 
     def _validate_attachments(self, raw_paths: Any) -> tuple[list[Path], str | None]:
         if not raw_paths:
@@ -164,22 +185,38 @@ class SendMessageTool(BaseTool):
         if action == "status":
             methods = []
             if smtp_cfg:
-                methods.append(f"email: ready ({smtp_cfg['email']} via {smtp_cfg['host']})")
+                methods.append(
+                    f"email: ready ({smtp_cfg['email']} via {smtp_cfg['host']})"
+                )
             else:
-                methods.append("email: not configured (connect Gmail IMAP in Data Sources or set EMAIL_USERNAME/EMAIL_PASSWORD)")
+                methods.append(
+                    (
+                        "email: not configured (connect Gmail IMAP in Data Sources or "
+                        "set EMAIL_USERNAME/EMAIL_PASSWORD)"
+                    )
+                )
             if self._channel is not None:
                 try:
                     ch_list = self._channel.list_channels()
                 except Exception:
                     ch_list = []
-                methods.append(f"channel: ready ({', '.join(ch_list) if ch_list else 'active bridge'})")
+                methods.append(
+                    (
+                        "channel: ready ("
+                        f"{', '.join(ch_list) if ch_list else 'active bridge'}"
+                        ")"
+                    )
+                )
             else:
                 methods.append("channel: no live channel bridge active")
             return ToolResult(
                 tool_name="send_message",
                 content="\n".join(methods),
                 success=True,
-                metadata={"email_ready": bool(smtp_cfg), "channel_ready": self._channel is not None},
+                metadata={
+                    "email_ready": bool(smtp_cfg),
+                    "channel_ready": self._channel is not None,
+                },
             )
 
         if action != "send":
@@ -206,7 +243,9 @@ class SendMessageTool(BaseTool):
         if not content and not attachment_paths:
             return ToolResult(
                 tool_name="send_message",
-                content="Provide message 'content' or at least one file in 'attachments'.",
+                content=(
+                    "Provide message 'content' or at least one file in 'attachments'."
+                ),
                 success=False,
             )
         if not content and attachment_paths:
@@ -221,14 +260,17 @@ class SendMessageTool(BaseTool):
                 return ToolResult(
                     tool_name="send_message",
                     content=(
-                        "Email sending is not configured yet. Connect Gmail IMAP in Data Sources "
+                        "Email sending is not configured yet. Connect Gmail IMAP in "
+                        "Data Sources "
                         "(or set EMAIL_USERNAME / EMAIL_PASSWORD / SMTP_HOST)."
                     ),
                     success=False,
                 )
             subject = str(params.get("subject") or "").strip() or (
-                f"Shared file: {attachment_paths[0].name}" if len(attachment_paths) == 1
-                else "Shared files from Igris" if attachment_paths
+                f"Shared file: {attachment_paths[0].name}"
+                if len(attachment_paths) == 1
+                else "Shared files from Igris"
+                if attachment_paths
                 else "Message from Igris"
             )
             msg = EmailMessage()
@@ -240,7 +282,9 @@ class SendMessageTool(BaseTool):
             for file_path in attachment_paths:
                 mime_type, _ = mimetypes.guess_type(str(file_path))
                 maintype, subtype = (
-                    mime_type.split("/", 1) if mime_type and "/" in mime_type else ("application", "octet-stream")
+                    mime_type.split("/", 1)
+                    if mime_type and "/" in mime_type
+                    else ("application", "octet-stream")
                 )
                 msg.add_attachment(
                     file_path.read_bytes(),
@@ -250,7 +294,9 @@ class SendMessageTool(BaseTool):
                 )
 
             try:
-                with smtplib.SMTP(smtp_cfg["host"], int(smtp_cfg["port"]), timeout=25) as server:
+                with smtplib.SMTP(
+                    smtp_cfg["host"], int(smtp_cfg["port"]), timeout=25
+                ) as server:
                     server.ehlo()
                     server.starttls()
                     server.ehlo()
@@ -265,7 +311,14 @@ class SendMessageTool(BaseTool):
 
             attached_names = [p.name for p in attachment_paths]
             detail = (
-                f"Sent email to {recipient} with {len(attached_names)} attachment(s): {', '.join(attached_names)}"
+                (
+                    "Sent email to "
+                    f"{recipient}"
+                    " with "
+                    f"{len(attached_names)}"
+                    " attachment(s): "
+                    f"{', '.join(attached_names)}"
+                )
                 if attached_names
                 else f"Sent email to {recipient} (subject: {subject})"
             )
@@ -286,7 +339,9 @@ class SendMessageTool(BaseTool):
         if self._channel is not None:
             body = content
             if attachment_paths:
-                body += "\n\nFiles referenced:\n" + "\n".join(str(p) for p in attachment_paths)
+                body += "\n\nFiles referenced:\n" + "\n".join(
+                    str(p) for p in attachment_paths
+                )
             try:
                 ok = self._channel.send(recipient, body)
             except Exception as exc:
@@ -311,8 +366,10 @@ class SendMessageTool(BaseTool):
         return ToolResult(
             tool_name="send_message",
             content=(
-                f"Cannot deliver to {recipient!r}: provide an email address (name@domain.com) "
-                "or enable/connect a messaging channel (Telegram, Slack, Discord, WhatsApp)."
+                f"Cannot deliver to {recipient!r}: provide an email address "
+                "(name@domain.com) "
+                "or enable/connect a messaging channel (Telegram, Slack, Discord, "
+                "WhatsApp)."
             ),
             success=False,
         )

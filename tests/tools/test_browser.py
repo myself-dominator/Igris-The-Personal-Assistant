@@ -1064,9 +1064,11 @@ class TestBrowserSession:
             tool = run.wrap(BrowserTypeTool())
             assert tool.execute(selector="#search", text="first").success
             assert tool.execute(selector="#search", text="second").success
-            assert other_run.wrap(BrowserTypeTool()).execute(
-                selector="#search", text="other"
-            ).success
+            assert (
+                other_run.wrap(BrowserTypeTool())
+                .execute(selector="#search", text="other")
+                .success
+            )
             assert pages[0] == pages[1] != get_ident()
             assert frame_threads == [("browser_type", thread) for thread in pages]
             assert run._session._page.fill.call_count == 2

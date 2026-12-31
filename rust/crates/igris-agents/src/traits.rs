@@ -4,7 +4,6 @@ use igris_core::{AgentContext, AgentResult, IgrisError};
 
 /// Core agent trait for all Igris agents.
 ///
-/// Renamed from `Agent` to `OjAgent` to avoid collision with `rig::agent::Agent`.
 /// Async to support rig-core's async model.
 #[async_trait::async_trait]
 pub trait OjAgent: Send + Sync {

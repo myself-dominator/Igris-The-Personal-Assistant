@@ -11,10 +11,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from igris.functions.rust_bridge import sha256_bytes_hex, validate_script_entrypoint_arg
-from igris.tasks.app_updates import DEFAULT_BATCH_PATH, ONESHOT_FLAG as UPDATE_ALL_FLAG
+from igris.tasks.app_updates import DEFAULT_BATCH_PATH
+from igris.tasks.app_updates import ONESHOT_FLAG as UPDATE_ALL_FLAG
 from igris.tasks.linux_package_updates import dry_run_linux_package_updates
 from igris.tasks.local_scripts import (
     DEFAULT_SCRIPTS_ROOT,
@@ -71,7 +72,11 @@ def dry_run_app_updates(
     temp directory with spaces, limits child PATH strictly to that temp dir plus
     System32, and executes a fake winget.cmd shim. Zero real apps are modified.
     """
-    if not expected_sha256 or not isinstance(expected_sha256, str) or len(expected_sha256.strip()) != 64:
+    if (
+        not expected_sha256
+        or not isinstance(expected_sha256, str)
+        or len(expected_sha256.strip()) != 64
+    ):
         return {
             "ok": False,
             "status": "unreviewed_recipe",
@@ -100,24 +105,40 @@ def dry_run_app_updates(
             "sha256": actual_sha,
             "message": (
                 f"Dry run stopped: {source.name} changed since it was reviewed "
-                f"(expected {expected[:12]}, got {actual_sha[:12]}). No real apps were modified."
+                f"(expected {expected[:12]}, got {actual_sha[:12]}). No real apps "
+                "were modified."
             ),
         }
-    if expected != MULTIFUNCTION_SHA256 or source.name.casefold() != DEFAULT_BATCH_PATH.name.casefold():
+    if (
+        expected != MULTIFUNCTION_SHA256
+        or source.name.casefold() != DEFAULT_BATCH_PATH.name.casefold()
+    ):
         return {
             "ok": False,
             "status": "unreviewed_recipe",
             "dry_run": True,
             "modified_real_apps": False,
-            "message": "The fake WinGet test requires the built-in reviewed Multifunction.bat recipe.",
+            "message": (
+                "The fake WinGet test requires the built-in reviewed Multifunction.bat "
+                "recipe."
+            ),
         }
-    if UPDATE_ALL_FLAG.casefold() not in raw.decode("utf-8", errors="replace").casefold():
+    if (
+        UPDATE_ALL_FLAG.casefold()
+        not in raw.decode("utf-8", errors="replace").casefold()
+    ):
         return {
             "ok": False,
             "status": "missing_entrypoint",
             "dry_run": True,
             "modified_real_apps": False,
-            "message": f"Dry run stopped: {source.name} lacks {UPDATE_ALL_FLAG}. No real apps were modified.",
+            "message": (
+                "Dry run stopped: "
+                f"{source.name}"
+                " lacks "
+                f"{UPDATE_ALL_FLAG}"
+                ". No real apps were modified."
+            ),
         }
 
     with tempfile.TemporaryDirectory(prefix="igris dry run ") as tmpdir:
@@ -136,7 +157,8 @@ def dry_run_app_updates(
         )
         system32 = _windows_system32()
         cmd_exe = system32 / "cmd.exe"
-        # Restrict child environment strictly to an allowlisted dict and System32 + fake WinGet dir.
+        # Restrict child environment strictly to an allowlisted dict and System32 + fake
+        # WinGet dir.
         env = _minimal_windows_env(system32, temp_dir=tmp, extra_path=tmp)
         proc = subprocess.run(
             [str(cmd_exe), "/d", "/c", str(copied), UPDATE_ALL_FLAG],
@@ -152,16 +174,28 @@ def dry_run_app_updates(
             shell=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        captured_args = args_log.read_text(encoding="utf-8", errors="replace").strip() if args_log.exists() else ""
+        captured_args = (
+            args_log.read_text(encoding="utf-8", errors="replace").strip()
+            if args_log.exists()
+            else ""
+        )
         calls = [line.casefold().split() for line in captured_args.splitlines()]
-        upgrade_call = next((call for call in calls if call[:2] == ["upgrade", "--all"]), [])
+        upgrade_call = next(
+            (call for call in calls if call[:2] == ["upgrade", "--all"]), []
+        )
         silent_seen = "--silent" in upgrade_call
         ok = proc.returncode == 0 and ["source", "update"] in calls and silent_seen
         status = "dry_run_completed" if ok else "dry_run_failed"
         message = (
-            "Dry run completed (verified bytes copy + fake WinGet shim, System32-only PATH, zero real apps modified): "
+            (
+                "Dry run completed (verified bytes copy + fake WinGet shim, "
+                "System32-only PATH, zero real apps modified): "
+            )
             if ok
-            else "Dry run failed (verified bytes copy + fake WinGet shim, System32-only PATH, zero real apps modified): "
+            else (
+                "Dry run failed (verified bytes copy + fake WinGet shim, System32-only "
+                "PATH, zero real apps modified): "
+            )
         ) + (
             f"{source.name} {UPDATE_ALL_FLAG} exited {proc.returncode}, "
             f"fake WinGet called with `{captured_args or 'none'}`"
@@ -178,8 +212,10 @@ def dry_run_app_updates(
             "path_isolated_to_system32": True,
             "sha256": actual_sha,
             "boundary": (
-                "Wrote exact verified bytes to a temporary directory with spaces and restricted child PATH "
-                "to that directory plus System32 with a fake winget.cmd shim. Real packages were untouched."
+                "Wrote exact verified bytes to a temporary directory with spaces and "
+                "restricted child PATH "
+                "to that directory plus System32 with a fake winget.cmd shim. Real "
+                "packages were untouched."
             ),
             "message": message,
         }
@@ -197,7 +233,11 @@ def dry_run_procedure(
     timeout_seconds: float = 30.0,
 ) -> Dict[str, Any]:
     """Validate a reviewed script procedure without mutating system state."""
-    if not reviewed_sha256 or not isinstance(reviewed_sha256, str) or len(reviewed_sha256.strip()) != 64:
+    if (
+        not reviewed_sha256
+        or not isinstance(reviewed_sha256, str)
+        or len(reviewed_sha256.strip()) != 64
+    ):
         return {
             "ok": False,
             "status": "unreviewed_recipe",
@@ -205,8 +245,13 @@ def dry_run_procedure(
             "message": "Dry run rejected: reviewed SHA-256 hash is missing or invalid.",
         }
     expected_sha = reviewed_sha256.strip().casefold()
-    if script_name.casefold() == DEFAULT_BATCH_PATH.name.casefold() and entrypoint_arg == UPDATE_ALL_FLAG:
-        return dry_run_app_updates(batch_path=Path(root) / script_name, expected_sha256=expected_sha)
+    if (
+        script_name.casefold() == DEFAULT_BATCH_PATH.name.casefold()
+        and entrypoint_arg == UPDATE_ALL_FLAG
+    ):
+        return dry_run_app_updates(
+            batch_path=Path(root) / script_name, expected_sha256=expected_sha
+        )
 
     if not validate_script_entrypoint_arg(entrypoint_arg):
         return {
@@ -221,12 +266,17 @@ def dry_run_procedure(
             "ok": False,
             "status": "unsafe_path",
             "dry_run": True,
-            "message": "Script path is missing, symlinked/reparse, or outside the configured scripts root.",
+            "message": (
+                "Script path is missing, symlinked/reparse, or outside the configured "
+                "scripts root."
+            ),
         }
     raw = validated.read_bytes()
     actual_sha = sha256_bytes_hex(raw)
     hash_ok = actual_sha == expected_sha
-    entry_ok = entrypoint_arg.casefold() in raw.decode("utf-8", errors="replace").casefold()
+    entry_ok = (
+        entrypoint_arg.casefold() in raw.decode("utf-8", errors="replace").casefold()
+    )
 
     if not hash_ok or not entry_ok:
         return {
@@ -242,12 +292,18 @@ def dry_run_procedure(
         }
 
     if entrypoint_arg == WEB_BLOCKING_LIST_FLAG and fixture_hosts_content is not None:
-        if expected_sha != WEB_BLOCKING_SHA256 or validated.name.casefold() != "web blocking.ps1":
+        if (
+            expected_sha != WEB_BLOCKING_SHA256
+            or validated.name.casefold() != "web blocking.ps1"
+        ):
             return {
                 "ok": False,
                 "status": "unreviewed_recipe",
                 "dry_run": True,
-                "message": "The hosts fixture test requires the built-in reviewed WEB Blocking.ps1 recipe.",
+                "message": (
+                    "The hosts fixture test requires the built-in reviewed WEB "
+                    "Blocking.ps1 recipe."
+                ),
             }
         with tempfile.TemporaryDirectory(prefix="igris-hosts-dryrun-") as tmpdir:
             tmp = Path(tmpdir)
@@ -291,9 +347,20 @@ def dry_run_procedure(
                 "dry_run": True,
                 "exit_code": int(proc.returncode),
                 "output": (proc.stdout or "").strip(),
-                "boundary": "Wrote exact verified bytes to a temp copy and ran against a disposable fixture hosts file. System hosts was untouched.",
+                "boundary": (
+                    "Wrote exact verified bytes to a temp copy and ran against a "
+                    "disposable fixture hosts file. System hosts was untouched."
+                ),
                 "message": (
-                    f"Dry run {'completed' if ok else 'failed'} for {script_name}:{option_id} (fixture hosts, exit {proc.returncode})."
+                    "Dry run "
+                    f"{'completed' if ok else 'failed'}"
+                    " for "
+                    f"{script_name}"
+                    ":"
+                    f"{option_id}"
+                    " (fixture hosts, exit "
+                    f"{proc.returncode}"
+                    ")."
                 ),
             }
 
@@ -304,10 +371,14 @@ def dry_run_procedure(
         "hash_matches": True,
         "entrypoint_present": True,
         "requires_approval": risk != "safe",
-        "boundary": "Static verification only (path, reparse check, SHA-256, and entry-point presence). Script was not executed.",
+        "boundary": (
+            "Static verification only (path, reparse check, SHA-256, and entry-point "
+            "presence). Script was not executed."
+        ),
         "message": (
             f"Dry run passed for {script_name}:{option_id} "
-            f"(risk={risk}, hash verified, entry point `{entrypoint_arg}` present; not executed)."
+            f"(risk={risk}, hash verified, entry point `{entrypoint_arg}` present; "
+            "not executed)."
         ),
     }
 

@@ -21,7 +21,12 @@ class TestFileExploreTool(unittest.TestCase):
             root = Path(tmp)
             (root / "alpha" / "nested").mkdir(parents=True)
             (root / "beta").mkdir()
-            for relative in ("root.txt", "alpha/same.txt", "alpha/nested/deep.txt", "beta/same.txt"):
+            for relative in (
+                "root.txt",
+                "alpha/same.txt",
+                "alpha/nested/deep.txt",
+                "beta/same.txt",
+            ):
                 (root / relative).touch()
             tool = FileExploreTool(allowed_dirs=[tmp])
             first = tool.execute(action="list", path=tmp, depth=3, max_entries=3)
@@ -29,9 +34,17 @@ class TestFileExploreTool(unittest.TestCase):
             self.assertNotIn(str(root / "alpha" / "same.txt"), first.content)
             self.assertEqual(first.metadata["next_offset"], 3)
             remaining = tool.execute(action="list", path=tmp, depth=3, offset=3)
-            self.assertIn(f"Folder {root / 'alpha'} (1 direct folders, 1 direct files)", remaining.content)
-            self.assertIn(f"Folder {root / 'beta'} (0 direct folders, 1 direct files)", remaining.content)
-            self.assertIn(str(root / "alpha" / "nested" / "deep.txt"), remaining.content)
+            self.assertIn(
+                f"Folder {root / 'alpha'} (1 direct folders, 1 direct files)",
+                remaining.content,
+            )
+            self.assertIn(
+                f"Folder {root / 'beta'} (0 direct folders, 1 direct files)",
+                remaining.content,
+            )
+            self.assertIn(
+                str(root / "alpha" / "nested" / "deep.txt"), remaining.content
+            )
             self.assertEqual(remaining.metadata["files"], 4)
             self.assertIsNone(remaining.metadata["next_offset"])
 
@@ -43,14 +56,21 @@ class TestFileExploreTool(unittest.TestCase):
             res = tool.execute(path="igris_notes.txt", content="Saved in docs")
             self.assertTrue(res.success)
             self.assertTrue((docs_dir / "igris_notes.txt").exists())
-            self.assertEqual((docs_dir / "igris_notes.txt").read_text(encoding="utf-8"), "Saved in docs")
+            self.assertEqual(
+                (docs_dir / "igris_notes.txt").read_text(encoding="utf-8"),
+                "Saved in docs",
+            )
+
     def test_list_find_search_read_and_block_sensitive(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sub = root / "notes"
             sub.mkdir()
             sample = sub / "project_plan.txt"
-            sample.write_text("Launch milestone: build laptop agent\nStep 2: verify\n", encoding="utf-8")
+            sample.write_text(
+                "Launch milestone: build laptop agent\nStep 2: verify\n",
+                encoding="utf-8",
+            )
             secret = sub / ".env"
             secret.write_text("API_KEY=secret123\n", encoding="utf-8")
 
@@ -65,7 +85,9 @@ class TestFileExploreTool(unittest.TestCase):
             self.assertTrue(found.success)
             self.assertIn("project_plan.txt", found.content)
 
-            hits = tool.execute(action="search_content", path=str(root), query="milestone")
+            hits = tool.execute(
+                action="search_content", path=str(root), query="milestone"
+            )
             self.assertTrue(hits.success)
             self.assertIn("project_plan.txt:1:", hits.content)
 
@@ -96,7 +118,13 @@ class TestSendMessageTool(unittest.TestCase):
             cfg_dir = Path(tmp) / "cfg"
             (cfg_dir / "connectors").mkdir(parents=True)
             (cfg_dir / "connectors" / "gmail_imap.json").write_text(
-                json.dumps({"email": "me@gmail.com", "password": "app-pw", "imap_host": "imap.gmail.com"}),
+                json.dumps(
+                    {
+                        "email": "me@gmail.com",
+                        "password": "app-pw",
+                        "imap_host": "imap.gmail.com",
+                    }
+                ),
                 encoding="utf-8",
             )
             secret = Path(tmp) / ".env"
@@ -123,7 +151,13 @@ class TestSendMessageTool(unittest.TestCase):
             cfg_dir = Path(tmp) / "cfg"
             (cfg_dir / "connectors").mkdir(parents=True)
             (cfg_dir / "connectors" / "gmail_imap.json").write_text(
-                json.dumps({"email": "me@gmail.com", "password": "app-pw", "imap_host": "imap.gmail.com"}),
+                json.dumps(
+                    {
+                        "email": "me@gmail.com",
+                        "password": "app-pw",
+                        "imap_host": "imap.gmail.com",
+                    }
+                ),
                 encoding="utf-8",
             )
             note = Path(tmp) / "report.txt"
@@ -135,7 +169,9 @@ class TestSendMessageTool(unittest.TestCase):
             smtp_cm.__exit__.return_value = False
 
             with patch("igris.tools.send_message_tool.DEFAULT_CONFIG_DIR", cfg_dir):
-                with patch("igris.tools.send_message_tool.smtplib.SMTP", return_value=smtp_cm):
+                with patch(
+                    "igris.tools.send_message_tool.smtplib.SMTP", return_value=smtp_cm
+                ):
                     tool = SendMessageTool(allowed_dirs=[tmp])
                     res = tool.execute(
                         action="send",
@@ -164,7 +200,9 @@ class TestLaptopFilesTemplate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             mgr = AgentManager(os.path.join(tmp, "agents.db"))
             try:
-                agent = mgr.create_from_template("laptop_files_agent", "Files & Share Agent")
+                agent = mgr.create_from_template(
+                    "laptop_files_agent", "Files & Share Agent"
+                )
                 self.assertEqual(agent["name"], "Files & Share Agent")
                 self.assertIn("file_explore", agent["config"]["tools"])
                 self.assertIn("send_message", agent["config"]["tools"])

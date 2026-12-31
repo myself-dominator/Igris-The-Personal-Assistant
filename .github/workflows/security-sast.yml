@@ -126,7 +126,7 @@ jobs:
             git cat-file -e "$BASELINE^{commit}"
             args+=(--baseline-commit "$BASELINE")
           fi
-          semgrep scan --config=p/python --config=p/security-audit --error --strict \
+          semgrep scan --config=p/python --config=p/security-audit --error --strict --timeout 60 \
             --metrics=off --disable-version-check --skip-unknown-extensions \
             --json --output semgrep.json "${args[@]}" src/igris scripts/security
       - name: Upload static security report

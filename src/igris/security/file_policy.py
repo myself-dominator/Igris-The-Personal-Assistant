@@ -59,9 +59,13 @@ def is_sensitive_file(path: Union[str, Path]) -> bool:
     except ImportError:
         check = _is_sensitive_file_py
 
-    # Also enforce the session suffixes for installations with an older native extension.
+    # Also enforce the session suffixes for installations with an older native
+    # extension.
     return any(
-        candidate.name.lower().partition(":")[0].rstrip(" .").endswith(_SESSION_SUFFIXES)
+        candidate.name.lower()
+        .partition(":")[0]
+        .rstrip(" .")
+        .endswith(_SESSION_SUFFIXES)
         or check(str(candidate))
         for candidate in _paths_for_policy(Path(path))
     )

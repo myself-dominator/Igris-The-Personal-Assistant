@@ -28,7 +28,10 @@ _REQUIRED_EXPORTS = (
 _ALLOWED_EXTS = (".bat", ".cmd", ".ps1")
 _RESERVED_WIN = frozenset(
     {
-        "con", "prn", "aux", "nul",
+        "con",
+        "prn",
+        "aux",
+        "nul",
         *(f"com{i}" for i in range(1, 10)),
         *(f"lpt{i}" for i in range(1, 10)),
     }
@@ -78,7 +81,9 @@ def validate_script_param_value(value: str) -> bool:
     if callable(fn):
         return bool(fn(value))
     trimmed = (value or "").strip()
-    return bool(trimmed) and len(trimmed) <= 256 and not _UNSAFE_PARAM_RE.search(trimmed)
+    return (
+        bool(trimmed) and len(trimmed) <= 256 and not _UNSAFE_PARAM_RE.search(trimmed)
+    )
 
 
 def sha256_bytes_hex(data: bytes) -> str:

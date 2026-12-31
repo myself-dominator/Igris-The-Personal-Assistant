@@ -20,10 +20,10 @@ import httpx
 from defusedxml import ElementTree
 
 from igris.tasks.notification_bridge import (
-    INSTAGRAM_KIND,
-    WHATSAPP_KIND,
     _GENERIC_COUNT_RE,
     _GENERIC_HIDDEN_TITLES,
+    INSTAGRAM_KIND,
+    WHATSAPP_KIND,
     _sanitize_sender_label,
 )
 from igris.tasks.store import TaskStore
@@ -45,23 +45,63 @@ _MAX_BACKOFF_SECONDS = 3600
 _MAX_RETRY_AFTER_SECONDS = 21600
 _PERMANENT_BACKOFF_SECONDS = 900
 _PUSH_ONLY_KINDS = frozenset({WHATSAPP_KIND, INSTAGRAM_KIND})
-_AMBIGUOUS_SENDER_LABELS = frozenset({
-    "someone", "anyone", "somebody", "anybody", "everyone", "all",
-    "me", "mine", "my messages", "my dms", "my chats", "messages", "dms", "chats",
-    "contact", "user", "person",
-})
-_OWN_CHANNEL_PHRASES = frozenset({"", "me", "mine", "own", "my account", "my channel", "my youtube", "my youtube channel"})
-_ALL_SUBSCRIPTIONS_PHRASES = frozenset({
-    "all subscriptions", "subscriptions", "my subscriptions", "all my subscriptions",
-    "youtube subscriptions", "all youtube subscriptions",
-})
+_AMBIGUOUS_SENDER_LABELS = frozenset(
+    {
+        "someone",
+        "anyone",
+        "somebody",
+        "anybody",
+        "everyone",
+        "all",
+        "me",
+        "mine",
+        "my messages",
+        "my dms",
+        "my chats",
+        "messages",
+        "dms",
+        "chats",
+        "contact",
+        "user",
+        "person",
+    }
+)
+_OWN_CHANNEL_PHRASES = frozenset(
+    {
+        "",
+        "me",
+        "mine",
+        "own",
+        "my account",
+        "my channel",
+        "my youtube",
+        "my youtube channel",
+    }
+)
+_ALL_SUBSCRIPTIONS_PHRASES = frozenset(
+    {
+        "all subscriptions",
+        "subscriptions",
+        "my subscriptions",
+        "all my subscriptions",
+        "youtube subscriptions",
+        "all youtube subscriptions",
+    }
+)
 YOUTUBE_SUBSCRIPTIONS_COVERAGE = (
-    "Igris polls only explicitly imported public YouTube channels via public Atom feeds "
+    "Igris polls only explicitly imported public YouTube channels via public Atom "
+    "feeds "
     "(no Data API key and no account cookies). Private/hidden/deleted channels and "
     "channels you subscribe to after import are not synced automatically."
 )
 POLL_WATCH_KINDS = ("youtube", "telegram_channel", "telegram_sender")
-WATCH_KINDS = ("youtube", "telegram_channel", "telegram_sender", WHATSAPP_KIND, INSTAGRAM_KIND)
+WATCH_KINDS = (
+    "youtube",
+    "telegram_channel",
+    "telegram_sender",
+    WHATSAPP_KIND,
+    INSTAGRAM_KIND,
+)
 
 
 @dataclass(frozen=True)
@@ -74,10 +114,13 @@ class Activity:
 
 
 def normalize_watch(kind: str, target: str) -> str:
-    """Accept a provider identity, supported channel/profile URL, or exact sender label."""
+    "Accept a provider identity, supported channel/profile URL, or exact sender label."
     if kind not in WATCH_KINDS:
         raise ValueError(
-            "Choose youtube, telegram_channel, telegram_sender, whatsapp_sender, or instagram_sender."
+            (
+                "Choose youtube, telegram_channel, telegram_sender, whatsapp_sender, "
+                "or instagram_sender."
+            )
         )
     target = target.strip()
     if kind in _PUSH_ONLY_KINDS:
@@ -91,7 +134,11 @@ def normalize_watch(kind: str, target: str) -> str:
         ):
             app = "WhatsApp" if kind == WHATSAPP_KIND else "Instagram"
             raise ValueError(
-                f"Provide the exact {app} sender display name as shown in Windows notifications."
+                (
+                    "Provide the exact "
+                    f"{app}"
+                    " sender display name as shown in Windows notifications."
+                )
             )
         return sender
     if "://" in target:
@@ -122,9 +169,15 @@ def normalize_watch(kind: str, target: str) -> str:
         return target
     if kind == "telegram_channel" and re.fullmatch(r"-100[1-9][0-9]{0,18}", target):
         return target
-    if target.lower() not in {"joinchat", "addstickers", "share"} and _TELEGRAM_HANDLE.fullmatch(target):
+    if target.lower() not in {
+        "joinchat",
+        "addstickers",
+        "share",
+    } and _TELEGRAM_HANDLE.fullmatch(target):
         return "@" + target.lstrip("@").lower()
-    raise ValueError("Provide a Telegram @username, profile/channel link, or numeric peer ID.")
+    raise ValueError(
+        "Provide a Telegram @username, profile/channel link, or numeric peer ID."
+    )
 
 
 class _YouTubeChannelMetadata(HTMLParser):
@@ -145,7 +198,9 @@ class _YouTubeChannelMetadata(HTMLParser):
             self.channel_id = candidate
 
 
-async def _get_public_resource(client: httpx.AsyncClient, url: str, **kwargs: Any) -> bytes:
+async def _get_public_resource(
+    client: httpx.AsyncClient, url: str, **kwargs: Any
+) -> bytes:
     data = bytearray()
     async with client.stream("GET", url, **kwargs) as response:
         response.raise_for_status()
@@ -172,7 +227,9 @@ def parse_youtube_subscription_import(raw_text: str) -> tuple[list[str], int]:
     return [target for target, _ in entries], invalid
 
 
-def _parse_youtube_subscription_entries(raw_text: str) -> tuple[list[tuple[str, str]], int]:
+def _parse_youtube_subscription_entries(
+    raw_text: str,
+) -> tuple[list[tuple[str, str]], int]:
     text = (raw_text or "").lstrip("\ufeff").strip()
     if not text:
         return [], 0
@@ -202,13 +259,25 @@ def _parse_youtube_subscription_entries(raw_text: str) -> tuple[list[tuple[str, 
             ):
                 cid = (parse_qs(parsed.query).get("channel_id") or [""])[0]
                 if cid:
-                    candidates.append((cid, outline.attrib.get("title") or outline.attrib.get("text") or ""))
+                    candidates.append(
+                        (
+                            cid,
+                            outline.attrib.get("title")
+                            or outline.attrib.get("text")
+                            or "",
+                        )
+                    )
                     continue
             invalid += 1
-    elif re.match(r"^(?:channel\s+id|channel\s+url|channel\s+title)\s*,", text, re.IGNORECASE):
+    elif re.match(
+        r"^(?:channel\s+id|channel\s+url|channel\s+title)\s*,", text, re.IGNORECASE
+    ):
         reader = csv.DictReader(io.StringIO(text))
         for row in reader:
-            norm_row = {str(k or "").strip().casefold(): str(v or "").strip() for k, v in row.items()}
+            norm_row = {
+                str(k or "").strip().casefold(): str(v or "").strip()
+                for k, v in row.items()
+            }
             cid = norm_row.get("channel id") or norm_row.get("channel url") or ""
             if cid:
                 candidates.append((cid, norm_row.get("channel title", "")))
@@ -236,9 +305,13 @@ def _parse_youtube_subscription_entries(raw_text: str) -> tuple[list[tuple[str, 
 
 
 def import_youtube_subscriptions(store: TaskStore, raw_text: str) -> dict[str, Any]:
-    """Import public YouTube subscriptions without duplicating or unpausing existing watches."""
+    """Import public YouTube subscriptions without duplicating or unpausing
+    existingwatches.
+    """
     targets, invalid = _parse_youtube_subscription_entries(raw_text)
-    existing_ids = {w["id"] for w in store.list_activity_watches() if w["kind"] == "youtube"}
+    existing_ids = {
+        w["id"] for w in store.list_activity_watches() if w["kind"] == "youtube"
+    }
     imported: list[dict[str, Any]] = []
     skipped = 0
     for target, label in targets:
@@ -259,19 +332,25 @@ def import_youtube_subscriptions(store: TaskStore, raw_text: str) -> dict[str, A
 
 def _strip_wrapping_quotes(raw: str) -> str:
     text = raw.strip().strip(".,;!?")
-    if len(text) >= 2 and ((text[0] == '"' and text[-1] == '"') or (text[0] == "'" and text[-1] == "'")):
+    if len(text) >= 2 and (
+        (text[0] == '"' and text[-1] == '"') or (text[0] == "'" and text[-1] == "'")
+    ):
         text = text[1:-1].strip()
     return text
 
 
 def _extract_telegram_candidate(text: str) -> str:
-    url_match = re.search(r"https://(?:t|telegram)\.me/[^\s<>\"')]+", text, flags=re.IGNORECASE)
+    url_match = re.search(
+        r"https://(?:t|telegram)\.me/[^\s<>\"')]+", text, flags=re.IGNORECASE
+    )
     if url_match:
         return url_match.group(0).rstrip(".,;!?")
     chan_id_match = re.search(r"(?<![\w-])(-100[1-9][0-9]{0,18})\b", text)
     if chan_id_match:
         return chan_id_match.group(1)
-    handle_match = re.search(r"(?<![\w.])(@[A-Za-z](?:[A-Za-z0-9]|_(?!_)){2,30}[A-Za-z0-9])\b", text)
+    handle_match = re.search(
+        r"(?<![\w.])(@[A-Za-z](?:[A-Za-z0-9]|_(?!_)){2,30}[A-Za-z0-9])\b", text
+    )
     if handle_match:
         return handle_match.group(1)
     num_match = re.search(r"\b([1-9][0-9]{4,18})\b", text)
@@ -280,9 +359,12 @@ def _extract_telegram_candidate(text: str) -> str:
     return ""
 
 
-def _parse_target_action(stripped: str, verb: str, action_prefix: str) -> dict[str, Any] | None:
+def _parse_target_action(
+    stripped: str, verb: str, action_prefix: str
+) -> dict[str, Any] | None:
     """Parse pause/resume/stop watch commands targeting a specific channel or sender."""
-    # Explicit app-qualified remove/pause/resume: e.g. "pause whatsapp watch for Alice Example"
+    # Explicit app-qualified remove/pause/resume: e.g. "pause whatsapp watch for Alice
+    # Example"
     app_watch = re.fullmatch(
         rf"(?:{verb})\s+(youtube|telegram(?:\s+(?:channel|sender))?|whatsapp|instagram)\s+watch\s+(?:for\s+)?(.+?)[?.!]*",
         stripped,
@@ -295,7 +377,11 @@ def _parse_target_action(stripped: str, verb: str, action_prefix: str) -> dict[s
             return None
         if app_token == "youtube":
             try:
-                return {"action": f"{action_prefix}_target", "watch_kind": "youtube", "target": normalize_watch("youtube", raw_target)}
+                return {
+                    "action": f"{action_prefix}_target",
+                    "watch_kind": "youtube",
+                    "target": normalize_watch("youtube", raw_target),
+                }
             except ValueError:
                 return None
         if app_token.startswith("telegram"):
@@ -307,7 +393,11 @@ def _parse_target_action(stripped: str, verb: str, action_prefix: str) -> dict[s
                 else ["telegram_channel", "telegram_sender"]
             )
             try:
-                out: dict[str, Any] = {"action": f"{action_prefix}_target", "watch_kind": kinds[0], "target": normalize_watch(kinds[0], raw_target)}
+                out: dict[str, Any] = {
+                    "action": f"{action_prefix}_target",
+                    "watch_kind": kinds[0],
+                    "target": normalize_watch(kinds[0], raw_target),
+                }
                 if len(kinds) > 1:
                     out["watch_kinds"] = kinds
                 return out
@@ -315,7 +405,11 @@ def _parse_target_action(stripped: str, verb: str, action_prefix: str) -> dict[s
                 return None
         push_kind = WHATSAPP_KIND if app_token == "whatsapp" else INSTAGRAM_KIND
         try:
-            return {"action": f"{action_prefix}_target", "watch_kind": push_kind, "target": normalize_watch(push_kind, raw_target)}
+            return {
+                "action": f"{action_prefix}_target",
+                "watch_kind": push_kind,
+                "target": normalize_watch(push_kind, raw_target),
+            }
         except ValueError:
             return None
 
@@ -332,18 +426,31 @@ def _parse_target_action(stripped: str, verb: str, action_prefix: str) -> dict[s
             return None
         if app_token == "youtube":
             try:
-                return {"action": f"{action_prefix}_target", "watch_kind": "youtube", "target": normalize_watch("youtube", raw_target)}
+                return {
+                    "action": f"{action_prefix}_target",
+                    "watch_kind": "youtube",
+                    "target": normalize_watch("youtube", raw_target),
+                }
             except ValueError:
                 return None
         if app_token == "telegram":
             kinds = ["telegram_channel", "telegram_sender"]
             try:
-                return {"action": f"{action_prefix}_target", "watch_kind": kinds[0], "watch_kinds": kinds, "target": normalize_watch(kinds[0], raw_target)}
+                return {
+                    "action": f"{action_prefix}_target",
+                    "watch_kind": kinds[0],
+                    "watch_kinds": kinds,
+                    "target": normalize_watch(kinds[0], raw_target),
+                }
             except ValueError:
                 return None
         push_kind = WHATSAPP_KIND if app_token == "whatsapp" else INSTAGRAM_KIND
         try:
-            return {"action": f"{action_prefix}_target", "watch_kind": push_kind, "target": normalize_watch(push_kind, raw_target)}
+            return {
+                "action": f"{action_prefix}_target",
+                "watch_kind": push_kind,
+                "target": normalize_watch(push_kind, raw_target),
+            }
         except ValueError:
             return None
 
@@ -362,9 +469,18 @@ def _extract_push_sender(stripped: str, app_name: str) -> str:
         if not match:
             continue
         candidate = _strip_wrapping_quotes(match.group(1))
-        candidate = re.sub(rf"^(?:on|in)\s+{app_re}[,:\s]+", "", candidate, flags=re.IGNORECASE).strip()
-        candidate = re.sub(r"^(?:sender|contact|user|from)\s+", "", candidate, flags=re.IGNORECASE).strip()
-        candidate = re.sub(r"\s+(?:on|in)\s+(?:my\s+)?(?:whatsapp|instagram)(?:\s+inbox)?$", "", candidate, flags=re.IGNORECASE).strip()
+        candidate = re.sub(
+            rf"^(?:on|in)\s+{app_re}[,:\s]+", "", candidate, flags=re.IGNORECASE
+        ).strip()
+        candidate = re.sub(
+            r"^(?:sender|contact|user|from)\s+", "", candidate, flags=re.IGNORECASE
+        ).strip()
+        candidate = re.sub(
+            r"\s+(?:on|in)\s+(?:my\s+)?(?:whatsapp|instagram)(?:\s+inbox)?$",
+            "",
+            candidate,
+            flags=re.IGNORECASE,
+        ).strip()
         candidate = _strip_wrapping_quotes(candidate)
         if candidate:
             return candidate
@@ -372,14 +488,24 @@ def _extract_push_sender(stripped: str, app_name: str) -> str:
 
 
 def parse_watch_request(text: str) -> dict[str, Any] | None:
-    """Deterministically parse plain natural-language watch add/list/pause/resume/remove requests."""
+    """Deterministically parse plain natural-language watch add/list/pause/resume/remove
+    requests.
+    """
     cleaned = " ".join((text or "").strip().split())
     if not cleaned:
         return None
     stripped = re.sub(
-        r"^(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*", "", cleaned, flags=re.IGNORECASE
+        r"^(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
     )
-    stripped = re.sub(r"^(?:please|kindly|(?:can|could|would)\s+you)\s+", "", stripped, flags=re.IGNORECASE).strip()
+    stripped = re.sub(
+        r"^(?:please|kindly|(?:can|could|would)\s+you)\s+",
+        "",
+        stripped,
+        flags=re.IGNORECASE,
+    ).strip()
 
     if re.fullmatch(
         r"(?:list|show|view)(?:\s+all)?(?:\s+my)?(?:\s+(?:youtube|telegram|whatsapp|instagram|activity|tracking))?\s+(?:watches|tracking(?:\s+targets)?)[?.!]*",
@@ -394,7 +520,9 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
         flags=re.IGNORECASE,
     )
     if pause_id:
-        op = "watch_pause" if pause_id.group(1).casefold() == "pause" else "watch_resume"
+        op = (
+            "watch_pause" if pause_id.group(1).casefold() == "pause" else "watch_resume"
+        )
         return {"action": op, "watch_id": pause_id.group(2)}
 
     remove_id = re.fullmatch(
@@ -420,14 +548,39 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
         flags=re.IGNORECASE,
     )
     if bare_pause_resume:
-        op = "watch_pause_target" if bare_pause_resume.group(1).casefold() == "pause" else "watch_resume_target"
+        op = (
+            "watch_pause_target"
+            if bare_pause_resume.group(1).casefold() == "pause"
+            else "watch_resume_target"
+        )
         raw_target = _strip_wrapping_quotes(bare_pause_resume.group(2))
-        if raw_target.casefold() in {"youtube", "telegram", "whatsapp", "instagram", "my", "the", "watch", "all"}:
+        if raw_target.casefold() in {
+            "youtube",
+            "telegram",
+            "whatsapp",
+            "instagram",
+            "my",
+            "the",
+            "watch",
+            "all",
+        }:
             return None
         try:
-            if "t.me/" in raw_target.casefold() or "telegram.me/" in raw_target.casefold():
-                return {"action": op, "watch_kind": "telegram_channel", "watch_kinds": ["telegram_channel", "telegram_sender"], "target": normalize_watch("telegram_channel", raw_target)}
-            return {"action": op, "watch_kind": "youtube", "target": normalize_watch("youtube", raw_target)}
+            if (
+                "t.me/" in raw_target.casefold()
+                or "telegram.me/" in raw_target.casefold()
+            ):
+                return {
+                    "action": op,
+                    "watch_kind": "telegram_channel",
+                    "watch_kinds": ["telegram_channel", "telegram_sender"],
+                    "target": normalize_watch("telegram_channel", raw_target),
+                }
+            return {
+                "action": op,
+                "watch_kind": "youtube",
+                "target": normalize_watch("youtube", raw_target),
+            }
         except ValueError:
             return None
 
@@ -438,7 +591,16 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
     )
     if stop_yt:
         raw_target = _strip_wrapping_quotes(stop_yt.group(1))
-        if raw_target.casefold() in {"youtube", "telegram", "whatsapp", "instagram", "my", "the", "watch", "all"}:
+        if raw_target.casefold() in {
+            "youtube",
+            "telegram",
+            "whatsapp",
+            "instagram",
+            "my",
+            "the",
+            "watch",
+            "all",
+        }:
             return None
         try:
             return {
@@ -476,13 +638,25 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
         return None
 
     mentions_youtube = bool(
-        re.search(r"\byoutube\b|youtu\.be|youtube\.com|\buploads?\b|\bsubscriptions?\b", stripped, flags=re.IGNORECASE)
+        re.search(
+            r"\byoutube\b|youtu\.be|youtube\.com|\buploads?\b|\bsubscriptions?\b",
+            stripped,
+            flags=re.IGNORECASE,
+        )
     )
-    mentions_telegram = bool(re.search(r"\btelegram\b|https://(?:t|telegram)\.me/", stripped, flags=re.IGNORECASE))
+    mentions_telegram = bool(
+        re.search(
+            r"\btelegram\b|https://(?:t|telegram)\.me/", stripped, flags=re.IGNORECASE
+        )
+    )
     mentions_whatsapp = bool(re.search(r"\bwhatsapp\b", stripped, flags=re.IGNORECASE))
-    mentions_instagram = bool(re.search(r"\binstagram\b", stripped, flags=re.IGNORECASE))
+    mentions_instagram = bool(
+        re.search(r"\binstagram\b", stripped, flags=re.IGNORECASE)
+    )
 
-    source_count = sum((mentions_youtube, mentions_telegram, mentions_whatsapp, mentions_instagram))
+    source_count = sum(
+        (mentions_youtube, mentions_telegram, mentions_whatsapp, mentions_instagram)
+    )
     if source_count != 1:
         return None
 
@@ -497,7 +671,11 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
             or "telegram.me/s/" in candidate.casefold()
         )
         is_sender_cue = bool(
-            re.search(r"\b(?:messages?|dms?|texts?|inbox|sender|direct\s+messages?)\b", stripped, flags=re.IGNORECASE)
+            re.search(
+                r"\b(?:messages?|dms?|texts?|inbox|sender|direct\s+messages?)\b",
+                stripped,
+                flags=re.IGNORECASE,
+            )
             and not candidate.startswith("-100")
         )
         if is_channel_cue and not is_sender_cue:
@@ -541,10 +719,22 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
         except ValueError:
             return {"action": "watch_clarify", "watch_kind": INSTAGRAM_KIND}
 
-    if re.search(r"\b(?:all\s+(?:my\s+)?)?(?:youtube\s+)?subscriptions\b", stripped, flags=re.IGNORECASE):
-        return {"action": "watch_add", "watch_kind": "youtube", "target": "all subscriptions"}
+    if re.search(
+        r"\b(?:all\s+(?:my\s+)?)?(?:youtube\s+)?subscriptions\b",
+        stripped,
+        flags=re.IGNORECASE,
+    ):
+        return {
+            "action": "watch_add",
+            "watch_kind": "youtube",
+            "target": "all subscriptions",
+        }
 
-    url_match = re.search(r"https://(?:www\.|m\.)?youtube\.com/[^\s<>\"')]+", stripped, flags=re.IGNORECASE)
+    url_match = re.search(
+        r"https://(?:www\.|m\.)?youtube\.com/[^\s<>\"')]+",
+        stripped,
+        flags=re.IGNORECASE,
+    )
     cid_match = re.search(r"\b(UC[A-Za-z0-9_-]{22})\b", stripped)
     handle_match = re.search(r"(?<![\w.])(@[\w.-]{3,30})\b", stripped)
     candidate = (
@@ -566,7 +756,11 @@ def parse_watch_request(text: str) -> dict[str, Any] | None:
         except ValueError:
             return {"action": "watch_clarify", "watch_kind": "youtube"}
 
-    if re.search(r"\bmy\s+(?:account|channel|youtube(?:\s+(?:account|channel))?)\b", stripped, flags=re.IGNORECASE):
+    if re.search(
+        r"\bmy\s+(?:account|channel|youtube(?:\s+(?:account|channel))?)\b",
+        stripped,
+        flags=re.IGNORECASE,
+    ):
         return {"action": "watch_add", "watch_kind": "youtube", "target": "my account"}
 
     return None
@@ -599,7 +793,15 @@ def parse_youtube_activity(data: bytes, channel: str) -> list[Activity]:
         title = " ".join((entry.findtext(_ATOM + "title") or "New video").split())[:180]
         link = f"https://www.youtube.com/watch?v={video_id}"
         channel_name = entry.findtext(f"{_ATOM}author/{_ATOM}name") or author
-        output.append(Activity(video_id, published, "New YouTube video", f"{title}\n{link}", channel_name))
+        output.append(
+            Activity(
+                video_id,
+                published,
+                "New YouTube video",
+                f"{title}\n{link}",
+                channel_name,
+            )
+        )
     return output
 
 
@@ -620,27 +822,70 @@ def _parse_retry_after(header_value: str | None) -> int | None:
     return max(_MIN_BACKOFF_SECONDS, min(seconds, _MAX_RETRY_AFTER_SECONDS))
 
 
-def _compute_youtube_backoff(exc: BaseException, prior_error_count: int) -> tuple[int, str]:
+def _compute_youtube_backoff(
+    exc: BaseException, prior_error_count: int
+) -> tuple[int, str]:
     next_count = max(0, prior_error_count) + 1
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
         retry_after = _parse_retry_after(exc.response.headers.get("Retry-After"))
         if status == 429:
-            wait = retry_after or min(_MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS)
-            return wait, f"YouTube rate-limited polling (HTTP 429). Retrying after {wait}s."
+            wait = retry_after or min(
+                _MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS
+            )
+            return (
+                wait,
+                f"YouTube rate-limited polling (HTTP 429). Retrying after {wait}s.",
+            )
         if 500 <= status <= 599:
-            wait = retry_after or min(_MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS)
-            return wait, f"YouTube feed temporarily unavailable (HTTP {status}). Retrying after {wait}s."
+            wait = retry_after or min(
+                _MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS
+            )
+            return (
+                wait,
+                (
+                    "YouTube feed temporarily unavailable (HTTP "
+                    f"{status}"
+                    "). Retrying after "
+                    f"{wait}"
+                    "s."
+                ),
+            )
         if status == 404:
-            return _PERMANENT_BACKOFF_SECONDS, "YouTube channel or feed was not found (HTTP 404). Verify the channel ID or @handle."
-        return _PERMANENT_BACKOFF_SECONDS, f"YouTube feed rejected the request (HTTP {status})."
+            return (
+                _PERMANENT_BACKOFF_SECONDS,
+                (
+                    "YouTube channel or feed was not found (HTTP 404). Verify the "
+                    "channel ID or @handle."
+                ),
+            )
+        return (
+            _PERMANENT_BACKOFF_SECONDS,
+            f"YouTube feed rejected the request (HTTP {status}).",
+        )
     if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
-        wait = min(_MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS)
+        wait = min(
+            _MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS
+        )
         return wait, f"YouTube feed timed out. Retrying after {wait}s."
     if isinstance(exc, httpx.RequestError):
-        wait = min(_MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS)
-        return wait, f"YouTube connection failed ({type(exc).__name__}). Retrying after {wait}s."
-    return _PERMANENT_BACKOFF_SECONDS, f"{type(exc).__name__}. Check the YouTube channel ID and connection."
+        wait = min(
+            _MIN_BACKOFF_SECONDS * (2 ** min(next_count, 6)), _MAX_BACKOFF_SECONDS
+        )
+        return (
+            wait,
+            (
+                "YouTube connection failed ("
+                f"{type(exc).__name__}"
+                "). Retrying after "
+                f"{wait}"
+                "s."
+            ),
+        )
+    return (
+        _PERMANENT_BACKOFF_SECONDS,
+        f"{type(exc).__name__}. Check the YouTube channel ID and connection.",
+    )
 
 
 async def _resolve_handle_channel_id(client: httpx.AsyncClient, target: str) -> str:
@@ -662,19 +907,29 @@ async def _resolve_handle_channel_id(client: httpx.AsyncClient, target: str) -> 
 
 async def _youtube_activity(target: str, resolved: dict[str, str]) -> list[Activity]:
     headers = {"User-Agent": "IgrisActivityWatch/1.0 (+public-atom-feed)"}
-    async with httpx.AsyncClient(timeout=8, follow_redirects=False, headers=headers) as client:
+    async with httpx.AsyncClient(
+        timeout=8, follow_redirects=False, headers=headers
+    ) as client:
         channel = resolved.get(target, target)
         if not _CHANNEL_ID.fullmatch(channel):
-            channel = resolved[target] = await _resolve_handle_channel_id(client, target)
+            channel = resolved[target] = await _resolve_handle_channel_id(
+                client, target
+            )
         try:
-            feed = await _get_public_resource(client, _YOUTUBE_FEED_URL, params={"channel_id": channel})
+            feed = await _get_public_resource(
+                client, _YOUTUBE_FEED_URL, params={"channel_id": channel}
+            )
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code != 503 or _parse_retry_after(exc.response.headers.get("Retry-After")):
+            if exc.response.status_code != 503 or _parse_retry_after(
+                exc.response.headers.get("Retry-After")
+            ):
                 raise
             try:
                 # A channel's public uploads playlist uses the same ID with a UU prefix.
                 feed = await _get_public_resource(
-                    client, _YOUTUBE_FEED_URL, params={"playlist_id": "UU" + channel[2:]}
+                    client,
+                    _YOUTUBE_FEED_URL,
+                    params={"playlist_id": "UU" + channel[2:]},
                 )
                 return parse_youtube_activity(feed, channel)
             except httpx.HTTPStatusError as alternate:
@@ -690,12 +945,18 @@ async def _youtube_activity(target: str, resolved: dict[str, str]) -> list[Activ
 
 async def _telegram_activity(kind: str, target: str) -> list[Activity]:
     items = await fetch_telegram_activity(kind, target)
-    title = "New Telegram message" if kind == "telegram_sender" else "New Telegram channel post"
+    title = (
+        "New Telegram message"
+        if kind == "telegram_sender"
+        else "New Telegram channel post"
+    )
     label = "From" if kind == "telegram_sender" else "Channel"
     activities = []
     for event_id, published_at, url in items:
         body = f"{label} {target}"
-        if kind == "telegram_channel" and re.fullmatch(r"https://t\.me/[A-Za-z0-9_]+/[0-9]+", url or ""):
+        if kind == "telegram_channel" and re.fullmatch(
+            r"https://t\.me/[A-Za-z0-9_]+/[0-9]+", url or ""
+        ):
             body += f"\n{url}"
         activities.append(Activity(str(event_id), published_at, title, body))
     return activities
@@ -705,8 +966,12 @@ class ActivityWatchService:
     """Poll outside the reminder thread and notify only after durable deduplication."""
 
     def __init__(
-        self, store: TaskStore, on_notification: Callable[[dict[str, Any]], None], *,
-        interval: float = 60, telegram_interval: float = 15,
+        self,
+        store: TaskStore,
+        on_notification: Callable[[dict[str, Any]], None],
+        *,
+        interval: float = 60,
+        telegram_interval: float = 15,
     ) -> None:
         self._store = store
         self._on_notification = on_notification
@@ -723,9 +988,15 @@ class ActivityWatchService:
         self._stop.clear()
         self._threads = [
             threading.Thread(
-                target=self._loop, args=(source, interval), name=f"igris-watch-{source}", daemon=True
+                target=self._loop,
+                args=(source, interval),
+                name=f"igris-watch-{source}",
+                daemon=True,
             )
-            for source, interval in (("youtube", self._interval), ("telegram", self._telegram_interval))
+            for source, interval in (
+                ("youtube", self._interval),
+                ("telegram", self._telegram_interval),
+            )
         ]
         for thread in self._threads:
             thread.start()
@@ -738,7 +1009,9 @@ class ActivityWatchService:
         self._threads = [thread for thread in self._threads if thread.is_alive()]
         return not self._threads
 
-    def run_once(self, *, now: datetime | None = None, source: str | None = None) -> None:
+    def run_once(
+        self, *, now: datetime | None = None, source: str | None = None
+    ) -> None:
         current = now or datetime.now(timezone.utc)
         polled_youtube_channels: set[str] = set()
         for watch in self._store.list_activity_watches():
@@ -749,12 +1022,18 @@ class ActivityWatchService:
             kind, target = watch["kind"], watch["target"]
             if kind in _PUSH_ONLY_KINDS:
                 continue
-            if source is not None and kind != source and not kind.startswith(f"{source}_"):
+            if (
+                source is not None
+                and kind != source
+                and not kind.startswith(f"{source}_")
+            ):
                 continue
             backoff_raw = watch.get("backoff_until")
             if backoff_raw:
                 try:
-                    backoff_dt = datetime.fromisoformat(str(backoff_raw).replace("Z", "+00:00"))
+                    backoff_dt = datetime.fromisoformat(
+                        str(backoff_raw).replace("Z", "+00:00")
+                    )
                     if backoff_dt.tzinfo is None:
                         backoff_dt = backoff_dt.replace(tzinfo=timezone.utc)
                     if current < backoff_dt:
@@ -763,12 +1042,20 @@ class ActivityWatchService:
                     pass
             if kind != "youtube" and time.monotonic() < self._telegram_backoff_until:
                 continue
-            if kind == "youtube" and watch.get("resolved_channel_id") and target not in self._youtube_ids:
+            if (
+                kind == "youtube"
+                and watch.get("resolved_channel_id")
+                and target not in self._youtube_ids
+            ):
                 resolved_cached = str(watch["resolved_channel_id"])
                 if _CHANNEL_ID.fullmatch(resolved_cached):
                     self._youtube_ids[target] = resolved_cached
             if kind == "youtube":
-                known_channel = target if _CHANNEL_ID.fullmatch(target) else self._youtube_ids.get(target)
+                known_channel = (
+                    target
+                    if _CHANNEL_ID.fullmatch(target)
+                    else self._youtube_ids.get(target)
+                )
                 if known_channel and known_channel in polled_youtube_channels:
                     continue
             fetch = (
@@ -783,14 +1070,19 @@ class ActivityWatchService:
                 if current_watch is None or current_watch.get("paused"):
                     continue
                 if exc.retry_after_seconds:
-                    self._telegram_backoff_until = time.monotonic() + exc.retry_after_seconds
+                    self._telegram_backoff_until = (
+                        time.monotonic() + exc.retry_after_seconds
+                    )
                 backoff_until = (
                     current + timedelta(seconds=exc.retry_after_seconds)
                     if exc.retry_after_seconds
                     else current + timedelta(seconds=_MIN_BACKOFF_SECONDS)
                 )
                 self._store.mark_activity_watch(
-                    watch["id"], error=str(exc), backoff_until=backoff_until, now=current
+                    watch["id"],
+                    error=str(exc),
+                    backoff_until=backoff_until,
+                    now=current,
                 )
                 continue
             except Exception as exc:
@@ -807,7 +1099,9 @@ class ActivityWatchService:
                         now=current,
                     )
                 else:
-                    hint = "Check the signed-in Telegram account and access to this peer."
+                    hint = (
+                        "Check the signed-in Telegram account and access to this peer."
+                    )
                     self._store.mark_activity_watch(
                         watch["id"],
                         error=f"{type(exc).__name__}. {hint}",
@@ -823,18 +1117,24 @@ class ActivityWatchService:
             dedup_scope: str | None = None
             if kind == "youtube":
                 resolved_id = (
-                    target if _CHANNEL_ID.fullmatch(target) else self._youtube_ids.get(target)
+                    target
+                    if _CHANNEL_ID.fullmatch(target)
+                    else self._youtube_ids.get(target)
                 )
                 if resolved_id:
                     polled_youtube_channels.add(resolved_id)
                     dedup_scope = f"youtube:{resolved_id}"
                     if resolved_id != watch.get("resolved_channel_id"):
-                        self._store.set_activity_watch_resolved_id(watch["id"], resolved_id)
+                        self._store.set_activity_watch_resolved_id(
+                            watch["id"], resolved_id
+                        )
                 if not watch.get("baseline_at"):
                     # Seed only uploads published before watch creation; still
                     # deliver uploads published at/after watch creation exactly once.
                     try:
-                        created_dt = datetime.fromisoformat(str(watch["created_at"]).replace("Z", "+00:00"))
+                        created_dt = datetime.fromisoformat(
+                            str(watch["created_at"]).replace("Z", "+00:00")
+                        )
                         if created_dt.tzinfo is None:
                             created_dt = created_dt.replace(tzinfo=timezone.utc)
                     except (KeyError, ValueError):
@@ -842,13 +1142,17 @@ class ActivityWatchService:
                     older_ids = [
                         event.event_id
                         for event in activities
-                        if event.published_at.astimezone(timezone.utc) < created_dt.astimezone(timezone.utc)
+                        if event.published_at.astimezone(timezone.utc)
+                        < created_dt.astimezone(timezone.utc)
                     ]
                     self._store.baseline_activity_watch(
                         watch["id"], older_ids, now=current, dedup_scope=dedup_scope
                     )
 
-            for event in sorted(activities, key=lambda item: (item.published_at.timestamp(), item.event_id)):
+            for event in sorted(
+                activities,
+                key=lambda item: (item.published_at.timestamp(), item.event_id),
+            ):
                 if self._stop.is_set():
                     return
                 title = event.title

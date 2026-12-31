@@ -81,6 +81,25 @@ const APP_UPDATE_REQUEST =
 const POLITE_QUESTION_APP_UPDATE =
   /^(?:can|could|would)\s+you\s+(?:please\s+)?(?:(?:update|upgrade)\s+(?:(?:all\s+(?:of\s+)?)?(?:my\s+)?(?:installed\s+|windows\s+|pc\s+|laptop\s+)?)?(?:apps?|applications?|software|programs?|packages?)|(?:update|upgrade)\s+everything\s+on\s+my\s+(?:laptop|pc|computer)|run\s+(?:app\s+updates?|multifunction(?:\.bat)?\s+option\s*2))\?$/i;
 
+const IGRIS_STATUS_SUBJECT = String.raw`(?:the\s+)?(?:igris(?:\s+(?:app|(?:desktop|mobile)(?:\s+app)?))?|(?:this|your)\s+(?:(?:desktop|mobile)\s+)?app)`;
+const IGRIS_STATUS_DETAIL = String.raw`(?:(?:new|latest|current)\s+)?(?:updates?|status|(?:build\s+)?version)`;
+const WHAT_IS = String.raw`what(?:'?s|\s+is)`;
+const IGRIS_STATUS_QUESTION = new RegExp(`^(?:${[
+  String.raw`${WHAT_IS}\s+(?:the\s+)?${IGRIS_STATUS_DETAIL}(?:\s+(?:about|on|for|of)\s+${IGRIS_STATUS_SUBJECT})?`,
+  String.raw`(?:any(?:\s+new)?|(?:the\s+)?latest)\s+updates?(?:\s+(?:about|on|for)\s+${IGRIS_STATUS_SUBJECT})?`,
+  String.raw`${IGRIS_STATUS_DETAIL}\s+(?:about|on|for|of)\s+${IGRIS_STATUS_SUBJECT}`,
+  String.raw`(?:(?:${WHAT_IS}|show(?:\s+me)?|tell\s+me)\s+)?${IGRIS_STATUS_SUBJECT}(?:'s)?\s+${IGRIS_STATUS_DETAIL}`,
+  String.raw`${WHAT_IS}\s+new\s+(?:in|with)\s+${IGRIS_STATUS_SUBJECT}`,
+  String.raw`${WHAT_IS}\s+your\s+(?:current\s+)?(?:build|version)`,
+  String.raw`what\s+(?:build|version)\s+(?:of\s+${IGRIS_STATUS_SUBJECT}\s+is\s+this|are\s+you)`,
+].join('|')})$`, 'i');
+
+export function isIgrisUpdateStatusRequest(request: string): boolean {
+  const question = request.trim().replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'")
+    .replace(/^(?:(?:hey|hi|hello)\s+igris(?:[,!:]\s*|\s+)|igris(?:[,!:]\s*|\s+(?=(?:what|any|show|tell)\b)))?(?:please\s+)?/i, '');
+  return IGRIS_STATUS_QUESTION.test(question.replace(/[?!. ]+$/, '')) || /^(?:updates?|status)\s*\?+$/i.test(question);
+}
+
 export function isAppUpdateRequest(request: string): boolean {
   const text = stripLead(request);
   if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|microsoft\s+store|ms\s*store|windows\s+store)\b/i.test(text)) {
@@ -98,6 +117,7 @@ export function isWebBlockCommand(request: string): boolean {
 }
 
 export function isLocalScriptCommand(request: string): boolean {
+  if (isIgrisUpdateStatusRequest(request)) return true;
   const text = stripLead(request);
   if (/\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said|document(?:ed)?|mention(?:ed|s)?|means?|tutorial|for\s+example)\b/i.test(text)) {
     return false;
@@ -444,6 +464,18 @@ export function planChatTask(
       application: 'App Updates',
       model: currentModel,
       reason: 'App Updates → Multifunction.bat Option 2',
+    };
+  }
+
+  if (actionMode === 'auto' && isIgrisUpdateStatusRequest(request)) {
+    return {
+      targetAgent: 'chat',
+      action: null,
+      runResearch: false,
+      taskKind: 'quick_chat',
+      application: 'Igris Status',
+      model: currentModel,
+      reason: 'Running Igris build',
     };
   }
 

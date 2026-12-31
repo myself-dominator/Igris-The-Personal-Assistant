@@ -63,8 +63,12 @@ class _BrowserSession:
 
 
 _session = _BrowserSession()
-_run_session: ContextVar[_BrowserSession | None] = ContextVar("browser_run_session", default=None)
-_open_external_var: ContextVar[bool] = ContextVar("browser_open_external", default=False)
+_run_session: ContextVar[_BrowserSession | None] = ContextVar(
+    "browser_run_session", default=None
+)
+_open_external_var: ContextVar[bool] = ContextVar(
+    "browser_open_external", default=False
+)
 _handoff_var: ContextVar[bool] = ContextVar("browser_handoff_active", default=False)
 
 
@@ -89,7 +93,9 @@ class BrowserRun:
         handoff_final_url: bool = False,
     ) -> None:
         self._session = _BrowserSession(visible=visible)
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser-run")
+        self._worker = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="browser-run"
+        )
         self._on_frame = on_frame
         self._open_external = open_external
         self._handoff_final_url = handoff_final_url
@@ -116,7 +122,11 @@ class BrowserRun:
             result = tool.execute(**params)
             if result.success and should_open_ext and params.get("url"):
                 self._opened_urls.add(str(params["url"]))
-            if result.success and tool.spec.name in _PREVIEW_ACTIONS and not should_open_ext:
+            if (
+                result.success
+                and tool.spec.name in _PREVIEW_ACTIONS
+                and not should_open_ext
+            ):
                 self._preview(tool.spec.name)
             return result
         finally:
@@ -143,7 +153,10 @@ class BrowserRun:
         try:
             if self._handoff_final_url and self._session._page is not None:
                 final_url = str(getattr(self._session._page, "url", "") or "").strip()
-                if final_url.startswith(("http://", "https://")) and final_url not in self._opened_urls:
+                if (
+                    final_url.startswith(("http://", "https://"))
+                    and final_url not in self._opened_urls
+                ):
                     try:
                         from igris.security.ssrf import check_ssrf
 
@@ -151,7 +164,11 @@ class BrowserRun:
                             _open_url_in_desktop_browser(final_url)
                             self._opened_urls.add(final_url)
                     except Exception:
-                        logger.debug("Desktop browser handoff skipped for %s", final_url, exc_info=True)
+                        logger.debug(
+                            "Desktop browser handoff skipped for %s",
+                            final_url,
+                            exc_info=True,
+                        )
         finally:
             self._session.close()
 

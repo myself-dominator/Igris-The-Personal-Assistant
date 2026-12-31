@@ -31,18 +31,27 @@ from urllib.parse import urlsplit
 from igris.tasks.local_scripts import DEFAULT_SCRIPTS_ROOT
 from igris.tools.approval_store import (
     STATUS_APPROVED,
-    STATUS_EXECUTED,
     TIER_HIGH,
     ApprovalStore,
 )
 
 DEFAULT_HOSTS_PATH = Path(
-    os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "drivers", "etc", "hosts")
+    os.path.join(
+        os.environ.get("SystemRoot", r"C:\Windows"),
+        "System32",
+        "drivers",
+        "etc",
+        "hosts",
+    )
 )
 MARKER_PREFIX = "Web Handler by IGRIS"
 SUPPORTED_SCOPE = "hosts_file"
-_MARKER_RE = re.compile(r"#\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\s*([a-z0-9.-]+)\s*$", re.IGNORECASE)
-_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_MARKER_RE = re.compile(
+    r"#\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\s*([a-z0-9.-]+)\s*$", re.IGNORECASE
+)
+_DOMAIN_RE = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
 _NEGATED_OR_EXPLANATORY_RE = re.compile(
     r"\b(?:don['’]?t|do\s+not|never|not\s+to|without|what\s+if|suppose|hypothetically|maybe|might|"
     r"how\s+(?:do|can|to)|explain|he\s+said|she\s+said|they\s+said|tutorial|for\s+example)\b",
@@ -72,10 +81,13 @@ _BLOCK_CMD_RE = re.compile(
 )
 _UNSPECIFIED_SITE_RE = re.compile(
     r"^(?:this|that|the|a|an|my|some|it|website|site|url|domain|web\s*site|page|this\s+(?:website|site|url|domain|page)|a\s+(?:website|site|url|domain))$"
-    r"|^(?:this|that|the)\s+(?:website|site|url|domain)\s+(?:for\s+me|in\s+hosts(?:\s+file)?|system[- ]?wide|in\s+browser)$",
+    "|^(?:this|that|the)\\s+(?:website|site|url|domain)\\s+(?:for\\s+me|"
+    "in\\s+hosts(?:\\s+file)?|system[- ]?wide|in\\s+browser)$",
     re.IGNORECASE,
 )
-_BLOCKED_KEYWORDS = frozenset({"localhost", "local", "igris", "igris.local", "127.0.0.1"})
+_BLOCKED_KEYWORDS = frozenset(
+    {"localhost", "local", "igris", "igris.local", "127.0.0.1"}
+)
 
 
 def normalize_block_domain(value: str) -> str:
@@ -84,12 +96,19 @@ def normalize_block_domain(value: str) -> str:
     if not raw:
         raise ValueError("Enter a website URL or domain (for example, example.com).")
     # Strip trailing scope phrases like "in hosts file" or "system-wide".
-    raw = re.sub(
-        r"\s+(?:(?:in|via|using|with)\s+(?:the\s+)?(?:windows\s+)?hosts(?:\s+file)?|system[- ]?wide|across\s+all\s+browsers|for\s+me|on\s+my\s+(?:pc|laptop|computer))$",
-        "",
-        raw,
-        flags=re.IGNORECASE,
-    ).strip().strip("\"'`<>.,;!?")
+    raw = (
+        re.sub(
+            "\\s+(?:(?:in|via|using|with)\\s+(?:the\\s+)?(?:windows\\s+)"
+            "?hosts(?:\\s+file)?|system[- "
+            "]?wide|across\\s+all\\s+browsers|for\\s+me|on\\s+my\\s+(?:pc|laptop|"
+            "computer))$",
+            "",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        .strip()
+        .strip("\"'`<>.,;!?")
+    )
     candidate = raw if re.match(r"^https?://", raw, re.IGNORECASE) else f"https://{raw}"
     parsed = urlsplit(candidate)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
@@ -97,23 +116,34 @@ def normalize_block_domain(value: str) -> str:
     domain = parsed.hostname.encode("idna").decode("ascii").rstrip(".").lower()
     if domain.startswith("www."):
         domain = domain[4:]
-    if domain in _BLOCKED_KEYWORDS or domain.endswith((".local", ".internal", ".localhost")):
+    if domain in _BLOCKED_KEYWORDS or domain.endswith(
+        (".local", ".internal", ".localhost")
+    ):
         raise ValueError(f"Refusing to block local or reserved address '{domain}'.")
     if not _DOMAIN_RE.fullmatch(domain):
         raise ValueError(
-            "Enter a domain such as example.com. IP addresses and single-label local names are not supported."
+            (
+                "Enter a domain such as example.com. IP addresses and single-label "
+                "local names are not supported."
+            )
         )
     return domain
 
 
-def find_web_blocker_scripts(scripts_root: Path = DEFAULT_SCRIPTS_ROOT) -> List[Dict[str, str]]:
+def find_web_blocker_scripts(
+    scripts_root: Path = DEFAULT_SCRIPTS_ROOT,
+) -> List[Dict[str, str]]:
     """Statically detect existing host-based web-blocking scripts (read-only)."""
     root = Path(scripts_root)
     if not root.is_dir():
         return []
     found: List[Dict[str, str]] = []
     for entry in sorted(root.iterdir(), key=lambda p: p.name.casefold()):
-        if not entry.is_file() or entry.suffix.casefold() not in {".ps1", ".bat", ".cmd"}:
+        if not entry.is_file() or entry.suffix.casefold() not in {
+            ".ps1",
+            ".bat",
+            ".cmd",
+        }:
             continue
         name_low = entry.name.casefold()
         hint_match = any(tok in name_low for tok in ("block", "blocker", "hosts"))
@@ -166,10 +196,22 @@ def parse_web_block_request(text: str) -> Optional[Dict[str, Any]]:
 
     # Detect explicit scope cues.
     scope_browser_only = bool(
-        re.search(r"\b(?:only\s+in\s+(?:chrome|edge|firefox|brave|the\s+browser)|browser[- ]only|extension\s+only)\b", body, re.IGNORECASE)
+        re.search(
+            "\\b(?:only\\s+in\\s+(?:chrome|edge|firefox|brave|the\\s+browser)|"
+            "browser[- ]only|extension\\s+only)\\b",
+            body,
+            re.IGNORECASE,
+        )
     )
     scope_hosts = bool(
-        re.search(r"\b(?:hosts(?:\s+file)?|system[- ]?wide|all\s+browsers|web\s*blocker|web\s+blocking)\b", body, re.IGNORECASE)
+        re.search(
+            (
+                "\\b(?:hosts(?:\\s+file)?|system[- "
+                "]?wide|all\\s+browsers|web\\s*blocker|web\\s+blocking)\\b"
+            ),
+            body,
+            re.IGNORECASE,
+        )
     )
     # Strip trailing scope qualifier from target fragment.
     unblock_m = _UNBLOCK_CMD_RE.fullmatch(body)
@@ -185,7 +227,12 @@ def parse_web_block_request(text: str) -> Optional[Dict[str, Any]]:
     ).strip()
     # Clean trailing filler like "for me" or "using WebBlocker.ps1" or scope qualifiers.
     raw_target = re.sub(
-        r"\s+(?:(?:only\s+in\s+(?:chrome|edge|firefox|brave|the\s+browser)|browser[- ]only|extension\s+only)|(?:using|via|with)\s+(?:my\s+)?(?:web\s*blocker(?:\.ps1)?|web\s+blocking(?:\.ps1)?|hosts(?:\s+file)?)|in\s+(?:the\s+)?(?:windows\s+)?hosts(?:\s+file)?|system[- ]?wide|across\s+all\s+browsers|for\s+me)$",
+        "\\s+(?:(?:only\\s+in\\s+(?:chrome|edge|firefox|brave|the\\s+browser)|"
+        "browser[- "
+        "]only|extension\\s+only)|(?:using|via|with)\\s+(?:my\\s+)"
+        "?(?:web\\s*blocker(?:\\.ps1)?|web\\s+blocking(?:\\.ps1)?|hosts(?:\\s+file)?)|"
+        "in\\s+(?:the\\s+)?(?:windows\\s+)?hosts(?:\\s+file)?|system[- "
+        "]?wide|across\\s+all\\s+browsers|for\\s+me)$",
         "",
         raw_target,
         flags=re.IGNORECASE,
@@ -195,7 +242,9 @@ def parse_web_block_request(text: str) -> Optional[Dict[str, Any]]:
         return {
             "action": "clarify",
             "requested_op": op,
-            "scope": "browser_only" if scope_browser_only else (SUPPORTED_SCOPE if scope_hosts else "unspecified"),
+            "scope": "browser_only"
+            if scope_browser_only
+            else (SUPPORTED_SCOPE if scope_hosts else "unspecified"),
         }
 
     try:
@@ -224,9 +273,16 @@ def parse_web_block_request(text: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _web_block_permission_key(action: str, domain: str, scope: str = SUPPORTED_SCOPE, hosts_path: Path = DEFAULT_HOSTS_PATH) -> str:
+def _web_block_permission_key(
+    action: str,
+    domain: str,
+    scope: str = SUPPORTED_SCOPE,
+    hosts_path: Path = DEFAULT_HOSTS_PATH,
+) -> str:
     resolved = str(Path(hosts_path).resolve()).casefold()
-    digest = hashlib.sha256(f"{action}|{domain}|{scope}|{resolved}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(
+        f"{action}|{domain}|{scope}|{resolved}".encode("utf-8")
+    ).hexdigest()[:16]
     return f"web_block:{action}:{digest}"
 
 
@@ -273,9 +329,13 @@ def _default_flush_dns() -> Tuple[bool, str]:
         return False, f"DNS flush failed: {exc}"
 
 
-def _atomic_write_hosts_with_backup(hosts_path: Path, lines: List[str], backup_dir: Path) -> Path:
+def _atomic_write_hosts_with_backup(
+    hosts_path: Path, lines: List[str], backup_dir: Path
+) -> Path:
     if _is_symlink_or_reparse(backup_dir):
-        raise OSError("Refusing to write backups into a symlinked or reparse directory.")
+        raise OSError(
+            "Refusing to write backups into a symlinked or reparse directory."
+        )
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup_path = backup_dir / f"hosts-{stamp}.bak"
@@ -285,7 +345,9 @@ def _atomic_write_hosts_with_backup(hosts_path: Path, lines: List[str], backup_d
     newline = "\r\n" if b"\r\n" in original_bytes else "\n"
     payload = (newline.join(lines) + newline).encode("utf-8")
 
-    fd, tmp_name = tempfile.mkstemp(prefix=".hosts-", suffix=".tmp", dir=str(hosts_path.parent))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".hosts-", suffix=".tmp", dir=str(hosts_path.parent)
+    )
     fd_owned = True
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -320,13 +382,18 @@ def apply_web_block_change(
 ) -> Dict[str, Any]:
     """Queue approval or apply an explicit, verified hosts-file block/unblock."""
     if action not in {"block", "unblock"}:
-        return {"ok": False, "status": "invalid_action", "message": f"Unsupported action: {action!r}."}
+        return {
+            "ok": False,
+            "status": "invalid_action",
+            "message": f"Unsupported action: {action!r}.",
+        }
     if scope != SUPPORTED_SCOPE:
         return {
             "ok": False,
             "status": "unsupported_scope",
             "message": (
-                f"Scope '{scope}' is not supported automatically. Igris supports system-wide Windows "
+                f"Scope '{scope}' is not supported automatically. Igris supports "
+                "system-wide Windows "
                 "hosts-file blocking compatible with WEB Blocking.ps1."
             ),
         }
@@ -350,13 +417,18 @@ def apply_web_block_change(
                 "status": "unsafe_path",
                 "action": action,
                 "domain": norm,
-                "message": f"Refusing to target symlinked or reparse hosts path: `{target_hosts}`.",
+                "message": (
+                    "Refusing to target symlinked or reparse hosts path: `"
+                    f"{target_hosts}"
+                    "`."
+                ),
             }
         if not approval_id:
             pending = store.queue_action(
                 action_type="web_block_change",
                 description=(
-                    f"{action.capitalize()} {norm} and www.{norm} in Windows hosts file "
+                    f"{action.capitalize()} {norm} and www.{norm} in Windows hosts "
+                    "file "
                     f"(system-wide, all browsers, compatible with {script_ref})"
                 ),
                 payload={
@@ -380,10 +452,13 @@ def apply_web_block_change(
                 "approval_id": pending.id,
                 "compatible_scripts": scripts,
                 "message": (
-                    f"Approval required ({pending.id}) before modifying the Windows hosts file.\n"
+                    f"Approval required ({pending.id}) before modifying the Windows "
+                    "hosts file.\n"
                     f"- Action: {action} `{norm}` and `www.{norm}`\n"
-                    f"- Scope: system-wide Windows hosts file (all browsers, marker `{MARKER_PREFIX}`, compatible with `{script_ref}`)\n"
-                    "- Nothing has been changed yet. Approve the pending action in the Approval bell, then confirm to apply."
+                    "- Scope: system-wide Windows hosts file (all browsers, marker "
+                    f"`{MARKER_PREFIX}`, compatible with `{script_ref}`)\n"
+                    "- Nothing has been changed yet. Approve the pending action in the "
+                    "Approval bell, then confirm to apply."
                 ),
             }
 
@@ -404,8 +479,10 @@ def apply_web_block_change(
                 "domain": norm,
                 "scope": SUPPORTED_SCOPE,
                 "message": (
-                    "Approval ID is missing, unapproved, expired, already used, or does not match this "
-                    f"exact action/domain/scope/hosts target ({action} {norm}, hosts_file). Hosts file was not modified."
+                    "Approval ID is missing, unapproved, expired, already used, or "
+                    "does not match this "
+                    f"exact action/domain/scope/hosts target ({action} {norm}, "
+                    "hosts_file). Hosts file was not modified."
                 ),
             }
         payload = pending_action.payload or {}
@@ -415,7 +492,8 @@ def apply_web_block_change(
             or payload.get("action") != action
             or str(payload.get("domain") or "").lower() != norm
             or payload.get("scope") != SUPPORTED_SCOPE
-            or str(Path(payload_hosts).resolve()).casefold() != resolved_hosts.casefold()
+            or str(Path(payload_hosts).resolve()).casefold()
+            != resolved_hosts.casefold()
         ):
             return {
                 "ok": False,
@@ -424,7 +502,8 @@ def apply_web_block_change(
                 "domain": norm,
                 "scope": SUPPORTED_SCOPE,
                 "message": (
-                    "Approval payload does not match this exact action, domain, scope, or hosts file. "
+                    "Approval payload does not match this exact action, domain, scope, "
+                    "or hosts file. "
                     "Hosts file was not modified."
                 ),
             }
@@ -437,7 +516,9 @@ def apply_web_block_change(
                 "status": "hosts_missing",
                 "action": action,
                 "domain": norm,
-                "message": f"Hosts file not found: {target_hosts}. Nothing was modified.",
+                "message": (
+                    f"Hosts file not found: {target_hosts}. Nothing was modified."
+                ),
             }
 
         admin_check = is_admin_fn or _default_is_admin
@@ -450,9 +531,11 @@ def apply_web_block_change(
                 "scope": SUPPORTED_SCOPE,
                 "compatible_scripts": scripts,
                 "message": (
-                    f"Hosts file was NOT modified: changing `{target_hosts}` requires Administrator privileges, "
+                    f"Hosts file was NOT modified: changing `{target_hosts}` "
+                    "requires Administrator privileges, "
                     "and Igris will not elevate silently. Run Igris elevated or use "
-                    f"`{scripts[0]['script_path'] if scripts else script_ref}` interactively as Administrator."
+                    f"`{scripts[0]['script_path'] if scripts else script_ref}` "
+                    "interactively as Administrator."
                 ),
             }
 
@@ -470,12 +553,16 @@ def apply_web_block_change(
                 "domain": norm,
                 "scope": SUPPORTED_SCOPE,
                 "message": (
-                    "Approval ID is unapproved, expired, already used, or does not match this "
-                    f"exact action/domain/scope/hosts target ({action} {norm}, hosts_file). Hosts file was not modified."
+                    "Approval ID is unapproved, expired, already used, or does not "
+                    "match this "
+                    f"exact action/domain/scope/hosts target ({action} {norm}, "
+                    "hosts_file). Hosts file was not modified."
                 ),
             }
 
-        existing_lines = target_hosts.read_text(encoding="utf-8", errors="replace").splitlines()
+        existing_lines = target_hosts.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
         blocked_now = {
             m.group(1).lower()
             for line in existing_lines
@@ -490,7 +577,15 @@ def apply_web_block_change(
                 "domain": norm,
                 "scope": SUPPORTED_SCOPE,
                 "readback_verified": True,
-                "message": f"`{norm}` (and `www.{norm}`) is already blocked in `{target_hosts}` (no duplicate entries added).",
+                "message": (
+                    "`"
+                    f"{norm}"
+                    "` (and `www."
+                    f"{norm}"
+                    "`) is already blocked in `"
+                    f"{target_hosts}"
+                    "` (no duplicate entries added)."
+                ),
             }
 
         if action == "unblock" and norm not in blocked_now:
@@ -501,7 +596,13 @@ def apply_web_block_change(
                 "domain": norm,
                 "scope": SUPPORTED_SCOPE,
                 "readback_verified": True,
-                "message": f"`{norm}` is not currently blocked by Igris markers in `{target_hosts}` (no change needed).",
+                "message": (
+                    "`"
+                    f"{norm}"
+                    "` is not currently blocked by Igris markers in `"
+                    f"{target_hosts}"
+                    "` (no change needed)."
+                ),
             }
 
         if action == "block":
@@ -515,7 +616,11 @@ def apply_web_block_change(
             ]
         else:
             rm_re = re.compile(
-                rf"#\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\s*{re.escape(norm)}\s*$",
+                (
+                    "#\\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\\s*"
+                    f"{re.escape(norm)}"
+                    "\\s*$"
+                ),
                 re.IGNORECASE,
             )
             new_lines = [line for line in existing_lines if not rm_re.search(line)]
@@ -528,7 +633,11 @@ def apply_web_block_change(
             bkp_dir = target_hosts.parent / "hosts-backups"
         backup_path = _atomic_write_hosts_with_backup(target_hosts, new_lines, bkp_dir)
         verified_blocked = list_blocked_domains(target_hosts)
-        verified_ok = (norm in verified_blocked) if action == "block" else (norm not in verified_blocked)
+        verified_ok = (
+            (norm in verified_blocked)
+            if action == "block"
+            else (norm not in verified_blocked)
+        )
         if not verified_ok:
             return {
                 "ok": False,
@@ -536,7 +645,13 @@ def apply_web_block_change(
                 "action": action,
                 "domain": norm,
                 "backup_path": str(backup_path),
-                "message": f"Hosts write completed but readback verification failed for `{norm}`. Backup saved at `{backup_path}`.",
+                "message": (
+                    "Hosts write completed but readback verification failed for `"
+                    f"{norm}"
+                    "`. Backup saved at `"
+                    f"{backup_path}"
+                    "`."
+                ),
             }
 
         flush = dns_flush_fn or _default_flush_dns
@@ -553,7 +668,8 @@ def apply_web_block_change(
             "dns_flushed": flushed,
             "dns_message": flush_msg,
             "message": (
-                f"{verb} `{norm}` and `www.{norm}` in `{target_hosts}` (verified by readback, "
+                f"{verb} `{norm}` and `www.{norm}` in `{target_hosts}` (verified by "
+                "readback, "
                 f"backup at `{backup_path}`). {flush_msg}"
             ),
         }
@@ -573,7 +689,7 @@ def handle_web_block_command(
     dns_flush_fn: Optional[Callable[[], Tuple[bool, str]]] = None,
     scripts_root: Path = DEFAULT_SCRIPTS_ROOT,
 ) -> Optional[Dict[str, Any]]:
-    """Handle explicit web block/unblock/clarify commands; returns ``None`` if unmatched."""
+    "Handle explicit web block/unblock/clarify commands; returns ``None`` if unmatched."
     parsed = parse_web_block_request(text)
     if parsed is None or parsed["action"] == "list":
         return None
@@ -594,9 +710,12 @@ def handle_web_block_command(
             "needs_clarification": True,
             "compatible_scripts": scripts,
             "reply": (
-                f"Which website domain or URL should I {op} (for example, `example.com`), "
-                "and confirm the scope: system-wide Windows hosts file (all browsers, requires approval "
-                f"and Administrator privileges)? {script_note} Nothing has been changed."
+                f"Which website domain or URL should I {op} (for example, "
+                "`example.com`), "
+                "and confirm the scope: system-wide Windows hosts file (all browsers, "
+                "requires approval "
+                f"and Administrator privileges)? {script_note} Nothing has been "
+                "changed."
             ),
         }
 
@@ -606,7 +725,15 @@ def handle_web_block_command(
             "intent": f"web_{parsed['requested_op']}_invalid",
             "ok": False,
             "status": "invalid_domain",
-            "reply": f"Could not {parsed['requested_op']} `{parsed['raw_target']}`: {parsed['error']} Nothing was changed.",
+            "reply": (
+                "Could not "
+                f"{parsed['requested_op']}"
+                " `"
+                f"{parsed['raw_target']}"
+                "`: "
+                f"{parsed['error']}"
+                " Nothing was changed."
+            ),
         }
 
     if parsed["action"] == "unsupported_scope":
@@ -616,9 +743,13 @@ def handle_web_block_command(
             "ok": False,
             "status": "unsupported_scope",
             "reply": (
-                f"Browser-only blocking for `{parsed['domain']}` is not supported directly by Igris. "
-                f"Igris can manage system-wide Windows hosts-file blocking (compatible with `{scripts[0]['script_name'] if scripts else 'WEB Blocking.ps1'}`) "
-                "with action-time approval and Administrator privileges. Nothing was changed."
+                f"Browser-only blocking for `{parsed['domain']}` is not supported "
+                "directly by Igris. "
+                "Igris can manage system-wide Windows hosts-file blocking "
+                "(compatible with "
+                f"`{scripts[0]['script_name'] if scripts else 'WEB Blocking.ps1'}`) "
+                "with action-time approval and Administrator privileges. Nothing was "
+                "changed."
             ),
         }
 

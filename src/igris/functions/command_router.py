@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from igris.core.app_status import igris_update_status_reply
 from igris.functions.dry_run import (
     dry_run_app_updates,
     dry_run_linux_package_updates,
@@ -35,10 +36,8 @@ from igris.tasks.app_updates import (
     check_app_updates,
     get_app_update_status,
     parse_app_update_intent,
-    run_default_app_updates,
     run_msstore_app_updates,
     run_winget_app_updates,
-    start_default_app_updates_async,
 )
 from igris.tasks.linux_package_updates import (
     check_linux_package_updates,
@@ -58,8 +57,11 @@ from igris.tools.approval_store import ApprovalStore
 _JOB_ID_RE = re.compile(r"\b([a-f0-9]{6,32})\b", re.IGNORECASE)
 _LIST_SCRIPTS_FALLBACK_RE = re.compile(
     r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?(?:please\s+|kindly\s+|(?:can|could|would)\s+you\s+)?"
-    r"(?:(?:list|show|discover|scan|what(?:\s+are)?)\s+(?:all\s+)?(?:my\s+)?(?:local\s+)?scripts?(?:\s+(?:and\s+)?options?)?(?:\s+in\s+[A-Za-z0-9_ .:\\-]+)?"
-    r"|(?:list|show|discover|scan)\s+(?:the\s+)?options?\s+in\s+[A-Za-z0-9_ .-]+\.(?:bat|cmd|ps1))[?.!]*$",
+    "(?:(?:list|show|discover|scan|what(?:\\s+are)?)\\s+(?:all\\s+)?(?:my\\s+)"
+    "?(?:local\\s+)?scripts?(?:\\s+(?:and\\s+)?options?)?(?:\\s+in\\s+[A-Za-z0-9_ "
+    ".:\\\\-]+)?"
+    "|(?:list|show|discover|scan)\\s+(?:the\\s+)?options?\\s+in\\s+[A-Za-z0-9_ "
+    ".-]+\\.(?:bat|cmd|ps1))[?.!]*$",
     re.IGNORECASE,
 )
 _LIST_PROCS_FALLBACK_RE = re.compile(
@@ -74,7 +76,10 @@ _SHOW_BLOCKED_FALLBACK_RE = re.compile(
 )
 _DRY_RUN_FALLBACK_RE = re.compile(
     r"^(?:(?:(?:hey|hi|hello)\s+)?(?:igris|jarvis)[,:\s]*)?(?:please\s+)?"
-    r"(?:dry[- ]?run|simulate|preview|test)\s+(?:(?:the|my)\s+)?(?:app\s+updates?|updat(?:e|ing)\s+(?:all\s+(?:of\s+)?(?:my\s+)?apps?|my\s+apps?)|multifunction(?:\.bat)?\s+option\s*2)[.!?]*$",
+    "(?:dry[- "
+    "]?run|simulate|preview|test)\\s+(?:(?:the|my)\\s+)?(?:app\\s+updates?|updat(?:e|"
+    "ing)\\s+(?:all\\s+(?:of\\s+)?(?:my\\s+)?apps?|my\\s+apps?)|"
+    "multifunction(?:\\.bat)?\\s+option\\s*2)[.!?]*$",
     re.IGNORECASE,
 )
 _JOB_LIST_FALLBACK_RE = re.compile(
@@ -102,7 +107,9 @@ def python_classify_fallback(text: str) -> str:
         return "none"
     parsed_file = parse_direct_file_command(cleaned)
     if parsed_file and not _NEG_FALLBACK_RE.search(cleaned):
-        return "file_create" if parsed_file["operation"] == "create_file" else "file_edit"
+        return (
+            "file_create" if parsed_file["operation"] == "create_file" else "file_edit"
+        )
     if _NEG_FALLBACK_RE.search(cleaned):
         return "blocked_or_negated"
     if _LIST_SCRIPTS_FALLBACK_RE.fullmatch(cleaned):
@@ -128,7 +135,8 @@ def format_inventory_reply(scripts: List[Dict[str, Any]]) -> str:
     lines = []
     for script in scripts:
         opts = ", ".join(
-            f"{o['label']} [{'reviewed' if o.get('reviewed') else o.get('risk_hint', 'unreviewed')}]"
+            f"{o['label']} "
+            f"[{'reviewed' if o.get('reviewed') else o.get('risk_hint', 'unreviewed')}]"
             for o in script.get("options", [])
         )
         lines.append(f"- {script['script_name']}: {opts}")
@@ -140,9 +148,25 @@ def format_procedures_reply(procedures: List[Dict[str, Any]]) -> str:
         return "No reviewed script procedures are saved."
     lines = []
     for proc in procedures:
-        state = "verified" if proc.get("hash_verified") else proc.get("verification_status", "unverified")
+        state = (
+            "verified"
+            if proc.get("hash_verified")
+            else proc.get("verification_status", "unverified")
+        )
         lines.append(
-            f"- {proc['procedure_id']}: {proc['script_name']} ({proc['entrypoint_arg']}, risk={proc['risk']}, {state})"
+            (
+                "- "
+                f"{proc['procedure_id']}"
+                ": "
+                f"{proc['script_name']}"
+                " ("
+                f"{proc['entrypoint_arg']}"
+                ", risk="
+                f"{proc['risk']}"
+                ", "
+                f"{state}"
+                ")"
+            )
         )
     return "\n".join(lines)
 
@@ -152,7 +176,9 @@ def format_jobs_reply(jobs: List[Dict[str, Any]]) -> str:
         return "No background jobs recorded yet."
     lines = []
     for job in jobs[:10]:
-        lines.append(f"- {job['id']}: {job['title']} [{job['status']}] — {job['message']}")
+        lines.append(
+            f"- {job['id']}: {job['title']} [{job['status']}] — {job['message']}"
+        )
     return "\n".join(lines)
 
 
@@ -183,7 +209,15 @@ def handle_direct_command(
     linux_update_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     linux_opt_in: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Handle clear script, app-update, web-blocking, procedure, job, and file commands."""
+    "Handle clear script, app-update, web-blocking, procedure, job, and file commands."
+    if reply := igris_update_status_reply(text):
+        return {
+            "handled": True,
+            "intent": "igris_update_status",
+            "status": "ok",
+            "reply": reply,
+        }
+
     intent = classify_igris_command(text)
     if intent == "blocked_or_negated":
         return {"handled": False, "intent": intent}
@@ -208,10 +242,19 @@ def handle_direct_command(
                     "status": job["status"],
                     "job_id": job["id"],
                     "job": job,
-                    "reply": f"Started read-only Linux package update check as job {job['id']} (no packages will be modified).",
+                    "reply": (
+                        "Started read-only Linux package update check as job "
+                        f"{job['id']}"
+                        " (no packages will be modified)."
+                    ),
                 }
             res = fn()
-            return {"handled": True, "intent": "app_update_linux_check", **res, "reply": res["message"]}
+            return {
+                "handled": True,
+                "intent": "app_update_linux_check",
+                **res,
+                "reply": res["message"],
+            }
 
         if update_kind == "linux_dry_run":
             fn = linux_dry_run_fn or dry_run_linux_package_updates
@@ -230,10 +273,19 @@ def handle_direct_command(
                     "dry_run": True,
                     "job_id": job["id"],
                     "job": job,
-                    "reply": f"Started harmless Linux package update dry run as job {job['id']} (no real packages modified).",
+                    "reply": (
+                        "Started harmless Linux package update dry run as job "
+                        f"{job['id']}"
+                        " (no real packages modified)."
+                    ),
                 }
             res = fn()
-            return {"handled": True, "intent": "app_update_linux_dry_run", **res, "reply": res["message"]}
+            return {
+                "handled": True,
+                "intent": "app_update_linux_dry_run",
+                **res,
+                "reply": res["message"],
+            }
 
         if update_kind == "check":
             check_fn = app_update_check_fn or check_app_updates
@@ -252,12 +304,18 @@ def handle_direct_command(
                     "job_id": job["id"],
                     "job": job,
                     "reply": (
-                        f"Started read-only app update check as job {job['id']} (no apps will be modified). "
+                        f"Started read-only app update check as job {job['id']} (no "
+                        "apps will be modified). "
                         f"{APP_UPDATE_SCOPE_SUMMARY}"
                     ),
                 }
             res = check_fn()
-            return {"handled": True, "intent": "app_update_check", **res, "reply": res["message"]}
+            return {
+                "handled": True,
+                "intent": "app_update_check",
+                **res,
+                "reply": res["message"],
+            }
 
         if not allow_mutation:
             return {
@@ -268,14 +326,38 @@ def handle_direct_command(
             }
 
         if update_kind == "linux_update":
-            enabled = is_linux_package_updates_opted_in() if linux_opt_in is None else bool(linux_opt_in)
+            enabled = (
+                is_linux_package_updates_opted_in()
+                if linux_opt_in is None
+                else bool(linux_opt_in)
+            )
             fn = linux_update_fn or run_linux_package_updates
             if not enabled:
-                res = fn(opt_in=False, approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
-                return {"handled": True, "intent": "app_updates_linux", **res, "reply": res["message"]}
+                res = fn(
+                    opt_in=False,
+                    approval_store=approval_store,
+                    approval_id=approval_id,
+                    publish_fn=publish_app_update_fn,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_linux",
+                    **res,
+                    "reply": res["message"],
+                }
             if approval_id == "" and linux_update_fn is None:
-                res = fn(opt_in=True, approval_store=approval_store, approval_id="", publish_fn=publish_app_update_fn)
-                return {"handled": True, "intent": "app_updates_linux", **res, "reply": res["message"]}
+                res = fn(
+                    opt_in=True,
+                    approval_store=approval_store,
+                    approval_id="",
+                    publish_fn=publish_app_update_fn,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_linux",
+                    **res,
+                    "reply": res["message"],
+                }
             if async_jobs and job_manager is not None:
                 job = job_manager.submit_job(
                     kind="app_update_linux",
@@ -296,16 +378,43 @@ def handle_direct_command(
                     "status": job["status"],
                     "job_id": job["id"],
                     "job": job,
-                    "reply": f"Started opt-in Linux package update job {job['id']}. Verified outcome will be posted when it finishes.",
+                    "reply": (
+                        "Started opt-in Linux package update job "
+                        f"{job['id']}"
+                        ". Verified outcome will be posted when it finishes."
+                    ),
                 }
-            res = fn(opt_in=True, approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
-            return {"handled": True, "intent": "app_updates_linux", **res, "reply": res["message"]}
+            res = fn(
+                opt_in=True,
+                approval_store=approval_store,
+                approval_id=approval_id,
+                publish_fn=publish_app_update_fn,
+            )
+            return {
+                "handled": True,
+                "intent": "app_updates_linux",
+                **res,
+                "reply": res["message"],
+            }
 
         if update_kind == "winget":
             fn = winget_update_fn or run_winget_app_updates
-            if approval_store is not None and not approval_id and winget_update_fn is None:
-                res = fn(approval_store=approval_store, approval_id="", publish_fn=publish_app_update_fn)
-                return {"handled": True, "intent": "app_updates_winget", **res, "reply": res["message"]}
+            if (
+                approval_store is not None
+                and not approval_id
+                and winget_update_fn is None
+            ):
+                res = fn(
+                    approval_store=approval_store,
+                    approval_id="",
+                    publish_fn=publish_app_update_fn,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_winget",
+                    **res,
+                    "reply": res["message"],
+                }
             if async_jobs and job_manager is not None:
                 job = job_manager.submit_job(
                     kind="app_update_winget",
@@ -327,17 +436,40 @@ def handle_direct_command(
                     "job": job,
                     "reply": (
                         f"Started direct WinGet update job {job['id']}. "
-                        f"{APP_UPDATE_SCOPE_SUMMARY} Verified outcome will be posted when it finishes."
+                        f"{APP_UPDATE_SCOPE_SUMMARY} Verified outcome will be posted "
+                        "when it finishes."
                     ),
                 }
-            res = fn(approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
-            return {"handled": True, "intent": "app_updates_winget", **res, "reply": res["message"]}
+            res = fn(
+                approval_store=approval_store,
+                approval_id=approval_id,
+                publish_fn=publish_app_update_fn,
+            )
+            return {
+                "handled": True,
+                "intent": "app_updates_winget",
+                **res,
+                "reply": res["message"],
+            }
 
         if update_kind == "msstore":
             store_fn = msstore_update_fn or run_msstore_app_updates
-            if approval_store is not None and not approval_id and msstore_update_fn is None:
-                res = store_fn(approval_store=approval_store, approval_id="", publish_fn=publish_app_update_fn)
-                return {"handled": True, "intent": "app_updates_msstore", **res, "reply": res["message"]}
+            if (
+                approval_store is not None
+                and not approval_id
+                and msstore_update_fn is None
+            ):
+                res = store_fn(
+                    approval_store=approval_store,
+                    approval_id="",
+                    publish_fn=publish_app_update_fn,
+                )
+                return {
+                    "handled": True,
+                    "intent": "app_updates_msstore",
+                    **res,
+                    "reply": res["message"],
+                }
             if async_jobs and job_manager is not None:
                 job = job_manager.submit_job(
                     kind="app_update_msstore",
@@ -359,14 +491,26 @@ def handle_direct_command(
                     "job": job,
                     "reply": (
                         f"Started Microsoft Store-scoped update as job {job['id']}. "
-                        "Scope: WinGet `msstore` source only (non-WinGet Store apps must be updated in "
-                        "Microsoft Store → Library → Get updates). Outcome will be posted when finished."
+                        "Scope: WinGet `msstore` source only (non-WinGet Store apps "
+                        "must be updated in "
+                        "Microsoft Store → Library → Get updates). Outcome will be "
+                        "posted when finished."
                     ),
                 }
-            res = store_fn(approval_store=approval_store, approval_id=approval_id, publish_fn=publish_app_update_fn)
-            return {"handled": True, "intent": "app_updates_msstore", **res, "reply": res["message"]}
+            res = store_fn(
+                approval_store=approval_store,
+                approval_id=approval_id,
+                publish_fn=publish_app_update_fn,
+            )
+            return {
+                "handled": True,
+                "intent": "app_updates_msstore",
+                **res,
+                "reply": res["message"],
+            }
 
-        # Full WinGet app-update workflow: always verify procedure, fixed target, & pinned SHA-256.
+        # Full WinGet app-update workflow: always verify procedure, fixed target, &
+        # pinned SHA-256.
         proc = procedure_store.get_procedure("update_all_apps")
         if proc is None or not proc.enabled:
             return {
@@ -374,7 +518,10 @@ def handle_direct_command(
                 "intent": "app_updates",
                 "ok": False,
                 "status": "unreviewed_recipe",
-                "reply": "App updates cannot run because reviewed procedure `update_all_apps` is absent or disabled.",
+                "reply": (
+                    "App updates cannot run because reviewed procedure "
+                    "`update_all_apps` is absent or disabled."
+                ),
             }
         if (
             proc.script_name.casefold() != DEFAULT_BATCH_PATH.name.casefold()
@@ -386,7 +533,8 @@ def handle_direct_command(
                 "ok": False,
                 "status": "unreviewed_change",
                 "reply": (
-                    "App updates blocked: `update_all_apps` no longer points to the reviewed "
+                    "App updates blocked: `update_all_apps` no longer points to the "
+                    "reviewed "
                     f"`{DEFAULT_BATCH_PATH.name}` hash."
                 ),
             }
@@ -403,25 +551,46 @@ def handle_direct_command(
                 "intent": "app_updates",
                 "status": "already_running",
                 "started": False,
-                "reply": "An app update job is already running. Check `list my jobs` or wait for completion.",
+                "reply": (
+                    "An app update job is already running. Check `list my jobs` or "
+                    "wait for completion."
+                ),
             }
         # Pre-check path, pinned hash, and entry point before spawning a background job.
         if app_update_run_fn is None:
-            verify_res = runner.run(proc.script_name, proc.option_id, params=params, approval_id=approval_id)
-            if verify_res.get("status") in {"unsafe_path", "unreviewed", "unreviewed_change", "missing_entrypoint", "failed", "already_running"}:
+            verify_res = runner.run(
+                proc.script_name, proc.option_id, params=params, approval_id=approval_id
+            )
+            if verify_res.get("status") in {
+                "unsafe_path",
+                "unreviewed",
+                "unreviewed_change",
+                "missing_entrypoint",
+                "failed",
+                "already_running",
+            }:
                 return {
                     "handled": True,
                     "intent": "app_updates",
-                    "ok": False if verify_res.get("status") != "already_running" else True,
+                    "ok": False
+                    if verify_res.get("status") != "already_running"
+                    else True,
                     **verify_res,
-                    "reply": verify_res.get("message") or f"App updates status: {verify_res.get('status')}.",
+                    "reply": verify_res.get("message")
+                    or f"App updates status: {verify_res.get('status')}.",
                 }
             return {
                 "handled": True,
                 "intent": "app_updates",
                 **verify_res,
                 "reply": (
-                    (verify_res.get("message") or "Started Multifunction.bat option 2 update check in the background.")
+                    (
+                        verify_res.get("message")
+                        or (
+                            "Started Multifunction.bat option 2 update check in the "
+                            "background."
+                        )
+                    )
                     + f" {APP_UPDATE_SCOPE_SUMMARY}"
                 ),
             }
@@ -431,7 +600,9 @@ def handle_direct_command(
                 title="Update all apps (Multifunction.bat option 2)",
                 side_effect="installer",
                 payload={"script_name": proc.script_name, "scope": "winget_all"},
-                work_fn=lambda _cancel: app_update_run_fn(publish_fn=publish_app_update_fn),
+                work_fn=lambda _cancel: app_update_run_fn(
+                    publish_fn=publish_app_update_fn
+                ),
                 notify_on_complete=False,
             )
             return {
@@ -441,8 +612,10 @@ def handle_direct_command(
                 "job_id": job["id"],
                 "job": job,
                 "reply": (
-                    f"Started app update job {job['id']} via `Multifunction.bat` option 2. "
-                    f"{APP_UPDATE_SCOPE_SUMMARY} Verified outcome will be posted when it finishes."
+                    f"Started app update job {job['id']} via `Multifunction.bat` "
+                    "option 2. "
+                    f"{APP_UPDATE_SCOPE_SUMMARY} Verified outcome will be posted "
+                    "when it finishes."
                 ),
             }
         res = app_update_run_fn(publish_fn=publish_app_update_fn)
@@ -450,10 +623,13 @@ def handle_direct_command(
             "handled": True,
             "intent": "app_updates",
             **res,
-            "reply": res.get("message") or res.get("body") or f"App updates status: {res.get('status')}.",
+            "reply": res.get("message")
+            or res.get("body")
+            or f"App updates status: {res.get('status')}.",
         }
 
-    # Website block/unblock/clarify workflow (compatible with WEB Blocking.ps1, approval-gated).
+    # Website block/unblock/clarify workflow (compatible with WEB Blocking.ps1,
+    # approval-gated).
     wb_parsed = parse_web_block_request(text)
     if wb_parsed is not None and wb_parsed["action"] != "list":
         if wb_parsed["action"] in {"block", "unblock"} and not allow_mutation:
@@ -500,7 +676,11 @@ def handle_direct_command(
     if intent == "job_status":
         m = _JOB_ID_RE.search(text)
         job_id = m.group(1) if m else ""
-        job = job_manager.get_job(job_id) if (job_manager is not None and job_id) else None
+        job = (
+            job_manager.get_job(job_id)
+            if (job_manager is not None and job_id)
+            else None
+        )
         if job is None:
             return {
                 "handled": True,
@@ -513,16 +693,28 @@ def handle_direct_command(
             "intent": intent,
             "status": job["status"],
             "job": job,
-            "reply": f"Job {job['id']} ({job['title']}): {job['status']} — {job['message']}",
+            "reply": (
+                f"Job {job['id']} ({job['title']}): {job['status']} — {job['message']}"
+            ),
         }
 
     if intent == "job_cancel":
         if not allow_mutation:
-            return {"handled": True, "intent": intent, "status": "forbidden", "reply": "Local client header required to cancel jobs."}
+            return {
+                "handled": True,
+                "intent": intent,
+                "status": "forbidden",
+                "reply": "Local client header required to cancel jobs.",
+            }
         m = _JOB_ID_RE.search(text)
         job_id = m.group(1) if m else ""
         if job_manager is None or not job_id:
-            return {"handled": True, "intent": intent, "status": "unavailable", "reply": "Job manager is unavailable."}
+            return {
+                "handled": True,
+                "intent": intent,
+                "status": "unavailable",
+                "reply": "Job manager is unavailable.",
+            }
         res = job_manager.cancel_job(job_id)
         return {"handled": True, "intent": intent, **res, "reply": res["message"]}
 
@@ -535,13 +727,18 @@ def handle_direct_command(
                 "ok": False,
                 "status": "unreviewed_recipe",
                 "dry_run": True,
-                "reply": "Dry run rejected: reviewed procedure `update_all_apps` is absent or disabled.",
+                "reply": (
+                    "Dry run rejected: reviewed procedure `update_all_apps` is absent "
+                    "or disabled."
+                ),
             }
         batch_path = Path(scripts_root) / proc.script_name
         expected_sha = proc.reviewed_sha256
 
         def _work(_cancel):
-            return dry_run_app_updates(batch_path=batch_path, expected_sha256=expected_sha)
+            return dry_run_app_updates(
+                batch_path=batch_path, expected_sha256=expected_sha
+            )
 
         if async_jobs and job_manager is not None:
             job = job_manager.submit_job(
@@ -558,7 +755,11 @@ def handle_direct_command(
                 "dry_run": True,
                 "job_id": job["id"],
                 "job": job,
-                "reply": f"Started harmless dry run job {job['id']} (copy + fake WinGet, no real apps modified).",
+                "reply": (
+                    "Started harmless dry run job "
+                    f"{job['id']}"
+                    " (copy + fake WinGet, no real apps modified)."
+                ),
             }
         res = _work(None)  # type: ignore[arg-type]
         return {"handled": True, "intent": intent, **res, "reply": res["message"]}
@@ -570,16 +771,31 @@ def handle_direct_command(
                 "handled": True,
                 "intent": intent,
                 "status": "invalid_command",
-                "reply": "Could not parse the exact file path and content/edit. Provide quoted absolute paths.",
+                "reply": (
+                    "Could not parse the exact file path and content/edit. Provide "
+                    "quoted absolute paths."
+                ),
             }
         if parsed["operation"] == "ambiguous_file":
-            return {"handled": True, "intent": intent, "status": "ambiguous_path", "reply": parsed["message"]}
+            return {
+                "handled": True,
+                "intent": intent,
+                "status": "ambiguous_path",
+                "reply": parsed["message"],
+            }
         if not allow_mutation:
-            return {"handled": True, "intent": intent, "status": "forbidden", "reply": "Local client header required for file mutations."}
+            return {
+                "handled": True,
+                "intent": intent,
+                "status": "forbidden",
+                "reply": "Local client header required for file mutations.",
+            }
 
         def _file_work(_cancel):
             if parsed["operation"] == "create_file":
-                return create_file_exact(parsed["path"], parsed["content"], allowed_dirs=allowed_dirs)
+                return create_file_exact(
+                    parsed["path"], parsed["content"], allowed_dirs=allowed_dirs
+                )
             return edit_file_exact(
                 parsed["path"],
                 action=parsed["action"],
@@ -608,7 +824,13 @@ def handle_direct_command(
                 "status": job["status"],
                 "job_id": job["id"],
                 "job": job,
-                "reply": f"Accepted {title} as background job {job['id']}. Results will persist even if this tab closes.",
+                "reply": (
+                    "Accepted "
+                    f"{title}"
+                    " as background job "
+                    f"{job['id']}"
+                    ". Results will persist even if this tab closes."
+                ),
             }
         res = _file_work(None)  # type: ignore[arg-type]
         return {"handled": True, "intent": intent, **res, "reply": res["message"]}
@@ -626,7 +848,8 @@ def handle_direct_command(
             "reply": format_inventory_reply(script_dicts),
         }
 
-    # Check reviewed aliases first without touching the Scripts folder on normal chat turns.
+    # Check reviewed aliases first without touching the Scripts folder on normal chat
+    # turns.
     match = match_script_task(text, inventory=[], reviewed=reviewed_opts, params=params)
     if match is None:
         stripped_lead = re.sub(
@@ -635,10 +858,13 @@ def handle_direct_command(
             " ".join((text or "").strip().split()),
             flags=re.IGNORECASE,
         )
-        # Answer read-only script discovery questions ("which script...", "find a script to...").
-        if re.match(r"^(?:find|locate|search\s+for|which|do\s+i\s+have)\b", stripped_lead, re.IGNORECASE) and re.search(
-            r"\bscripts?\b", stripped_lead, re.IGNORECASE
-        ):
+        # Answer read-only script discovery questions ("which script...", "find a script
+        # to...").
+        if re.match(
+            r"^(?:find|locate|search\s+for|which|do\s+i\s+have)\b",
+            stripped_lead,
+            re.IGNORECASE,
+        ) and re.search(r"\bscripts?\b", stripped_lead, re.IGNORECASE):
             inventory = discover_scripts(scripts_root, reviewed=reviewed_opts)
             found = find_matching_scripts(text, inventory=inventory)
             if found is not None:
@@ -651,7 +877,9 @@ def handle_direct_command(
             re.IGNORECASE,
         ):
             inventory = discover_scripts(scripts_root, reviewed=reviewed_opts)
-            match = match_script_task(text, inventory=inventory, reviewed=reviewed_opts, params=params)
+            match = match_script_task(
+                text, inventory=inventory, reviewed=reviewed_opts, params=params
+            )
     if match is None:
         return {"handled": False, "intent": intent}
 
@@ -665,12 +893,24 @@ def handle_direct_command(
             "reply": format_inventory_reply(match["scripts"]),
         }
     if status in {"ambiguous", "missing_params", "unreviewed"}:
-        return {"handled": True, "intent": status, "status": status, "reply": match["reply"]}
+        return {
+            "handled": True,
+            "intent": status,
+            "status": status,
+            "reply": match["reply"],
+        }
     if not allow_mutation:
-        return {"handled": True, "intent": intent, "status": "forbidden", "reply": "Local client header required to execute script procedures."}
+        return {
+            "handled": True,
+            "intent": intent,
+            "status": "forbidden",
+            "reply": "Local client header required to execute script procedures.",
+        }
 
     reg = match["registration"]
-    publish_fn = publish_app_update_fn if reg.delegate_app_updates else publish_script_fn
+    publish_fn = (
+        publish_app_update_fn if reg.delegate_app_updates else publish_script_fn
+    )
     runner = LocalScriptRunner(
         root=scripts_root,
         reviewed=reviewed_opts,
@@ -697,7 +937,13 @@ def handle_direct_command(
             "status": job["status"],
             "job_id": job["id"],
             "job": job,
-            "reply": f"Accepted {reg.label} as background job {job['id']}. Results will persist even if this tab closes.",
+            "reply": (
+                "Accepted "
+                f"{reg.label}"
+                " as background job "
+                f"{job['id']}"
+                ". Results will persist even if this tab closes."
+            ),
         }
 
     result = runner.run(
@@ -706,7 +952,11 @@ def handle_direct_command(
         params=match.get("params"),
         approval_id=approval_id,
     )
-    reply = result.get("message") or result.get("body") or f"Script status: {result.get('status')}."
+    reply = (
+        result.get("message")
+        or result.get("body")
+        or f"Script status: {result.get('status')}."
+    )
     return {"handled": True, "intent": intent, **result, "reply": reply}
 
 

@@ -233,7 +233,9 @@ class SQLiteMemory(MemoryBackend):
             "created_at": display_ts,
         }
 
-    def update_document(self, doc_id: str, new_content: str) -> Optional[Dict[str, Any]]:
+    def update_document(
+        self, doc_id: str, new_content: str
+    ) -> Optional[Dict[str, Any]]:
         """Replace the content of *doc_id* while keeping FTS5 indexes updated."""
         existing = self.get_document(doc_id)
         if existing is None:

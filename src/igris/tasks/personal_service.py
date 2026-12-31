@@ -1,4 +1,6 @@
-"""Personal briefing, due-reminder scheduler, sensitivity gate, and multi-channel delivery."""
+"""Personal briefing, due-reminder scheduler, sensitivity gate, and
+multi-channel delivery.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +10,6 @@ import json
 import logging
 import re
 import smtplib
-import subprocess
 import sys
 import threading
 import time
@@ -22,8 +23,6 @@ from igris.security.scanner import PIIScanner, SecretScanner
 from igris.tasks.store import IST, TaskStore, format_ist_datetime
 from igris.tasks.windows_audio import windows_playback_is_idle
 from igris.tools.approval_store import (
-    STATUS_APPROVED,
-    STATUS_EXECUTED,
     TIER_HIGH,
     ApprovalStore,
     PendingAction,
@@ -35,6 +34,7 @@ logger = logging.getLogger(__name__)
 BRIEFING_HOURS_IST: Tuple[int, ...] = (13, 21)  # 1:00 PM and 9:00 PM IST
 _BRIEFING_CATCHUP_MINUTES = 30
 _UNACKNOWLEDGED_FOLLOWUP_MINUTES = 15
+_VOICE_AUDIO_RETRY_SECONDS = 5.0
 _IDLE_CHECK_IN_INTERVAL = timedelta(hours=2)
 
 
@@ -42,7 +42,9 @@ def personal_preferences(store: TaskStore) -> Dict[str, Any]:
     return json.loads(store.get_state("personal_preferences", "{}") or "{}")
 
 
-def speech_is_quiet(preferences: Dict[str, Any], now: Optional[datetime] = None) -> bool:
+def speech_is_quiet(
+    preferences: Dict[str, Any], now: Optional[datetime] = None
+) -> bool:
     start, end = preferences.get("quiet_start"), preferences.get("quiet_end")
     if not start or not end:
         return False
@@ -51,24 +53,63 @@ def speech_is_quiet(preferences: Dict[str, Any], now: Optional[datetime] = None)
 
 
 def _speech_item(source: str, text: str, *identity: Any) -> Dict[str, str]:
-    key = hashlib.sha256(json.dumps([source, *identity], ensure_ascii=False).encode("utf-8")).hexdigest()
+    key = hashlib.sha256(
+        json.dumps([source, *identity], ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
     return {"source": source, "text": text, "key": key}
 
 
 def _update_is_muted(topics: list[str], source: str, text: str) -> bool:
     normalized = " ".join(text.casefold().split())
     return any(
-        topic == source if topic in {"email", "calendar", "tasks"}
+        topic == source
+        if topic in {"email", "calendar", "tasks"}
         else bool(re.search(rf"(?<!\w){re.escape(topic)}(?!\w)", normalized))
         for topic in topics
     )
 
+
 _CONSEQUENTIAL_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("otp_or_verification_code", re.compile(r"\b(?:otp|one[- ]time\s+pass(?:word|code)|verification\s+code|2fa\s+code)\b", re.IGNORECASE)),
-    ("password_or_credential", re.compile(r"\b(?:password\s+reset|reset\s+your\s+password|client_secret|refresh_token|access_token|private\s+key|app\s+password)\b", re.IGNORECASE)),
-    ("financial_or_payment", re.compile(r"\b(?:wire\s+transfer|bank\s+account|routing\s+number|cvv|card\s+number|credit\s+card|debit\s+card|ifsc|upi\s+pin|swift\s+code|tax\s+return|invoice\s+overdue)\b", re.IGNORECASE)),
-    ("identity_document", re.compile(r"\b(?:aadhaar|pan\s+card|passport\s+number|social\s+security|ssn)\b", re.IGNORECASE)),
-    ("legal_or_medical", re.compile(r"\b(?:confidential|attorney[- ]client|subpoena|medical\s+record|diagnosis|lab\s+result|prescription)\b", re.IGNORECASE)),
+    (
+        "otp_or_verification_code",
+        re.compile(
+            (
+                "\\b(?:otp|one[- "
+                "]time\\s+pass(?:word|code)|verification\\s+code|2fa\\s+code)\\b"
+            ),
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "password_or_credential",
+        re.compile(
+            r"\b(?:password\s+reset|reset\s+your\s+password|client_secret|refresh_token|access_token|private\s+key|app\s+password)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "financial_or_payment",
+        re.compile(
+            r"\b(?:wire\s+transfer|bank\s+account|routing\s+number|cvv|card\s+number|credit\s+card|debit\s+card|ifsc|upi\s+pin|swift\s+code|tax\s+return|invoice\s+overdue)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "identity_document",
+        re.compile(
+            r"\b(?:aadhaar|pan\s+card|passport\s+number|social\s+security|ssn)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "legal_or_medical",
+        re.compile(
+            "\\b(?:confidential|attorney[- "
+            "]client|subpoena|medical\\s+record|diagnosis|lab\\s+result|prescription)"
+            "\\b",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 # SSE subscriber registry (mirrors workbench_sync pattern)
@@ -83,7 +124,9 @@ def subscribe_task_events(loop: asyncio.AbstractEventLoop) -> asyncio.Queue[str]
     return queue
 
 
-def unsubscribe_task_events(loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]) -> None:
+def unsubscribe_task_events(
+    loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]
+) -> None:
     with _EVENT_LOCK:
         _EVENT_SUBSCRIBERS.discard((loop, queue))
 
@@ -94,6 +137,7 @@ def broadcast_task_event(event_name: str, payload: Dict[str, Any]) -> None:
         subscribers = list(_EVENT_SUBSCRIBERS)
     for loop, queue in subscribers:
         try:
+
             def _push(q: asyncio.Queue[str] = queue, msg: str = message) -> None:
                 if q.full():
                     try:
@@ -121,8 +165,12 @@ def assess_outbound_sensitivity(
     for scanner in (SecretScanner(), PIIScanner()):
         res = scanner.scan(text)
         for finding in res.findings:
-            # Allow the user's own configured email address in From/To context if present.
-            if finding.rule_name == "email" and finding.matched_text.strip().lower() in allowed:
+            # Allow the user's own configured email address in From/To context if
+            # present.
+            if (
+                finding.rule_name == "email"
+                and finding.matched_text.strip().lower() in allowed
+            ):
                 continue
             label = f"{finding.scanner_name}:{finding.rule_name}"
             if label not in reasons:
@@ -135,7 +183,9 @@ def assess_outbound_sensitivity(
     return bool(reasons), reasons
 
 
-def send_windows_toast(title: str, body: str, *, dedup_key: str = "", notification_id: str = "") -> Dict[str, Any]:
+def send_windows_toast(
+    title: str, body: str, *, dedup_key: str = "", notification_id: str = ""
+) -> Dict[str, Any]:
     """Deliver a silent native banner on the supported operating systems."""
     if sys.platform == "linux":
         from igris.functions.linux_notifications import send_linux_notification
@@ -143,7 +193,9 @@ def send_windows_toast(title: str, body: str, *, dedup_key: str = "", notificati
         return send_linux_notification(title, body)
     from igris.functions.windows_toast import send_native_toast
 
-    return send_native_toast(title, body, dedup_key=dedup_key, notification_id=notification_id)
+    return send_native_toast(
+        title, body, dedup_key=dedup_key, notification_id=notification_id
+    )
 
 
 def send_self_email(
@@ -189,15 +241,16 @@ def _briefing_html(body: str) -> str:
             for line in lines
         )
         cards.append(
-            '<div style="margin:12px 0;padding:12px 16px;border:1px solid #cbd5e1;border-radius:8px">'
+            '<div style="margin:12px 0;padding:12px 16px;border:1px solid '
+            '#cbd5e1;border-radius:8px">'
             f'<h2 style="margin:0;font-size:15px;color:#0f172a">{escape(label)}</h2>'
             f'<ul style="margin:8px 0 0;padding-left:20px">{rows}</ul></div>'
         )
     return (
         '<div style="max-width:600px;margin:auto;padding:16px;color:#334155;'
         'background:#ffffff;font:14px/1.5 Arial,sans-serif">'
-        f'<h1 style="margin:0 0 12px;color:#0f172a;font-size:21px">{escape(heading)}</h1>'
-        + "".join(cards) + "</div>"
+        '<h1 style="margin:0 0 12px;color:#0f172a;font-size:'
+        f'21px">{escape(heading)}</h1>' + "".join(cards) + "</div>"
     )
 
 
@@ -215,7 +268,9 @@ def execute_approved_outbound_email(
 def get_channel_status() -> Dict[str, Any]:
     """Return non-secret availability of the four configured delivery channels."""
     smtp_cfg = _load_smtp_config()
-    email_ready = bool(smtp_cfg.get("email") and smtp_cfg.get("password") and smtp_cfg.get("host"))
+    email_ready = bool(
+        smtp_cfg.get("email") and smtp_cfg.get("password") and smtp_cfg.get("host")
+    )
     desktop_enabled, transport = sys.platform == "win32", "winrt_toast"
     if sys.platform == "linux":
         from igris.functions.linux_notifications import linux_notification_available
@@ -234,7 +289,11 @@ def get_channel_status() -> Dict[str, Any]:
 
 
 def _safe_connector_docs(
-    connector_id: str, *, since: datetime, limit: int = 8, unread_inbox: bool = False,
+    connector_id: str,
+    *,
+    since: datetime,
+    limit: int = 8,
+    unread_inbox: bool = False,
 ) -> Tuple[List[Any], Optional[str]]:
     import igris.connectors  # noqa: F401
     from igris.core.registry import ConnectorRegistry
@@ -248,7 +307,11 @@ def _safe_connector_docs(
         docs: List[Any] = []
         options = {}
         if unread_inbox:
-            options = {"query_extra": "in:inbox is:unread"} if connector_id == "gmail" else {"unread_only": True}
+            options = (
+                {"query_extra": "in:inbox is:unread"}
+                if connector_id == "gmail"
+                else {"unread_only": True}
+            )
         stream = conn.sync(since=since, **options)
         try:
             for doc in stream:
@@ -256,7 +319,11 @@ def _safe_connector_docs(
                     if _is_igris_notification(getattr(doc, "title", "") or ""):
                         continue
                     labels = (getattr(doc, "metadata", {}) or {}).get("labels")
-                    if connector_id == "gmail" and labels is not None and not {"INBOX", "UNREAD"}.issubset(labels):
+                    if (
+                        connector_id == "gmail"
+                        and labels is not None
+                        and not {"INBOX", "UNREAD"}.issubset(labels)
+                    ):
                         continue
                 docs.append(doc)
                 if len(docs) >= limit:
@@ -272,7 +339,13 @@ def _safe_connector_docs(
 
 
 def _is_igris_notification(subject: str) -> bool:
-    return bool(re.match(r"^\s*(?:Igris|OpenJarvis):\s*(?:Briefing\b|Reminder:)", subject, re.IGNORECASE))
+    return bool(
+        re.match(
+            r"^\s*(?:Igris|OpenJarvis):\s*(?:Briefing\b|Reminder:)",
+            subject,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _short_sender(raw_author: str) -> str:
@@ -291,23 +364,30 @@ def collect_briefing_summary(
     *,
     now: Optional[datetime] = None,
     email_fetcher: Optional[Callable[[], Tuple[List[Dict[str, str]], str]]] = None,
-    calendar_fetcher: Optional[Callable[[], Tuple[List[Dict[str, str]], Optional[str]]]] = None,
+    calendar_fetcher: Optional[
+        Callable[[], Tuple[List[Dict[str, str]], Optional[str]]]
+    ] = None,
 ) -> Dict[str, Any]:
     """Build briefing sections from emails, calendar, and active remaining tasks."""
     now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     now_ist = now_utc.astimezone(IST)
     since_email = now_utc - timedelta(hours=24)
 
-    # 1. Emails (prefer Gmail REST connector; fall back to gmail_imap only if unavailable)
+    # 1. Emails (prefer Gmail REST connector; fall back to gmail_imap only if
+    # unavailable)
     email_items: List[Dict[str, str]] = []
     email_source = "gmail"
     email_err: Optional[str] = None
     if email_fetcher is not None:
         email_items, email_source = email_fetcher()
     else:
-        docs, err = _safe_connector_docs("gmail", since=since_email, limit=8, unread_inbox=True)
+        docs, err = _safe_connector_docs(
+            "gmail", since=since_email, limit=8, unread_inbox=True
+        )
         if err is not None:
-            imap_docs, imap_err = _safe_connector_docs("gmail_imap", since=since_email, limit=8, unread_inbox=True)
+            imap_docs, imap_err = _safe_connector_docs(
+                "gmail_imap", since=since_email, limit=8, unread_inbox=True
+            )
             if imap_err is None:
                 docs = imap_docs
                 email_source = "gmail_imap"
@@ -317,11 +397,16 @@ def collect_briefing_summary(
             metadata = getattr(d, "metadata", {}) or {}
             email_items.append(
                 {
-                    "id": metadata.get("rfc_message_id") or (
-                        metadata.get("message_id") if email_source == "gmail_imap" else None
+                    "id": metadata.get("rfc_message_id")
+                    or (
+                        metadata.get("message_id")
+                        if email_source == "gmail_imap"
+                        else None
                     ),
                     "sender": _short_sender(getattr(d, "author", "")),
-                    "subject": (getattr(d, "title", "") or "(No subject)").strip()[:100],
+                    "subject": (getattr(d, "title", "") or "(No subject)").strip()[
+                        :100
+                    ],
                     "time": format_ist_datetime(
                         d.timestamp.isoformat() if getattr(d, "timestamp", None) else ""
                     ),
@@ -339,45 +424,77 @@ def collect_briefing_summary(
         for d in docs:
             ts = getattr(d, "timestamp", None)
             if ts is not None:
-                ts_utc = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+                ts_utc = (
+                    ts.replace(tzinfo=timezone.utc)
+                    if ts.tzinfo is None
+                    else ts.astimezone(timezone.utc)
+                )
                 if ts_utc < now_utc or ts_utc > window_end:
                     continue
             cal_items.append(
                 {
                     "id": getattr(d, "doc_id", None),
-                    "title": (getattr(d, "title", "") or "(Untitled event)").strip()[:100],
+                    "title": (getattr(d, "title", "") or "(Untitled event)").strip()[
+                        :100
+                    ],
                     "time": format_ist_datetime(ts.isoformat() if ts else ""),
                 }
             )
 
     topics = task_store.muted_update_topics()
-    email_items = [item for item in email_items if not _is_igris_notification(item["subject"]) and not _update_is_muted(
-        topics, "email", f"{item['sender']} {item['subject']}",
-    )]
-    cal_items = [item for item in cal_items if not _update_is_muted(topics, "calendar", item["title"])]
-    active_tasks = [task for task in task_store.list_active() if not _update_is_muted(
-        topics, "tasks", task["title"],
-    )]
+    email_items = [
+        item
+        for item in email_items
+        if not _is_igris_notification(item["subject"])
+        and not _update_is_muted(
+            topics,
+            "email",
+            f"{item['sender']} {item['subject']}",
+        )
+    ]
+    cal_items = [
+        item
+        for item in cal_items
+        if not _update_is_muted(topics, "calendar", item["title"])
+    ]
+    active_tasks = [
+        task
+        for task in task_store.list_active()
+        if not _update_is_muted(
+            topics,
+            "tasks",
+            task["title"],
+        )
+    ]
 
     slot_label = "1:00 PM IST" if now_ist.hour < 17 else "9:00 PM IST"
     title = f"Briefing ({slot_label})"
 
-    lines: List[str] = [f"Igris briefing · {now_ist.strftime('%d %b %Y')} · {slot_label}"]
+    lines: List[str] = [
+        f"Igris briefing · {now_ist.strftime('%d %b %Y')} · {slot_label}"
+    ]
 
     def add_section(label: str, entries: List[str], limit: int, empty: str) -> None:
         lines.extend(("", label))
-        lines.extend(f"- {' '.join(entry.split())}" for entry in (entries[:limit] or [empty]))
+        lines.extend(
+            f"- {' '.join(entry.split())}" for entry in (entries[:limit] or [empty])
+        )
         if len(entries) > limit:
             lines.append(f"- {len(entries) - limit} more in this briefing window.")
 
     if "email" not in topics:
         email_lines = [
-            f"{item['sender']} — {item['subject']}" + (f" ({item['time']})" if item.get("time") else "")
+            f"{item['sender']} — {item['subject']}"
+            + (f" ({item['time']})" if item.get("time") else "")
             for item in email_items
         ]
         add_section(
-            "Unread inbox · last 24 hours", email_lines, 5,
-            "Gmail unavailable. Check the Gmail connection." if email_err else "No unread inbox mail.",
+            "Unread inbox · last 24 hours",
+            email_lines,
+            5,
+            "Gmail unavailable. Check the Gmail connection."
+            if email_err
+            else "No unread inbox mail.",
         )
 
     if "calendar" not in topics:
@@ -386,38 +503,59 @@ def collect_briefing_summary(
             for item in cal_items
         ]
         add_section(
-            "Calendar · next 24 hours", calendar_lines, 5,
-            "Google Calendar unavailable. Check the Calendar connection." if cal_err else "No upcoming events.",
+            "Calendar · next 24 hours",
+            calendar_lines,
+            5,
+            "Google Calendar unavailable. Check the Calendar connection."
+            if cal_err
+            else "No upcoming events.",
         )
 
     if "tasks" not in topics:
         task_lines = []
         for task in active_tasks:
             dates = [
-                f"{label} {task[key]}" for label, key in
-                (("due", "due_at_ist"), ("reminder", "remind_at_ist")) if task.get(key)
+                f"{label} {task[key]}"
+                for label, key in (("due", "due_at_ist"), ("reminder", "remind_at_ist"))
+                if task.get(key)
             ]
-            task_lines.append(task["title"] + (f" ({' · '.join(dates)})" if dates else ""))
+            task_lines.append(
+                task["title"] + (f" ({' · '.join(dates)})" if dates else "")
+            )
         add_section("Pending tasks", task_lines, 5, "No pending tasks.")
 
     body = "\n".join(lines)
-    speech_items = [
-        _speech_item("email", f"Email from {item['sender']}. {item['subject']}.",
-                     item.get("id") or (item["sender"], item["subject"], item.get("time")))
-        for item in email_items
-    ] + [
-        _speech_item("calendar", f"Calendar event. {item['title']}. {item.get('time', '')}",
-                     item.get("id"), item["title"], item.get("time"))
-        for item in cal_items
-    ] + [
-        _speech_item(
-            "tasks", f"Task. {task['title']}." + (
-                f" Due {task['due_at_ist']}." if task["due_at_ist"] else ""
-            ),
-            task["id"], task["title"], task.get("due_at"),
-        )
-        for task in active_tasks
-    ]
+    speech_items = (
+        [
+            _speech_item(
+                "email",
+                f"Email from {item['sender']}. {item['subject']}.",
+                item.get("id") or (item["sender"], item["subject"], item.get("time")),
+            )
+            for item in email_items
+        ]
+        + [
+            _speech_item(
+                "calendar",
+                f"Calendar event. {item['title']}. {item.get('time', '')}",
+                item.get("id"),
+                item["title"],
+                item.get("time"),
+            )
+            for item in cal_items
+        ]
+        + [
+            _speech_item(
+                "tasks",
+                f"Task. {task['title']}."
+                + (f" Due {task['due_at_ist']}." if task["due_at_ist"] else ""),
+                task["id"],
+                task["title"],
+                task.get("due_at"),
+            )
+            for task in active_tasks
+        ]
+    )
     speak_parts = [f"Here is your {slot_label} briefing."]
     for source, count, label in (
         ("email", len(email_items), "unread inbox emails"),
@@ -426,7 +564,11 @@ def collect_briefing_summary(
     ):
         if source not in topics:
             unavailable = {"email": email_err, "calendar": cal_err}.get(source)
-            speak_parts.append(f"{source.capitalize()} unavailable." if unavailable else f"{count} {label}.")
+            speak_parts.append(
+                f"{source.capitalize()} unavailable."
+                if unavailable
+                else f"{count} {label}."
+            )
     if active_tasks:
         speak_parts.append("Top task: " + active_tasks[0]["title"] + ".")
     speak_text = " ".join(speak_parts)
@@ -441,7 +583,11 @@ def collect_briefing_summary(
             "calendar": len(cal_items),
             "tasks": len(active_tasks),
         },
-        "sources": {"email": email_source, "calendar": "gcalendar", "tasks": "tasks.db"},
+        "sources": {
+            "email": email_source,
+            "calendar": "gcalendar",
+            "tasks": "tasks.db",
+        },
     }
 
 
@@ -483,7 +629,9 @@ class PersonalService:
         toast_fn: Callable[[str, str], Dict[str, Any]] = send_windows_toast,
         email_fn: Callable[[str, str], Dict[str, Any]] = send_self_email,
         email_fetcher: Optional[Callable[[], Tuple[List[Dict[str, str]], str]]] = None,
-        calendar_fetcher: Optional[Callable[[], Tuple[List[Dict[str, str]], Optional[str]]]] = None,
+        calendar_fetcher: Optional[
+            Callable[[], Tuple[List[Dict[str, str]], Optional[str]]]
+        ] = None,
         poll_interval: float = 20.0,
         windows_voice: bool = False,
         default_voice: str = "",
@@ -518,11 +666,16 @@ class PersonalService:
         self._check_in_lock = threading.Lock()
         self._voice_floor: Optional[datetime] = None
         self._last_voice_wait_log = 0.0
+        self._voice_waiting_for_audio = False
         from igris.tasks.activity_watches import ActivityWatchService
 
-        self._activity_watches = ActivityWatchService(self._store, self._publish_activity_notification)
+        self._activity_watches = ActivityWatchService(
+            self._store, self._publish_activity_notification
+        )
 
-    def claim_idle_check_in(self, *, now: Optional[datetime] = None) -> Optional[Dict[str, str]]:
+    def claim_idle_check_in(
+        self, *, now: Optional[datetime] = None
+    ) -> Optional[Dict[str, str]]:
         """Grant an occasional local prompt when Windows can confirm idle audio."""
         with self._check_in_lock:
             now = now or datetime.now(timezone.utc)
@@ -548,21 +701,30 @@ class PersonalService:
         if speech_is_quiet(personal_preferences(self._store)):
             return None
         summary = collect_briefing_summary(
-            self._store, email_fetcher=self._email_fetcher, calendar_fetcher=self._calendar_fetcher,
+            self._store,
+            email_fetcher=self._email_fetcher,
+            calendar_fetcher=self._calendar_fetcher,
         )
         items = self._store.unheard(summary["speech_items"])
         if not items:
             return None
         notification = self._store.record_notification(
-            kind="login_briefing", title="Sign-in briefing",
-            body="\n".join(item["text"] for item in items), speak_text="Sign-in briefing.",
-            channels={"voice": {"enabled": True, "updates": items}, "source_app": "Igris"},
+            kind="login_briefing",
+            title="Sign-in briefing",
+            body="\n".join(item["text"] for item in items),
+            speak_text="Sign-in briefing.",
+            channels={
+                "voice": {"enabled": True, "updates": items},
+                "source_app": "Igris",
+            },
             followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES,
         )
         self._voice_wake.set()
         return notification
 
-    def claim_voice(self, notif_id: str, *, manual: bool = False, background: bool = False) -> Optional[Dict[str, Any]]:
+    def claim_voice(
+        self, notif_id: str, *, manual: bool = False, background: bool = False
+    ) -> Optional[Dict[str, Any]]:
         """Serialize automatic playback across the browser and Windows startup."""
         with self._lock:
             now = datetime.now(timezone.utc)
@@ -570,25 +732,38 @@ class PersonalService:
             if not manual and speech_is_quiet(preferences, now):
                 return None
             if self._background_voice and not manual and not background:
-                return None  # One background worker owns automatic speech and checks system audio.
+                # One background worker owns automatic speech and checks system audio.
+                return None
             if self._voice_claim and self._voice_claim["expires"] > now:
                 return None
             notification = self._store.notification(notif_id)
-            if not notification or (not manual and (
-                notification["acknowledged"]
-                or (notification["task_id"] and notification.get("task_status") != "active")
-            )):
+            if not notification or (
+                not manual
+                and (
+                    notification["acknowledged"]
+                    or (
+                        notification["task_id"]
+                        and notification.get("task_status") != "active"
+                    )
+                )
+            ):
                 return None
             voice = notification["channels"].get("voice", {})
             if not manual and (
-                voice.get("enabled") is False or (
-                    voice.get("status") == "suppressed_quiet_hours" and not notification.get("followup_claimed")
+                voice.get("enabled") is False
+                or (
+                    voice.get("status") == "suppressed_quiet_hours"
+                    and not notification.get("followup_claimed")
                 )
             ):
                 return None
             items = voice.get("updates")
             if items is None:
-                identity = (notif_id, "followup") if notification.get("followup_claimed") else (notif_id,)
+                identity = (
+                    (notif_id, "followup")
+                    if notification.get("followup_claimed")
+                    else (notif_id,)
+                )
                 source = notification["channels"].get("source_app") or "Igris"
                 text = notification["speak_text"]
                 if source.casefold() not in text.casefold():
@@ -598,34 +773,70 @@ class PersonalService:
                 items = [_speech_item("notification", text, *identity)]
             elif notification["kind"] != "reminder":
                 topics = self._store.muted_update_topics()
-                items = [item for item in items if not _update_is_muted(topics, item["source"], item["text"])]
-                if notification["kind"] == "briefing" and not {"email", "calendar", "tasks"}.issubset(topics):
+                items = [
+                    item
+                    for item in items
+                    if not _update_is_muted(topics, item["source"], item["text"])
+                ]
+                if notification["kind"] == "briefing" and not {
+                    "email",
+                    "calendar",
+                    "tasks",
+                }.issubset(topics):
                     if notification.get("followup_claimed") and not manual:
-                        items = [*items, _speech_item(
-                            "notification", "Your Igris briefing is still unread.", notif_id, "followup",
-                        )]
+                        items = [
+                            *items,
+                            _speech_item(
+                                "notification",
+                                "Your Igris briefing is still unread.",
+                                notif_id,
+                                "followup",
+                            ),
+                        ]
                     elif not items:
-                        items = [_speech_item(
-                            "notification", "Your scheduled Igris briefing is ready.", notif_id,
-                        )]
+                        items = [
+                            _speech_item(
+                                "notification",
+                                "Your scheduled Igris briefing is ready.",
+                                notif_id,
+                            )
+                        ]
             unheard = self._store.unheard(items)
-            items = list({item["key"]: item for item in (unheard or (items if manual else []))}.values())
+            items = list(
+                {
+                    item["key"]: item for item in (unheard or (items if manual else []))
+                }.values()
+            )
             if not items:
                 return None
             priority = preferences.get("first_priority")
             items.sort(key=lambda item: item["source"] != priority)
             token = uuid.uuid4().hex
-            self._voice_claim = {"token": token, "expires": now + timedelta(minutes=10),
-                                 "keys": {item["key"] for item in items}}
+            self._voice_claim = {
+                "token": token,
+                "expires": now + timedelta(minutes=10),
+                "keys": {item["key"] for item in items},
+            }
             tone = preferences.get("tone")
-            opening = {"conversational": "Here's what's new.", "formal": "Here are your recent updates."}
+            opening = {
+                "conversational": "Here's what's new.",
+                "formal": "Here are your recent updates.",
+            }
             for index, item in enumerate(items):
-                label = {"email": "Email", "calendar": "Google Calendar", "tasks": "Igris"}.get(item["source"])
+                label = {
+                    "email": "Email",
+                    "calendar": "Google Calendar",
+                    "tasks": "Igris",
+                }.get(item["source"])
                 if label and label.casefold() not in item["text"].casefold():
                     items[index] = {**item, "text": f"{label}. {item['text']}"}
             if notification["kind"] != "reminder" and tone in opening:
                 items[0] = {**items[0], "text": f"{opening[tone]} {items[0]['text']}"}
-            return {"token": token, "items": items, "voice_id": preferences.get("voice_id")}
+            return {
+                "token": token,
+                "items": items,
+                "voice_id": preferences.get("voice_id"),
+            }
 
     def finish_voice(self, token: str, key: Optional[str] = None) -> bool:
         with self._lock:
@@ -650,11 +861,14 @@ class PersonalService:
     def approvals(self) -> ApprovalStore:
         return self._approvals
 
-    def _show_notification(self, notification: Dict[str, Any], *, followup: bool = False) -> Dict[str, Any]:
+    def _show_notification(
+        self, notification: Dict[str, Any], *, followup: bool = False
+    ) -> Dict[str, Any]:
         try:
             if self._toast_fn is send_windows_toast:
                 return send_windows_toast(
-                    notification["title"], notification["body"],
+                    notification["title"],
+                    notification["body"],
                     notification_id=notification["id"],
                     dedup_key=f"{notification['id']}:{int(followup)}",
                 )
@@ -705,7 +919,9 @@ class PersonalService:
             speak_text=voice_payload,
             task_id=task_id,
             channels=channels,
-            followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES if important or kind in {"reminder", "briefing"} else None,
+            followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES
+            if important or kind in {"reminder", "briefing"}
+            else None,
             now=now,
         )
         self._publish_notification(notif)
@@ -723,11 +939,23 @@ class PersonalService:
                     allowed_emails={own_email},
                 )
                 if sensitive:
-                    digest_hash = hashlib.sha256(f"{title}\n{body}".encode("utf-8")).hexdigest()[:12]
+                    digest_hash = hashlib.sha256(
+                        f"{title}\n{body}".encode("utf-8")
+                    ).hexdigest()[:12]
                     pending = self._approvals.queue_action(
                         action_type="outbound_email_approval",
-                        description=f"Approve outbound {kind} email containing flagged content ({', '.join(reasons)})",
-                        payload={"subject": f"Igris: {title}", "body": body, "reasons": reasons},
+                        description=(
+                            "Approve outbound "
+                            f"{kind}"
+                            " email containing flagged content ("
+                            f"{', '.join(reasons)}"
+                            ")"
+                        ),
+                        payload={
+                            "subject": f"Igris: {title}",
+                            "body": body,
+                            "reasons": reasons,
+                        },
                         permission_key=f"outbound_email:{digest_hash}",
                         tier=TIER_HIGH,
                         ttl_hours=6,
@@ -743,9 +971,15 @@ class PersonalService:
                         channels["email"] = self._email_fn(f"Igris: {title}", body)
                     except Exception as exc:
                         logger.warning("Self-email delivery failed: %s", exc)
-                        channels["email"] = {"enabled": True, "status": "error", "error": type(exc).__name__}
+                        channels["email"] = {
+                            "enabled": True,
+                            "status": "error",
+                            "error": type(exc).__name__,
+                        }
 
-            self._store.record_notification_channels(notif, {"email": channels["email"]})
+            self._store.record_notification_channels(
+                notif, {"email": channels["email"]}
+            )
             broadcast_task_event("tasks_updated", {"reason": "notification_email"})
         return notif
 
@@ -754,13 +988,18 @@ class PersonalService:
         quiet = speech_is_quiet(personal_preferences(self._store))
         updates: Dict[str, Any] = {"quiet_hours": quiet}
         if quiet:
-            updates["voice"] = {**(channels.get("voice") or {}), "status": "suppressed_quiet_hours"}
+            updates["voice"] = {
+                **(channels.get("voice") or {}),
+                "status": "suppressed_quiet_hours",
+            }
         self._store.record_notification_channels(notification, updates)
         self._publish_notification(notification)
 
     def _publish_notification(self, notification: Dict[str, Any]) -> None:
         self._voice_wake.set()
-        self._store.record_notification_toast(notification, self._show_notification(notification))
+        self._store.record_notification_toast(
+            notification, self._show_notification(notification)
+        )
         broadcast_task_event("personal_notification", notification)
 
     def publish_app_update_notification(
@@ -773,11 +1012,19 @@ class PersonalService:
         metadata: Optional[Dict[str, Any]] = None,
         now: Optional[datetime] = None,
     ) -> Dict[str, Any]:
-        """Publish an app-update outcome through the persistent feed with quiet-hours awareness."""
+        """Publish an app-update outcome through the persistent feed with
+        quiet-hoursawareness.
+        """
         return self.deliver(
-            kind="app_update", title=title, body=body, speak_text=speak_text,
-            now=now, send_email=False, source_app="WinGet",
-            important=status in {"failed", "partial", "timed_out", "confirmation_required"},
+            kind="app_update",
+            title=title,
+            body=body,
+            speak_text=speak_text,
+            now=now,
+            send_email=False,
+            source_app="WinGet",
+            important=status
+            in {"failed", "partial", "timed_out", "confirmation_required"},
             outcome={"status": status, **(metadata or {})},
         )
 
@@ -791,21 +1038,30 @@ class PersonalService:
         metadata: Optional[Dict[str, Any]] = None,
         now: Optional[datetime] = None,
     ) -> Dict[str, Any]:
-        """Publish a reviewed local script run outcome through the persistent alert path."""
+        "Publish a reviewed local script run outcome through the persistent alert path."
         return self.deliver(
-            kind="script_result", title=title, body=body, speak_text=speak_text or title,
-            now=now, send_email=False, important=status in {"failed", "timed_out", "confirmation_required"},
+            kind="script_result",
+            title=title,
+            body=body,
+            speak_text=speak_text or title,
+            now=now,
+            send_email=False,
+            important=status in {"failed", "timed_out", "confirmation_required"},
             outcome={"status": status, **(metadata or {})},
         )
 
-    def run_due_reminders(self, *, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    def run_due_reminders(
+        self, *, now: Optional[datetime] = None
+    ) -> List[Dict[str, Any]]:
         """Fire combined delivery for any active tasks whose remind_at is due."""
         due = self._store.get_due_reminders(now=now)
         sent: List[Dict[str, Any]] = []
         for task in due:
             when = task.get("remind_at_ist") or "now"
             title = f"Reminder: {task['title']}"
-            body = f"Scheduled for {when}." + (f" Notes: {task['notes']}" if task.get("notes") else "")
+            body = f"Scheduled for {when}." + (
+                f" Notes: {task['notes']}" if task.get("notes") else ""
+            )
             speak = f"Reminder: {task['title']}."
             notif = self.deliver(
                 kind="reminder",
@@ -815,7 +1071,9 @@ class PersonalService:
                 task_id=task["id"],
                 now=now,
             )
-            self._store.mark_reminded(task["id"], now=now, expected_at=task["remind_at"])
+            self._store.mark_reminded(
+                task["id"], now=now, expected_at=task["remind_at"]
+            )
             sent.append(notif)
         return sent
 
@@ -828,15 +1086,25 @@ class PersonalService:
                 continue
             if notification["kind"] in {"briefing", "login_briefing"}:
                 items = notification["channels"]["voice"].get("updates", [])
-                items = [item for item in items
-                         if not _update_is_muted(topics, item["source"], item["text"])]
-                if not items and (notification["kind"] != "briefing"
-                                  or {"email", "calendar", "tasks"}.issubset(topics)):
+                items = [
+                    item
+                    for item in items
+                    if not _update_is_muted(topics, item["source"], item["text"])
+                ]
+                if not items and (
+                    notification["kind"] != "briefing"
+                    or {"email", "calendar", "tasks"}.issubset(topics)
+                ):
                     continue
-                notification["body"] = "\n".join(item["text"] for item in items) or "Your briefing is still unread."
+                notification["body"] = (
+                    "\n".join(item["text"] for item in items)
+                    or "Your briefing is still unread."
+                )
                 notification["channels"]["voice"]["updates"] = items
             self._voice_wake.set()
-            notification["channels"]["windows_toast"] = self._show_notification(notification, followup=True)
+            notification["channels"]["windows_toast"] = self._show_notification(
+                notification, followup=True
+            )
             broadcast_task_event("personal_notification", notification)
             count += 1
         return count
@@ -879,7 +1147,11 @@ class PersonalService:
                 slot_key = slot.isoformat()
                 if self._store.get_state("last_briefing_slot") != slot_key:
                     briefing = self.run_briefing(now=now, slot_key=slot_key)
-            return {"reminders_fired": len(reminders), "followups_fired": followups, "briefing": briefing}
+            return {
+                "reminders_fired": len(reminders),
+                "followups_fired": followups,
+                "briefing": briefing,
+            }
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -895,7 +1167,9 @@ class PersonalService:
         self._activity_watches.start()
         if self._background_voice:
             self._voice_thread = threading.Thread(
-                target=self._run_windows_voice, daemon=True, name="personal-briefing-voice"
+                target=self._run_windows_voice,
+                daemon=True,
+                name="personal-briefing-voice",
             )
             self._voice_thread.start()
         logger.info("Personal reminder & briefing scheduler started (1 PM & 9 PM IST)")
@@ -955,7 +1229,13 @@ class PersonalService:
                         output_format="wav",
                     )
             except Exception as exc:
-                logger.debug("VoiceStudio background playback failed; falling back to Kokoro: %s", exc)
+                logger.debug(
+                    (
+                        "VoiceStudio background playback failed; falling back to "
+                        "Kokoro: %s"
+                    ),
+                    exc,
+                )
             # Never leak a VoiceStudio profile name/ID into Kokoro on fallback.
             kokoro_voice = "bm_george"
 
@@ -963,8 +1243,10 @@ class PersonalService:
             if self._native_tts is None:
                 self._native_tts = KokoroTTSBackend(max_cached_pipelines=1)
             result = self._native_tts.synthesize(
-                text, voice_id=kokoro_voice,
-                speed=1.35, output_format="wav",
+                text,
+                voice_id=kokoro_voice,
+                speed=1.35,
+                output_format="wav",
             )
         if self._stop_event.is_set():
             return False
@@ -980,7 +1262,10 @@ class PersonalService:
         return True
 
     def _play_pending_windows_voice(self, *, now: datetime, max_items: int = 25) -> int:
-        pending = self._store.recent_voice_notifications(now=now, since=self._voice_floor, limit=max_items)
+        self._voice_waiting_for_audio = False
+        pending = self._store.recent_voice_notifications(
+            now=now, since=self._voice_floor, limit=max_items
+        )
         if not pending:
             return 0
         prefs = personal_preferences(self._store)
@@ -1000,11 +1285,19 @@ class PersonalService:
                 for item in playback["items"]:
                     current = self._store.notification(notif_id)
                     if (
-                        self._stop_event.is_set() or not current or current["acknowledged"]
-                        or (current["task_id"] and current.get("task_status") != "active")
+                        self._stop_event.is_set()
+                        or not current
+                        or current["acknowledged"]
+                        or (
+                            current["task_id"]
+                            and current.get("task_status") != "active"
+                        )
                     ):
                         break
-                    if self._play_windows_item(item["text"], playback["voice_id"]) is False:
+                    if (
+                        self._play_windows_item(item["text"], playback["voice_id"])
+                        is False
+                    ):
                         deferred += 1
                         audio_idle = False
                         break
@@ -1014,6 +1307,7 @@ class PersonalService:
             finally:
                 self.finish_voice(playback["token"])
 
+        self._voice_waiting_for_audio = bool(deferred)
         if deferred:
             reason = "audio_busy_or_unknown"
             if self._store.get_state("last_voice_wait_reason") != reason:
@@ -1022,7 +1316,10 @@ class PersonalService:
             if monotonic - self._last_voice_wait_log >= 120.0:
                 self._last_voice_wait_log = monotonic
                 logger.info(
-                    "Pending background voice alerts (%d) deferred until system audio is idle",
+                    (
+                        "Pending background voice alerts (%d) deferred until system "
+                        "audio is idle"
+                    ),
                     deferred,
                 )
         elif spoken and self._store.get_state("last_voice_wait_reason"):
@@ -1037,9 +1334,13 @@ class PersonalService:
             try:
                 self._play_pending_windows_voice(now=datetime.now(timezone.utc))
             except Exception as exc:
-                logger.warning("Local briefing audio could not play: %s", type(exc).__name__)
-            # Retry a busy speaker without routing speech through the browser.
-            self._voice_wake.wait(self._poll_interval)
+                logger.warning(
+                    "Local briefing audio could not play: %s", type(exc).__name__
+                )
+            wait = self._poll_interval
+            if self._voice_waiting_for_audio:
+                wait = min(wait, _VOICE_AUDIO_RETRY_SECONDS)
+            self._voice_wake.wait(wait)
 
 
 __all__ = [

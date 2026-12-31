@@ -49,7 +49,9 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.approvals = ApprovalStore(self.tmp / "approvals.db")
         self.job_mgr = JobManager(self.tmp / "jobs.db")
-        self.proc_store = ScriptProcedureStore(self.tmp / "procs.json", default_root=self.tmp, seed_defaults=True)
+        self.proc_store = ScriptProcedureStore(
+            self.tmp / "procs.json", default_root=self.tmp, seed_defaults=True
+        )
         self.addCleanup(self.approvals.close)
         self.addCleanup(self.job_mgr.close)
         for target in ("subprocess.Popen", "subprocess.run", "os.system"):
@@ -59,11 +61,14 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         app_updates._set_last_result({"status": "idle"})
         self.addCleanup(lambda: app_updates._set_last_result({"status": "idle"}))
 
-    def test_winget_partial_failure_receipt_matches_real_code_and_module_error(self) -> None:
+    def test_winget_partial_failure_receipt_matches_real_code_and_module_error(
+        self,
+    ) -> None:
         stdout = (
             "Successfully verified installer hash\n"
             "Starting package install...\n"
-            "Installer failed with exit code: 0x8007007e : The specified module could not be found.\n"
+            "Installer failed with exit code: 0x8007007e : The specified module could "
+            "not be found.\n"
         )
         status, title, body, rc = classify_winget_result(-1978335188, stdout, "")
         self.assertEqual(status, "failed")
@@ -74,22 +79,40 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         self.assertIn("0x8007007E", body)
         self.assertIn("AppX/runtime", body)
 
-        status2, _, body2, rc2 = classify_winget_result(0x8A15002C, "One package failed", "")
+        status2, _, body2, rc2 = classify_winget_result(
+            0x8A15002C, "One package failed", ""
+        )
         self.assertEqual(status2, "failed")
         self.assertEqual(rc2, 0x8A15002C)
         self.assertIn("0x8A15002C", body2)
 
     def test_intent_parsing_for_winget_and_linux_variants(self) -> None:
         self.assertEqual(parse_app_update_intent("update winget apps"), "winget")
-        self.assertEqual(parse_app_update_intent("upgrade all winget packages"), "winget")
+        self.assertEqual(
+            parse_app_update_intent("upgrade all winget packages"), "winget"
+        )
         self.assertEqual(parse_app_update_intent("run winget upgrade"), "winget")
-        self.assertEqual(parse_app_update_intent("Can you run WinGet updates?"), "winget")
-        self.assertEqual(parse_app_update_intent("check linux package updates"), "linux_check")
-        self.assertEqual(parse_app_update_intent("check for linux updates?"), "linux_check")
-        self.assertEqual(parse_app_update_intent("dry run linux package updates"), "linux_dry_run")
-        self.assertEqual(parse_app_update_intent("simulate linux app updates"), "linux_dry_run")
-        self.assertEqual(parse_app_update_intent("update linux packages"), "linux_update")
-        self.assertEqual(parse_app_update_intent("upgrade all linux apps"), "linux_update")
+        self.assertEqual(
+            parse_app_update_intent("Can you run WinGet updates?"), "winget"
+        )
+        self.assertEqual(
+            parse_app_update_intent("check linux package updates"), "linux_check"
+        )
+        self.assertEqual(
+            parse_app_update_intent("check for linux updates?"), "linux_check"
+        )
+        self.assertEqual(
+            parse_app_update_intent("dry run linux package updates"), "linux_dry_run"
+        )
+        self.assertEqual(
+            parse_app_update_intent("simulate linux app updates"), "linux_dry_run"
+        )
+        self.assertEqual(
+            parse_app_update_intent("update linux packages"), "linux_update"
+        )
+        self.assertEqual(
+            parse_app_update_intent("upgrade all linux apps"), "linux_update"
+        )
 
         for rejected in (
             "don't update winget apps",
@@ -112,12 +135,19 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         with (
             patch("igris.tasks.app_updates._resolve_winget_exe", return_value="winget"),
             patch("igris.tasks.app_updates.get_config_dir", return_value=self.tmp),
-            patch("igris.tasks.app_updates._execute_bounded", return_value=(0, "", "", False)) as execute,
-            TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client,
+            patch(
+                "igris.tasks.app_updates._execute_bounded",
+                return_value=(0, "", "", False),
+            ) as execute,
+            TestClient(
+                app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)
+            ) as client,
         ):
             pending = run_winget_app_updates(approval_store=self.approvals)
             route = f"/v1/approvals/{pending['approval_id']}/approve"
-            forbidden = client.post(route, headers={**headers, "Origin": "https://example.invalid"})
+            forbidden = client.post(
+                route, headers={**headers, "Origin": "https://example.invalid"}
+            )
             self.assertEqual(forbidden.status_code, 403)
             execute.assert_not_called()
 
@@ -126,7 +156,10 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
             job_id = approved.json()["job_id"]
             self.assertEqual(client.post(route, headers=headers).status_code, 409)
             deadline = time.monotonic() + 3
-            while self.job_mgr.get_job(job_id)["status"] in {"queued", "running"} and time.monotonic() < deadline:
+            while (
+                self.job_mgr.get_job(job_id)["status"] in {"queued", "running"}
+                and time.monotonic() < deadline
+            ):
                 time.sleep(0.01)
             self.assertEqual(self.job_mgr.get_job(job_id)["status"], "completed")
             execute.assert_called_once()
@@ -182,10 +215,17 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
         # Expired approval is rejected.
-        q2 = run_winget_app_updates(approval_store=self.approvals, lock_path=self.tmp / "u.lock", exec_fn=fake_exec)
+        q2 = run_winget_app_updates(
+            approval_store=self.approvals,
+            lock_path=self.tmp / "u.lock",
+            exec_fn=fake_exec,
+        )
         self.approvals.update_status(q2["approval_id"], STATUS_APPROVED)
         past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-        self.approvals._conn.execute("UPDATE pending_actions SET expires_at = ? WHERE id = ?", (past, q2["approval_id"]))
+        self.approvals._conn.execute(
+            "UPDATE pending_actions SET expires_at = ? WHERE id = ?",
+            (past, q2["approval_id"]),
+        )
         self.approvals._conn.commit()
         exp = run_winget_app_updates(
             approval_store=self.approvals,
@@ -206,13 +246,18 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         holder: dict[str, dict] = {}
         t = threading.Thread(
             target=lambda: holder.setdefault(
-                "w", run_winget_app_updates(lock_path=self.tmp / "shared.lock", exec_fn=slow_exec)
+                "w",
+                run_winget_app_updates(
+                    lock_path=self.tmp / "shared.lock", exec_fn=slow_exec
+                ),
             )
         )
         t.start()
         self.assertTrue(entered.wait(timeout=2.0))
         try:
-            dup = AppUpdateRunner(batch_path=self.tmp / "missing.bat", lock_path=self.tmp / "shared.lock").run()
+            dup = AppUpdateRunner(
+                batch_path=self.tmp / "missing.bat", lock_path=self.tmp / "shared.lock"
+            ).run()
             self.assertEqual(dup["status"], "already_running")
         finally:
             release.set()
@@ -232,9 +277,17 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
             cfg.write_text("", encoding="utf-8")
             self.assertTrue(is_linux_package_updates_opted_in(config_path=cfg))
 
-    def test_linux_all_four_package_managers_check_and_dry_run_never_use_sudo(self) -> None:
+    def test_linux_all_four_package_managers_check_and_dry_run_never_use_sudo(
+        self,
+    ) -> None:
         cases = (
-            ("apt-get", 0, "Inst foo [1.0] (1.1)\n1 upgraded, 0 newly installed\n", "completed", True),
+            (
+                "apt-get",
+                0,
+                "Inst foo [1.0] (1.1)\n1 upgraded, 0 newly installed\n",
+                "completed",
+                True,
+            ),
             ("dnf", 100, "foo.x86_64 1.1 updates\n", "completed", True),
             ("pacman", 1, "", "no_updates", True),
             ("zypper", 0, "No updates found.\n", "no_updates", True),
@@ -263,7 +316,9 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
                 dry = dry_run_linux_package_updates(which_fn=which, exec_fn=fake_exec)
                 self.assertTrue(dry["dry_run"])
                 self.assertFalse(dry["modified_real_apps"])
-                self.assertEqual(dry["ok"], expected_dry_ok if mgr != "pacman" else False)
+                self.assertEqual(
+                    dry["ok"], expected_dry_ok if mgr != "pacman" else False
+                )
                 self.assertNotIn("sudo", " ".join(dry["command_preview"]))
 
         missing = check_linux_package_updates(which_fn=lambda _n: None)
@@ -271,16 +326,29 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
 
         # Verify classification of reboot-required and root error honestly.
         status, _, body, rc, reboot = classify_linux_package_result(
-            PACKAGE_MANAGERS["apt-get"], 0, "1 upgraded\n*** System restart required ***\n", "", check_reboot_marker=False
+            PACKAGE_MANAGERS["apt-get"],
+            0,
+            "1 upgraded\n*** System restart required ***\n",
+            "",
+            check_reboot_marker=False,
         )
         self.assertEqual((status, rc, reboot), ("completed", 0, True))
         self.assertIn("did not force a reboot", body)
         err_status, _, _, _, _ = classify_linux_package_result(
-            PACKAGE_MANAGERS["dnf"], 1, "", "Error: This command has to be run with superuser privileges (must be root).", check_reboot_marker=False
+            PACKAGE_MANAGERS["dnf"],
+            1,
+            "",
+            (
+                "Error: This command has to be run with superuser privileges (must be "
+                "root)."
+            ),
+            check_reboot_marker=False,
         )
         self.assertEqual(err_status, "elevation_required")
 
-    def test_linux_update_enforces_opt_in_approval_non_root_and_single_use(self) -> None:
+    def test_linux_update_enforces_opt_in_approval_non_root_and_single_use(
+        self,
+    ) -> None:
         calls: list[list[str]] = []
 
         def which(name: str):
@@ -375,7 +443,11 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
             job_manager=self.job_mgr,
             allow_mutation=False,
             async_jobs=False,
-            linux_check_fn=lambda: {"ok": True, "status": "no_updates", "message": "mock linux clean"},
+            linux_check_fn=lambda: {
+                "ok": True,
+                "status": "no_updates",
+                "message": "mock linux clean",
+            },
         )
         self.assertTrue(r_chk["handled"])
         self.assertEqual(r_chk["status"], "no_updates")
@@ -386,7 +458,12 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
             job_manager=self.job_mgr,
             allow_mutation=False,
             async_jobs=False,
-            linux_dry_run_fn=lambda: {"ok": True, "status": "dry_run_completed", "dry_run": True, "message": "mock dry"},
+            linux_dry_run_fn=lambda: {
+                "ok": True,
+                "status": "dry_run_completed",
+                "dry_run": True,
+                "message": "mock dry",
+            },
         )
         self.assertEqual(r_dry["status"], "dry_run_completed")
 
@@ -402,7 +479,8 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
             )
             self.assertEqual(blocked["status"], "forbidden", prompt)
 
-        # Opt-in disabled returns opt_in_required without queueing approval or launching.
+        # Opt-in disabled returns opt_in_required without queueing approval or
+        # launching.
         r_off = handle_direct_command(
             "update linux packages",
             procedure_store=self.proc_store,
@@ -412,14 +490,17 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
         )
         self.assertEqual(r_off["status"], "opt_in_required")
 
-        # API route checks: status metadata, untrusted Origin 403, scope=linux dry-run, scope=winget_all approval.
+        # API route checks: status metadata, untrusted Origin 403, scope=linux dry-run,
+        # scope=winget_all approval.
         app = FastAPI()
         app.state.procedure_store = self.proc_store
         app.state.job_manager = self.job_mgr
         app.state.task_approval_store = self.approvals
         app.include_router(create_tasks_router())
 
-        with TestClient(app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)) as client:
+        with TestClient(
+            app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)
+        ) as client:
             st = client.get("/v1/tasks/app-updates/status")
             self.assertEqual(st.status_code, 200)
             self.assertIn("linux_opt_in", st.json())
@@ -433,7 +514,13 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
 
             with patch(
                 "igris.server.tasks_routes.dry_run_linux_package_updates",
-                return_value={"ok": True, "status": "dry_run_completed", "dry_run": True, "modified_real_apps": False, "message": "mock ok"},
+                return_value={
+                    "ok": True,
+                    "status": "dry_run_completed",
+                    "dry_run": True,
+                    "modified_real_apps": False,
+                    "message": "mock ok",
+                },
             ):
                 r_ldry = client.post(
                     "/v1/tasks/app-updates/run?scope=linux&dry_run=true",
@@ -444,7 +531,9 @@ class TestCrossPlatformAppUpdates(unittest.TestCase):
                 assert done is not None
                 self.assertEqual(done["status"], "dry_run_completed")
 
-            with patch("igris.tasks.app_updates._resolve_winget_exe", return_value="winget"):
+            with patch(
+                "igris.tasks.app_updates._resolve_winget_exe", return_value="winget"
+            ):
                 r_wg = client.post(
                     "/v1/tasks/app-updates/run?scope=winget_all",
                     headers={"X-Igris-Client": "web"},

@@ -7,7 +7,12 @@ from unittest.mock import patch
 
 import pytest
 
-from igris.cli._install_detect import PROJECT_BRANCH, PROJECT_REPOSITORY, InstallInfo, detect_install
+from igris.cli._install_detect import (
+    PROJECT_BRANCH,
+    PROJECT_REPOSITORY,
+    InstallInfo,
+    detect_install,
+)
 
 SOURCE_SPEC = f"git+{PROJECT_REPOSITORY}@{PROJECT_BRANCH}"
 
@@ -87,5 +92,8 @@ def test_returns_install_info_dataclass():
 
 
 def test_public_install_defaults_point_to_canonical_master():
-    assert PROJECT_REPOSITORY == "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+    assert (
+        PROJECT_REPOSITORY
+        == "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+    )
     assert PROJECT_BRANCH == "Master"

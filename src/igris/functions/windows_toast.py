@@ -22,8 +22,8 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, Optional
 from pathlib import Path
+from typing import Any, Dict
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,9 @@ _QUNS_NAMES = {
 _QUNS_DND_STATES = frozenset({3, 4, 6})
 
 
-def ensure_desktop_app_identity(*, aumid: str = IGRIS_AUMID, display_name: str = IGRIS_DISPLAY_NAME) -> Dict[str, Any]:
+def ensure_desktop_app_identity(
+    *, aumid: str = IGRIS_AUMID, display_name: str = IGRIS_DISPLAY_NAME
+) -> Dict[str, Any]:
     """Register Igris's per-user AppUserModelId display metadata in HKCU only.
 
     Never touches ``Notifications\\Settings``, DND, or Windows privacy settings.
@@ -63,7 +65,11 @@ def ensure_desktop_app_identity(*, aumid: str = IGRIS_AUMID, display_name: str =
             winreg.SetValueEx(key, "ShowInSettings", 0, winreg.REG_DWORD, 1)
         return {"registered": True, "aumid": aumid, "key": rf"HKCU\{key_path}"}
     except OSError as exc:
-        return {"registered": False, "aumid": aumid, "error": f"{type(exc).__name__}: {exc}"}
+        return {
+            "registered": False,
+            "aumid": aumid,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
 
 
 def query_user_notification_state() -> Dict[str, Any]:
@@ -110,11 +116,18 @@ def _notification_url(notification_id: str) -> str:
     try:
         import winreg
 
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{IGRIS_NOTIFICATION_SCHEME}") as key:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, rf"Software\Classes\{IGRIS_NOTIFICATION_SCHEME}"
+        ) as key:
             winreg.QueryValueEx(key, "URL Protocol")
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{IGRIS_NOTIFICATION_SCHEME}\shell\open\command") as key:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            rf"Software\Classes\{IGRIS_NOTIFICATION_SCHEME}\shell\open\command",
+        ) as key:
             command, _ = winreg.QueryValueEx(key, "")
-        executable = re.fullmatch(r'"([^"\r\n]+\.exe)" "%1"', str(command), re.IGNORECASE)
+        executable = re.fullmatch(
+            r'"([^"\r\n]+\.exe)" "%1"', str(command), re.IGNORECASE
+        )
         if executable and Path(executable[1]).is_file():
             return f"{IGRIS_NOTIFICATION_SCHEME}://open/{notification_id}"
     except (ImportError, OSError):
@@ -134,7 +147,9 @@ def _escape_xml(value: str) -> str:
 
 
 def _toast_xml(title: str, body: str, launch: str) -> bytes:
-    attrs = f' activationType="protocol" launch="{_escape_xml(launch)}"' if launch else ""
+    attrs = (
+        f' activationType="protocol" launch="{_escape_xml(launch)}"' if launch else ""
+    )
     xml = (
         f"<toast{attrs}>"
         '<visual><binding template="ToastGeneric">'
@@ -181,25 +196,34 @@ def send_native_toast(
         }
 
     launch = _notification_url(notification_id)
-    payload = base64.b64encode(_toast_xml(
-        (title or IGRIS_DISPLAY_NAME)[:120], re.sub(r"\s+", " ", body or "")[:240], launch,
-    )).decode("ascii")
+    payload = base64.b64encode(
+        _toast_xml(
+            (title or IGRIS_DISPLAY_NAME)[:120],
+            re.sub(r"\s+", " ", body or "")[:240],
+            launch,
+        )
+    ).decode("ascii")
     safe_aumid = aumid.replace("'", "''")
     ps_script = (
         "$ErrorActionPreference='Stop';"
         "try {"
-        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
-        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;"
-        f"$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{safe_aumid}');"
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
+        "ContentType = WindowsRuntime] > $null;"
+        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, "
+        "ContentType = WindowsRuntime] > $null;"
+        "$notifier = [Windows.UI.Notifications.ToastNotificationManager]::"
+        f"CreateToastNotifier('{safe_aumid}');"
         "$setting = 'Unknown';"
         "if ($null -ne $notifier.Setting) { $setting = $notifier.Setting.ToString() }"
-        "if ($setting -like 'Disabled*') { Write-Output ('SETTING=' + $setting); exit 0 }"
+        "if ($setting -like 'Disabled*') { Write-Output ('SETTING=' + $setting); exit "
+        "0 }"
         "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
         f"$xml.LoadXml([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{payload}')));"
         "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);"
         "$notifier.Show($toast);"
         "Write-Output ('SETTING=' + $setting + ';SHOWN=1');"
-        "} catch { Write-Output ('ERROR=' + $_.Exception.GetType().Name + ':' + $_.Exception.Message); exit 1 }"
+        "} catch { Write-Output ('ERROR=' + $_.Exception.GetType().Name + ':' + "
+        "$_.Exception.Message); exit 1 }"
     )
     kwargs: Dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
@@ -214,7 +238,14 @@ def send_native_toast(
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                ps_script,
+            ],
             timeout=timeout_seconds,
             **kwargs,
         )
@@ -244,14 +275,26 @@ def send_native_toast(
             "enabled": True,
             "status": "error",
             "aumid": aumid,
-            "error": (out or (proc.stderr or "").strip() or f"exit_{proc.returncode}")[:200],
+            "error": (out or (proc.stderr or "").strip() or f"exit_{proc.returncode}")[
+                :200
+            ],
             "quns": quns["name"],
         }
     except subprocess.TimeoutExpired:
-        return {"enabled": True, "status": "timeout", "aumid": aumid, "quns": quns["name"]}
+        return {
+            "enabled": True,
+            "status": "timeout",
+            "aumid": aumid,
+            "quns": quns["name"],
+        }
     except Exception as exc:
         logger.debug("Native Windows toast failed: %s", exc)
-        return {"enabled": True, "status": "error", "aumid": aumid, "error": type(exc).__name__}
+        return {
+            "enabled": True,
+            "status": "error",
+            "aumid": aumid,
+            "error": type(exc).__name__,
+        }
 
 
 __all__ = [

@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from igris.core.app_status import igris_update_status_reply
 from igris.core.paths import get_config_dir
 from igris.core.types import Message, Role, ToolCall
 from igris.server.model_capabilities import is_embed_only_model
@@ -46,7 +47,13 @@ def _direct_chat_reply(model: str, reply: str, *, stream: bool):
     if not stream:
         return ChatCompletionResponse(
             model=model,
-            choices=[Choice(index=0, message=ChoiceMessage(role="assistant", content=reply), finish_reason="stop")],
+            choices=[
+                Choice(
+                    index=0,
+                    message=ChoiceMessage(role="assistant", content=reply),
+                    finish_reason="stop",
+                )
+            ],
         )
 
     async def chunks():
@@ -56,7 +63,9 @@ def _direct_chat_reply(model: str, reply: str, *, stream: bool):
             StreamChoice(index=0, delta=DeltaMessage(role="assistant", content=reply)),
             StreamChoice(index=0, delta=DeltaMessage(), finish_reason="stop"),
         ):
-            chunk = ChatCompletionChunk(id=cid, created=created, model=model, choices=[choice])
+            chunk = ChatCompletionChunk(
+                id=cid, created=created, model=model, choices=[choice]
+            )
             yield f"data: {chunk.model_dump_json()}\n\n"
         yield "data: [DONE]\n\n"
 
@@ -123,8 +132,7 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
         _is_caller_system_prompt(message) for message in system_messages
     )
     identity_already_applied = any(
-        message.metadata.get("igris_identity_prompt")
-        for message in system_messages
+        message.metadata.get("igris_identity_prompt") for message in system_messages
     )
 
     prompt = ""
@@ -196,7 +204,11 @@ async def _available_chat_models(request: Request) -> list[str]:
         except Exception:
             raw_ids = []
     models = [m for m in raw_ids if m and not is_embed_only_model(m)]
-    if default_model and default_model not in models and not is_embed_only_model(default_model):
+    if (
+        default_model
+        and default_model not in models
+        and not is_embed_only_model(default_model)
+    ):
         models.insert(0, default_model)
     return models
 
@@ -204,11 +216,31 @@ async def _available_chat_models(request: Request) -> list[str]:
 @router.post("/v1/chat/completions")
 async def chat_completions(request_body: ChatCompletionRequest, request: Request):
     """Handle chat completion requests (streaming and non-streaming)."""
+    if not request_body.tools:
+        last_user_text = next(
+            (
+                message.content
+                for message in reversed(request_body.messages)
+                if message.role == "user" and message.content
+            ),
+            "",
+        )
+        if reply := igris_update_status_reply(last_user_text):
+            return _direct_chat_reply(
+                request_body.model, reply, stream=request_body.stream
+            )
+
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
-    auto_route_header = (request.headers.get("x-igris-auto-route") or "").strip().lower()
-    if model.strip().lower() in ("", "auto") or auto_route_header in ("1", "true", "yes"):
+    auto_route_header = (
+        (request.headers.get("x-igris-auto-route") or "").strip().lower()
+    )
+    if model.strip().lower() in ("", "auto") or auto_route_header in (
+        "1",
+        "true",
+        "yes",
+    ):
         query_for_route = ""
         for m in reversed(request_body.messages):
             if m.role == "user" and m.content:
@@ -369,8 +401,14 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
 
                 client_host = request.client.host if request.client else ""
                 url_host = request.url.hostname or ""
-                is_local = client_host in {"127.0.0.1", "::1", "localhost"} and url_host in {"127.0.0.1", "::1", "localhost"}
-                sec_fetch = (request.headers.get("sec-fetch-site") or "").strip().lower()
+                is_local = client_host in {
+                    "127.0.0.1",
+                    "::1",
+                    "localhost",
+                } and url_host in {"127.0.0.1", "::1", "localhost"}
+                sec_fetch = (
+                    (request.headers.get("sec-fetch-site") or "").strip().lower()
+                )
                 origin = request.headers.get("origin")
                 trusted_origin = origin is None or bool(
                     re.fullmatch(
@@ -378,7 +416,14 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                         origin.strip().lower(),
                     )
                 )
-                allow_mut = is_local and trusted_origin and (not sec_fetch or sec_fetch in {"same-origin", "same-site", "none"})
+                allow_mut = (
+                    is_local
+                    and trusted_origin
+                    and (
+                        not sec_fetch
+                        or sec_fetch in {"same-origin", "same-site", "none"}
+                    )
+                )
                 remember = _REMEMBER_FACT.fullmatch(last_user_text.strip())
                 if remember:
                     memory = getattr(request.app.state, "memory_service", None)
@@ -388,12 +433,20 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                         reply = "Saved memory is disabled or unavailable."
                     else:
                         try:
-                            saved = await asyncio.to_thread(memory.remember_fact, remember[1].lstrip(": "))
-                            reply = "Saved to memory." if saved else "That fact is already saved."
+                            saved = await asyncio.to_thread(
+                                memory.remember_fact, remember[1].lstrip(": ")
+                            )
+                            reply = (
+                                "Saved to memory."
+                                if saved
+                                else "That fact is already saved."
+                            )
                         except ValueError as exc:
                             reply = str(exc)
                         except Exception:
-                            logging.getLogger("igris.server").warning("Could not persist explicit memory", exc_info=True)
+                            logging.getLogger("igris.server").warning(
+                                "Could not persist explicit memory", exc_info=True
+                            )
                             reply = "I couldn't verify that the memory was saved."
                     return _direct_chat_reply(model, reply, stream=request_body.stream)
                 if is_local:
@@ -406,11 +459,31 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     if job_mgr is None:
                         job_mgr = JobManager(
                             broadcast_fn=broadcast_task_event,
-                            notify_fn=svc.publish_script_result_notification if svc is not None else None,
+                            notify_fn=svc.publish_script_result_notification
+                            if svc is not None
+                            else None,
                         )
                         request.app.state.job_manager = job_mgr
-                    approvals = svc.approvals if svc is not None else getattr(request.app.state, "task_approval_store", None)
-                    cfg_allowed = list(getattr(getattr(request.app.state, "config", None), "security", None).allowed_dirs or []) if getattr(getattr(request.app.state, "config", None), "security", None) is not None else None
+                    approvals = (
+                        svc.approvals
+                        if svc is not None
+                        else getattr(request.app.state, "task_approval_store", None)
+                    )
+                    cfg_allowed = (
+                        list(
+                            getattr(
+                                getattr(request.app.state, "config", None),
+                                "security",
+                                None,
+                            ).allowed_dirs
+                            or []
+                        )
+                        if getattr(
+                            getattr(request.app.state, "config", None), "security", None
+                        )
+                        is not None
+                        else None
+                    )
                     direct = await asyncio.to_thread(
                         handle_direct_command,
                         last_user_text,
@@ -418,15 +491,23 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                         job_manager=job_mgr,
                         approval_store=approvals,
                         allowed_dirs=cfg_allowed or None,
-                        publish_script_fn=svc.publish_script_result_notification if svc is not None else None,
-                        publish_app_update_fn=svc.publish_app_update_notification if svc is not None else None,
+                        publish_script_fn=svc.publish_script_result_notification
+                        if svc is not None
+                        else None,
+                        publish_app_update_fn=svc.publish_app_update_notification
+                        if svc is not None
+                        else None,
                         allow_mutation=allow_mut,
                         async_jobs=True,
                     )
                     if direct.get("handled") and direct.get("reply"):
-                        return _direct_chat_reply(model, str(direct["reply"]), stream=request_body.stream)
+                        return _direct_chat_reply(
+                            model, str(direct["reply"]), stream=request_body.stream
+                        )
             except Exception:
-                logging.getLogger("igris.server").debug("Direct command interception failed", exc_info=True)
+                logging.getLogger("igris.server").debug(
+                    "Direct command interception failed", exc_info=True
+                )
 
     if request_body.stream:
         # When the client passes `tools`, stream the model's raw
@@ -1576,7 +1657,11 @@ async def savings(request: Request, since: float | None = None):
 
     config = getattr(request.app.state, "config", None)
     configured_path = getattr(getattr(config, "telemetry", None), "db_path", None)
-    db_path = Path(configured_path).expanduser() if configured_path else (get_config_dir() / "telemetry.db")
+    db_path = (
+        Path(configured_path).expanduser()
+        if configured_path
+        else (get_config_dir() / "telemetry.db")
+    )
     if not db_path.exists():
         empty = compute_savings(0, 0, 0)
         return savings_to_dict(empty)
@@ -1735,7 +1820,9 @@ async def plan_routing(req: RoutingPlanRequest, request: Request):
 
     from igris.learning.routing.task_router import plan_task_route
 
-    available = req.models if req.models is not None else await _available_chat_models(request)
+    available = (
+        req.models if req.models is not None else await _available_chat_models(request)
+    )
     default_model = req.default_model or getattr(request.app.state, "model", "") or ""
     plan = plan_task_route(
         req.query,

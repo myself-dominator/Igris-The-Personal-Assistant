@@ -1,13 +1,7 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { lazy, useEffect, useState, useCallback, useRef } from 'react';
 import { Routes, Route } from 'react-router';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { GetStartedPage } from './pages/GetStartedPage';
-import { AgentsPage } from './pages/AgentsPage';
-import { DataSourcesPage } from './pages/DataSourcesPage';
-import { LogsPage } from './pages/LogsPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { Toaster } from './components/ui/sonner';
@@ -16,6 +10,13 @@ import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } fr
 import { OptInModal } from './components/OptInModal';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then(module => ({ default: module.DashboardPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then(module => ({ default: module.SettingsPage })));
+const GetStartedPage = lazy(() => import('./pages/GetStartedPage').then(module => ({ default: module.GetStartedPage })));
+const AgentsPage = lazy(() => import('./pages/AgentsPage').then(module => ({ default: module.AgentsPage })));
+const DataSourcesPage = lazy(() => import('./pages/DataSourcesPage').then(module => ({ default: module.DataSourcesPage })));
+const LogsPage = lazy(() => import('./pages/LogsPage').then(module => ({ default: module.LogsPage })));
 
 export default function App() {
   const [setupDone, setSetupDone] = useState(!isTauri());
@@ -43,6 +44,7 @@ export default function App() {
   const optInModalOpen = useAppStore((s) => s.optInModalOpen);
   const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
   const savings = useAppStore((s) => s.savings);
+  const syncHistory = useAppStore((s) => s.syncConversations);
 
   // Igris uses a dark-only theme regardless of persisted legacy settings or OS preference.
   useEffect(() => {
@@ -59,6 +61,22 @@ export default function App() {
     const interval = setInterval(importOverlay, 5000);
     return () => clearInterval(interval);
   }, [importOverlay]);
+
+  useEffect(() => {
+    if (!setupDone) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void syncHistory();
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const interval = window.setInterval(refresh, 5000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(interval);
+    };
+  }, [setupDone, syncHistory]);
 
   // Wait for desktop setup so a startup request cannot clear the models
   // SetupScreen loaded before handing off to chat.

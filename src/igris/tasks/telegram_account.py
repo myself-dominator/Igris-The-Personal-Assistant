@@ -76,7 +76,9 @@ _API_HASH_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 
 _ERROR_MESSAGES: dict[str, str] = {
     "telethon_not_installed": "Optional dependency 'telethon' is not installed.",
-    "not_configured": "Personal Telegram account session or API credentials are not configured.",
+    "not_configured": (
+        "Personal Telegram account session or API credentials are not configured."
+    ),
     "invalid_credentials": "Configured Telegram API credentials are invalid.",
     "insecure_permissions": "Local Telegram account files have insecure permissions.",
     "unsafe_path": "Local Telegram account storage path is unsafe.",
@@ -84,20 +86,46 @@ _ERROR_MESSAGES: dict[str, str] = {
     "session_unavailable": "Local Telegram account session could not be opened.",
     "target_not_found": "Requested Telegram target could not be resolved.",
     "target_inaccessible": "Requested Telegram target is not accessible.",
-    "target_type_mismatch": "Resolved Telegram entity does not match the requested kind.",
-    "target_identity_mismatch": "Resolved Telegram entity does not match the requested identifier.",
+    "target_type_mismatch": (
+        "Resolved Telegram entity does not match the requested kind."
+    ),
+    "target_identity_mismatch": (
+        "Resolved Telegram entity does not match the requested identifier."
+    ),
     "rate_limited": "Telegram rate limit reached.",
-    "network_error": "Telegram API request failed due to a connection or timeout error.",
+    "network_error": (
+        "Telegram API request failed due to a connection or timeout error."
+    ),
     "rpc_error": "Telegram API rejected the request.",
     "login_failed": "Interactive Telegram login did not complete.",
     "login_cancelled": "Interactive Telegram login was cancelled.",
-    "invalid_login_phone": "Enter the phone number on your Telegram account in international format, including the country code.",
-    "login_phone_unavailable": "Telegram could not use that phone number. Check that it belongs to an existing Telegram account.",
-    "login_code_not_sent": "Telegram did not issue a login code. Check the account number and try the login command again.",
-    "login_code_invalid": "Telegram rejected the login code. Run the login command again and use the newest code.",
-    "login_code_expired": "The Telegram login code expired. Run the login command again for a fresh code.",
-    "login_password_invalid": "Telegram rejected the two-step verification password. Run the login command again.",
-    "login_redirect_failed": "Telegram redirected sign-in repeatedly. Wait briefly and run the login command again.",
+    "invalid_login_phone": (
+        "Enter the phone number on your Telegram account in international format, "
+        "including the country code."
+    ),
+    "login_phone_unavailable": (
+        "Telegram could not use that phone number. Check that it belongs to an "
+        "existing Telegram account."
+    ),
+    "login_code_not_sent": (
+        "Telegram did not issue a login code. Check the account number and try the "
+        "login command again."
+    ),
+    "login_code_invalid": (
+        "Telegram rejected the login code. Run the login command again and use the "
+        "newest code."
+    ),
+    "login_code_expired": (
+        "The Telegram login code expired. Run the login command again for a fresh code."
+    ),
+    "login_password_invalid": (
+        "Telegram rejected the two-step verification password. Run the login command "
+        "again."
+    ),
+    "login_redirect_failed": (
+        "Telegram redirected sign-in repeatedly. Wait briefly and run the login "
+        "command again."
+    ),
     "unexpected_error": "Unexpected Telegram account error.",
 }
 
@@ -106,10 +134,18 @@ _LOGIN_RPC_ERRORS = {
     "invalid_login_phone": ("PhoneNumberInvalidError",),
     "login_phone_unavailable": ("PhoneNumberUnoccupiedError", "PhoneNumberBannedError"),
     "login_code_invalid": ("PhoneCodeInvalidError", "PhoneCodeEmptyError"),
-    "login_code_expired": ("PhoneCodeExpiredError", "PhoneCodeHashEmptyError", "AuthRestartError"),
+    "login_code_expired": (
+        "PhoneCodeExpiredError",
+        "PhoneCodeHashEmptyError",
+        "AuthRestartError",
+    ),
     "login_password_invalid": ("PasswordHashInvalidError",),
     "rate_limited": ("PhoneNumberFloodError", "PhonePasswordFloodError"),
-    "login_redirect_failed": ("PhoneMigrateError", "NetworkMigrateError", "UserMigrateError"),
+    "login_redirect_failed": (
+        "PhoneMigrateError",
+        "NetworkMigrateError",
+        "UserMigrateError",
+    ),
 }
 
 
@@ -125,7 +161,9 @@ class TelegramAccountError(RuntimeError):
     ) -> None:
         self.code = code
         self.retry_after_seconds = retry_after_seconds
-        super().__init__(message or _ERROR_MESSAGES.get(code, _ERROR_MESSAGES["unexpected_error"]))
+        super().__init__(
+            message or _ERROR_MESSAGES.get(code, _ERROR_MESSAGES["unexpected_error"])
+        )
 
 
 @dataclass(frozen=True)
@@ -157,7 +195,10 @@ def _credentials_path() -> Path:
 
 
 def _sidecar_paths(session_path: Path) -> tuple[Path, ...]:
-    return tuple(session_path.with_name(session_path.name + suffix) for suffix in _SQLITE_SIDECAR_SUFFIXES)
+    return tuple(
+        session_path.with_name(session_path.name + suffix)
+        for suffix in _SQLITE_SIDECAR_SUFFIXES
+    )
 
 
 def _is_positive_int(value: Any) -> bool:
@@ -409,7 +450,9 @@ def _iter_active_usernames(entity: Any) -> Iterable[str]:
 
 
 def _entity_matches_username(entity: Any, expected_lower: str) -> bool:
-    return any(uname.casefold() == expected_lower for uname in _iter_active_usernames(entity))
+    return any(
+        uname.casefold() == expected_lower for uname in _iter_active_usernames(entity)
+    )
 
 
 def _public_channel_username(entity: Any) -> str:
@@ -445,7 +488,9 @@ def _sanitize_exception(
             if wait_seconds is not None
             else _ERROR_MESSAGES["rate_limited"]
         )
-        return TelegramAccountError("rate_limited", message, retry_after_seconds=wait_seconds)
+        return TelegramAccountError(
+            "rate_limited", message, retry_after_seconds=wait_seconds
+        )
 
     private_types = _error_types(errors_mod, "ChannelPrivateError")
     if private_types and isinstance(exc, private_types):
@@ -507,14 +552,20 @@ def _sanitize_exception(
 
 
 def _build_client(
-    api: _TelethonAPI, session_path: Path, api_id: int, api_hash: str, *, login: bool = False
+    api: _TelethonAPI,
+    session_path: Path,
+    api_id: int,
+    api_hash: str,
+    *,
+    login: bool = False,
 ) -> Any:
     return api.client_cls(
         str(session_path),
         api_id,
         api_hash,
         connection_retries=0,
-        # The sign-in RPC may need to be sent again after Telegram moves it to another DC.
+        # The sign-in RPC may need to be sent again after Telegram moves it to another
+        # DC.
         request_retries=2 if login else 0,
         raise_last_call_error=login,
         retry_delay=0,
@@ -547,7 +598,9 @@ def _resolve_lookup_ref(validated: _ValidatedTarget, tl_types: Any) -> Any:
         return validated.lookup
     if validated.kind == KIND_CHANNEL:
         peer_cls = getattr(tl_types, "PeerChannel", None)
-        return peer_cls(validated.numeric_id) if callable(peer_cls) else validated.lookup
+        return (
+            peer_cls(validated.numeric_id) if callable(peer_cls) else validated.lookup
+        )
     peer_cls = getattr(tl_types, "PeerUser", None)
     return peer_cls(validated.numeric_id) if callable(peer_cls) else validated.lookup
 
@@ -560,7 +613,9 @@ def _validate_and_build_peer(
     if validated.kind == KIND_CHANNEL:
         if not isinstance(entity, tl_types.Channel):
             raise TelegramAccountError("target_type_mismatch")
-        if not bool(getattr(entity, "broadcast", False)) or bool(getattr(entity, "megagroup", False)):
+        if not bool(getattr(entity, "broadcast", False)) or bool(
+            getattr(entity, "megagroup", False)
+        ):
             raise TelegramAccountError("target_type_mismatch")
         if bool(getattr(entity, "min", False)):
             raise TelegramAccountError("target_identity_mismatch")
@@ -571,7 +626,9 @@ def _validate_and_build_peer(
         if validated.is_numeric:
             if channel_id != validated.numeric_id:
                 raise TelegramAccountError("target_identity_mismatch")
-        elif validated.username is None or not _entity_matches_username(entity, validated.username):
+        elif validated.username is None or not _entity_matches_username(
+            entity, validated.username
+        ):
             raise TelegramAccountError("target_identity_mismatch")
 
         access_hash = getattr(entity, "access_hash", None)
@@ -595,7 +652,9 @@ def _validate_and_build_peer(
     if validated.is_numeric:
         if user_id != validated.numeric_id:
             raise TelegramAccountError("target_identity_mismatch")
-    elif validated.username is None or not _entity_matches_username(entity, validated.username):
+    elif validated.username is None or not _entity_matches_username(
+        entity, validated.username
+    ):
         raise TelegramAccountError("target_identity_mismatch")
 
     access_hash = getattr(entity, "access_hash", None)
@@ -665,7 +724,9 @@ def _extract_activity(
         if stable_id not in results_by_id:
             results_by_id[stable_id] = (stable_id, original_date, url)
 
-    return sorted(results_by_id.values(), key=lambda item: (item[1], item[0]), reverse=True)
+    return sorted(
+        results_by_id.values(), key=lambda item: (item[1], item[0]), reverse=True
+    )
 
 
 def _check_session_paths_for_fetch() -> Path:
@@ -716,9 +777,13 @@ async def fetch_telegram_activity(
 
         lookup_ref = _resolve_lookup_ref(validated, api.types)
         entity = await client.get_entity(lookup_ref)
-        entity_id, peer, public_username = _validate_and_build_peer(entity, validated, api.types)
+        entity_id, peer, public_username = _validate_and_build_peer(
+            entity, validated, api.types
+        )
         messages = await client.get_messages(peer, limit=checked_limit)
-        return _extract_activity(messages, validated, entity_id, public_username, api.types)
+        return _extract_activity(
+            messages, validated, entity_id, public_username, api.types
+        )
     except asyncio.CancelledError:
         raise
     except TelegramAccountError:
@@ -894,7 +959,9 @@ async def interactive_login(
     """
     if input_fn is None and secret_input_fn is None:
         if not sys.stdin or not sys.stdin.isatty():
-            raise TelegramAccountError("login_failed", "Interactive Telegram login requires a TTY.")
+            raise TelegramAccountError(
+                "login_failed", "Interactive Telegram login requires a TTY."
+            )
 
     prompt_plain = input_fn or input
     prompt_secret = secret_input_fn or getpass.getpass
@@ -925,11 +992,19 @@ async def interactive_login(
             api_id = _parse_api_id(env_id)
             api_hash = _parse_api_hash(env_hash)
         else:
-            api_id = _parse_api_id(_prompt_non_empty(prompt_plain, "Telegram API ID: ", max_len=32))
-            api_hash = _parse_api_hash(_prompt_non_empty(prompt_secret, "Telegram API hash: ", max_len=64))
+            api_id = _parse_api_id(
+                _prompt_non_empty(prompt_plain, "Telegram API ID: ", max_len=32)
+            )
+            api_hash = _parse_api_hash(
+                _prompt_non_empty(prompt_secret, "Telegram API hash: ", max_len=64)
+            )
 
         phone = _login_phone(
-            _prompt_non_empty(prompt_plain, "Telegram phone number (e.g. +91 followed by your number): ", max_len=32)
+            _prompt_non_empty(
+                prompt_plain,
+                "Telegram phone number (e.g. +91 followed by your number): ",
+                max_len=32,
+            )
         )
     except (KeyboardInterrupt, EOFError):
         raise TelegramAccountError("login_cancelled") from None
@@ -952,7 +1027,9 @@ async def interactive_login(
 
         login_step = "verify_code"
         try:
-            await client.sign_in(phone=phone, code=code, phone_code_hash=phone_code_hash)
+            await client.sign_in(
+                phone=phone, code=code, phone_code_hash=phone_code_hash
+            )
         except Exception as exc:
             if password_needed_types and isinstance(exc, password_needed_types):
                 login_step = "verify_password"
@@ -997,11 +1074,17 @@ async def interactive_login(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m igris.tasks.telegram_account",
-        description="Manage the authorized personal Telegram account session for Igris.",
+        description=(
+            "Manage the authorized personal Telegram account session for Igris."
+        ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("login", help="Create or replace the authorized local Telegram session.")
-    subparsers.add_parser("status", help="Report local Telegram session availability without secrets.")
+    subparsers.add_parser(
+        "login", help="Create or replace the authorized local Telegram session."
+    )
+    subparsers.add_parser(
+        "status", help="Report local Telegram session availability without secrets."
+    )
 
     args = parser.parse_args(argv)
     if args.command == "status":

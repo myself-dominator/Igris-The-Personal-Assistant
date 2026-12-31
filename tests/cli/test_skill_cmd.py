@@ -245,9 +245,7 @@ class TestSkillSyncCommand:
             ),
         ]
         with (
-            patch(
-                "igris.cli.skill_cmd._get_resolver", return_value=FakeResolver()
-            ),
+            patch("igris.cli.skill_cmd._get_resolver", return_value=FakeResolver()),
             patch.object(SkillImporter, "import_skill", side_effect=results),
         ):
             result = CliRunner().invoke(cli, ["skill", "sync", "hermes"])
