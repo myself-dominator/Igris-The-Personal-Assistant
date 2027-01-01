@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { invoke } from '@tauri-apps/api/core';
 
 export const DEFAULT_VOICE_SHORTCUT = 'Ctrl+Alt+I';
 
@@ -23,3 +24,11 @@ export function voiceShortcutForEvent(event: KeyboardEvent): string | null {
 }
 
 export const useVoiceShortcutRequest = create<{ pending: boolean }>(() => ({ pending: false }));
+
+let registration = Promise.resolve();
+
+export function configureNativeVoiceShortcut(shortcut: string): Promise<void> {
+  const pending = registration.then(() => invoke<void>('configure_voice_shortcut', { shortcut }));
+  registration = pending.catch(() => {});
+  return pending;
+}

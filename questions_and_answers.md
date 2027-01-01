@@ -680,3 +680,24 @@ The Gmail Trash test now exercises the full approval flow with a synthetic
 mailbox and index. It checks that an approval cannot be replayed and that
 the indexed copy is removed after a successful move to Trash. Live Gmail
 authorization and Trash still require verification.
+
+## How do I refresh Igris or use its voice shortcut?
+
+Press `Ctrl+Alt+I` to open voice input. Enable **Speech-to-Text** in
+**Settings → Speech** before speaking. If another app owns the shortcut,
+change it under **Voice command shortcut**. Select **Refresh view** in the
+header, or press `F5` or `Ctrl+R`, to refresh the current desktop page
+while Igris and its backend remain running.
+
+## How do I start the Windows backend only when I open Igris?
+
+From the Igris checkout, run `.\deploy\windows\igris-startup.ps1 desktop`.
+It disables prior Igris sign-in tasks and saves Startup shortcuts under
+`%LOCALAPPDATA%\Igris\startup-backup`. After the next sign-in, open **Igris**
+from Start and finish setup if prompted. The backend runs without a
+console window. Igris and its managed backend stay available in the tray
+until you choose **Quit Igris**.
+
+The PowerShell migration was tested against simulated tasks and a Startup
+shortcut, including a second run. This session could not access the live
+Task Scheduler, so the change still needs to be applied on the PC.

@@ -738,3 +738,22 @@ The [desktop updater guide](docs/desktop-auto-update.md) explains manual updates
 - The first Python CI run exposed an invalid context-manager mock in the
   Gmail Trash test. The fixture now uses a context-manager mock so the test
   can verify that approval runs once and removes the indexed copy.
+
+## Build 1.27.33.9
+
+- The Windows app appears as **Igris**. `Ctrl+Alt+I` brings the app forward
+  and opens voice input. It uses the saved shortcut and honors the
+  speech-to-text setting. When global registration is unavailable, Igris
+  can still handle the shortcut while its own window has focus.
+- **Refresh view**, `F5`, and `Ctrl+R` refresh the visible desktop page. The
+  native app and backend stay running, and the chat composer and active
+  reply stay mounted.
+- The Windows source installer registers a sign-in backend only with
+  `-Service`. For an existing desktop setup, run
+  `deploy/windows/igris-startup.ps1 desktop` from PowerShell to disable old
+  Igris sign-in tasks and back up Startup shortcuts. The managed backend
+  starts with Igris without a console window.
+- Local frontend tests, the Windows Rust tests and a synthetic PowerShell
+  startup migration passed. The live hotkey and Task Scheduler changes
+  need verification on the installed app. Auto-updates require a signed
+  stable desktop installer with the update feed configured.

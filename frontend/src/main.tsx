@@ -18,7 +18,7 @@ applyTheme();
 
 const root = document.getElementById('root')!;
 if (!isTauri() && !import.meta.env.DEV) {
-  root.textContent = 'Open Igris Desktop from your application menu.';
+  root.textContent = 'Open Igris from your application menu.';
 } else {
   void initApiBase().finally(() => createRoot(root).render(
     <StrictMode>

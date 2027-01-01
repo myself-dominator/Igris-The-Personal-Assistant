@@ -1321,7 +1321,7 @@ export function PersonalNotifications() {
                 </span>
                 <span>Desktop alerts</span>
               </button>
-              <span className="text-[10px] font-medium">Igris Desktop</span>
+              <span className="text-[10px] font-medium">Igris</span>
             </div>
           )}
         </div>

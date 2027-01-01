@@ -31,8 +31,8 @@
       .\install.ps1 -SkipService
 
     Flags (when running the file directly):
-      -SkipService    Don't prompt for / install the scheduled task.
-      -Service        Install the scheduled task without prompting.
+      -SkipService    Keep startup managed by the desktop app (the default).
+      -Service        Register the separate backend-only sign-in task.
       -Force          Re-run all steps even if already done.
 
     Under `irm | iex` the param block is unreachable (Invoke-Expression
@@ -62,8 +62,9 @@ $ErrorActionPreference = 'Stop'
 # Env-var fallback for the `irm | iex` path, where the param block is
 # unreachable (see header comment). Any explicit -switch wins; env vars
 # only fill in the gaps.
-if (-not $SkipService -and $env:IGRIS_SKIP_SERVICE) { $SkipService = $true }
-if (-not $Service     -and $env:IGRIS_SERVICE)      { $Service     = $true }
+if (-not $Service -and -not $SkipService -and -not $env:IGRIS_SKIP_SERVICE -and $env:IGRIS_SERVICE) {
+    $Service = $true
+}
 if (-not $Force       -and $env:IGRIS_FORCE)        { $Force       = $true }
 
 # ---------------------------------------------------------------------------
@@ -533,50 +534,14 @@ Write-Ok "jarvis shim installed at $shimPath"
 # 10. Optional: register the scheduled-task service
 # ---------------------------------------------------------------------------
 
-$serviceScript = Join-Path $srcDir 'deploy\windows\igris-service.ps1'
-$shouldInstallService = $false
-
-# Pre-check admin if the user wants the service - Register-ScheduledTask
-# requires elevation. We do this before the prompt so we don't ask "do
-# you want the service?" only to fail with Access Denied after they say
-# yes.
-$isAdmin = ([Security.Principal.WindowsPrincipal] `
-    [Security.Principal.WindowsIdentity]::GetCurrent()
-).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-
-if ($Service -and -not $isAdmin) {
-    Write-Fail "-Service was requested, but this PowerShell is not elevated. Register-ScheduledTask needs admin rights - re-run from an elevated PowerShell, or drop -Service."
-}
 if ($Service) {
-    $shouldInstallService = $true
-} elseif ($SkipService) {
-    $shouldInstallService = $false
-} elseif (-not $isAdmin) {
-    # Default to skip-with-explanation when we can't elevate, rather
-    # than prompting and then failing at Register-ScheduledTask.
-    Write-Warn2 "Skipping scheduled-task setup - this PowerShell is not elevated."
-    Write-Warn2 "  Register-ScheduledTask requires admin. To install the service later:"
-    Write-Warn2 "    Right-click PowerShell -> Run as administrator, then run:"
-    Write-Warn2 "    powershell -ExecutionPolicy Bypass -File `"$serviceScript`" install"
-} else {
-    # Interactive prompt only when there's a real user at the keyboard
-    # AND stdin isn't piped. [Environment]::UserInteractive is the
-    # canonical PowerShell idiom for "is this a user session" (false for
-    # services, scheduled tasks, etc); we additionally guard against the
-    # `irm | iex` case where stdin is redirected.
-    $isInteractive = [Environment]::UserInteractive `
-        -and -not [System.Console]::IsInputRedirected
-    if ($isInteractive) {
-        $reply = Read-Host "Register Igris as a Windows scheduled task (auto-start at logon, loopback only)? [y/N]"
-        $shouldInstallService = ($reply -match '^[yY]')
-    } else {
-        Write-Warn2 "Non-interactive install - skipping scheduled-task setup."
-        Write-Warn2 "To register the service later, run (from an elevated PowerShell):"
-        Write-Warn2 "  powershell -ExecutionPolicy Bypass -File `"$serviceScript`" install"
+    $isAdmin = ([Security.Principal.WindowsPrincipal] `
+        [Security.Principal.WindowsIdentity]::GetCurrent()
+    ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) {
+        Write-Fail "-Service was requested, but this PowerShell is not elevated. Register-ScheduledTask needs admin rights - re-run from an elevated PowerShell, or drop -Service."
     }
-}
-
-if ($shouldInstallService) {
+    $serviceScript = Join-Path $srcDir 'deploy\windows\igris-service.ps1'
     if (-not (Test-Path $serviceScript)) {
         Write-Fail "Service script not found at $serviceScript (the clone may be missing files; try -Force)."
     }
@@ -585,7 +550,7 @@ if ($shouldInstallService) {
     if ($LASTEXITCODE -ne 0) {
         Write-Fail "Scheduled task setup failed."
     }
-    Write-Ok "Scheduled task 'Igris' registered (loopback default)."
+    Write-Ok "Scheduled task 'Igris API' registered (loopback default)."
 }
 
 # ---------------------------------------------------------------------------
