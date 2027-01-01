@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import socket
 import stat
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -174,6 +174,14 @@ def test_sync_filters_by_since(connector):
 def test_disconnect(connector):
     connector.disconnect()
     assert connector.is_connected() is False
+
+
+def test_sync_respects_the_feed_offset_and_an_aware_cutoff(connector):
+    feed = _SAMPLE_RSS.replace("GMT</pubDate>", "+0200</pubDate>")
+    with patch("igris.connectors.news_rss._fetch_feed", return_value=feed):
+        docs = list(connector.sync(since=datetime(2026, 4, 1, 9, tzinfo=timezone.utc)))
+
+    assert [doc.title for doc in docs] == ["Article Two", "Article Three"]
 
 
 def test_configure_rejects_private_network_feed(tmp_path):

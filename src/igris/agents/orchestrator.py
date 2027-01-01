@@ -215,7 +215,7 @@ class OrchestratorAgent(ToolUsingAgent):
             if self._loop_guard:
                 messages = self._loop_guard.compress_context(messages)
 
-            result = self._generate(messages)
+            result = self._generate(messages, max_tokens=kwargs.get("max_tokens"))
             content = result.get("content", "")
 
             parsed = self._parse_structured_response(content)
@@ -429,6 +429,10 @@ class OrchestratorAgent(ToolUsingAgent):
 
         # Get OpenAI-format tool definitions
         openai_tools = self._executor.get_openai_tools() if self._tools else []
+        max_tokens = kwargs.get("max_tokens")
+        gen_kwargs: dict[str, Any] = {"max_tokens": max_tokens}
+        if openai_tools:
+            gen_kwargs["tools"] = openai_tools
 
         all_tool_results: list[ToolResult] = []
         turns = 0
@@ -440,11 +444,6 @@ class OrchestratorAgent(ToolUsingAgent):
 
             if self._loop_guard:
                 messages = self._loop_guard.compress_context(messages)
-
-            # Build generate kwargs
-            gen_kwargs: dict[str, Any] = {}
-            if openai_tools:
-                gen_kwargs["tools"] = openai_tools
 
             result = self._generate(messages, **gen_kwargs)
 
@@ -458,7 +457,8 @@ class OrchestratorAgent(ToolUsingAgent):
 
             # No tool calls -> check continuation, then final answer
             if not raw_tool_calls:
-                content = self._check_continuation(result, messages)
+                if max_tokens is None:
+                    content = self._check_continuation(result, messages)
                 content = self._strip_think_tags(content)
                 self._emit_turn_end(turns=turns, content_length=len(content))
                 return AgentResult(

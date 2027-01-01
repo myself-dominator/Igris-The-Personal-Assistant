@@ -1,10 +1,12 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { create } from 'zustand';
 import { transcribeAudio, fetchSpeechHealth } from '../lib/api';
+import { useAppStore } from '../lib/store';
 import { startStreamAnalyser, stopVoiceAnalyser } from '../lib/voice-level';
 
 export type SpeechState = 'idle' | 'recording' | 'transcribing';
 const TRANSCRIPTION_TIMEOUT_MS = 30_000;
+const MODEL_LOAD_TIMEOUT_MS = 190_000;
 
 export const useSpeechStatusStore = create<{ state: SpeechState }>(() => ({
   state: 'idle',
@@ -43,7 +45,14 @@ export function useSpeech() {
 
     starting.current = true;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: { ideal: 1 },
+          echoCancellation: { ideal: true },
+          noiseSuppression: { ideal: true },
+          autoGainControl: { ideal: true },
+        },
+      });
       if (!mounted.current) {
         stream.getTracks().forEach((track) => track.stop());
         return false;
@@ -107,17 +116,13 @@ export function useSpeech() {
         const controller = new AbortController();
         transcription.current = controller;
         setState('transcribing');
+        const model = useAppStore.getState().settings.transcriptionModel;
         const timeout = window.setTimeout(() => controller.abort(new DOMException(
           'Transcription timed out. Try a shorter recording.', 'TimeoutError',
-        )), TRANSCRIPTION_TIMEOUT_MS);
-        const cancelled = new Promise<never>((_, rejectCancel) => {
-          controller.signal.addEventListener('abort', () => rejectCancel(controller.signal.reason), { once: true });
-        });
+        )), model ? MODEL_LOAD_TIMEOUT_MS : TRANSCRIPTION_TIMEOUT_MS);
         try {
           const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-          const result = await Promise.race([
-            cancelled, transcribeAudio(blob, `recording.${extension}`, { signal: controller.signal }),
-          ]);
+          const result = await transcribeAudio(blob, `recording.${extension}`, { model, signal: controller.signal });
           resolve(result.text);
         } catch (err) {
           const cause = controller.signal.aborted ? controller.signal.reason : err;

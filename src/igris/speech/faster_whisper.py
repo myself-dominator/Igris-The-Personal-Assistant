@@ -31,6 +31,7 @@ class FasterWhisperBackend(SpeechBackend):
     backend_id = "faster-whisper"
     supports_hotwords = True
     supports_fast_transcription = True
+    selectable_models = ("tiny", "base", "small", "medium", "large-v3")
 
     def __init__(
         self,
@@ -42,6 +43,8 @@ class FasterWhisperBackend(SpeechBackend):
         self._device = device
         self._compute_type = compute_type
         self._model: Optional[WhisperModel] = None
+        self.loaded_model: Optional[str] = None
+        self._transcribe_parameters: set[str] = set()
         self._last_error: Optional[str] = None
         self._inference_lock = threading.Lock()
 
@@ -81,9 +84,14 @@ class FasterWhisperBackend(SpeechBackend):
         )
         return fallback
 
-    def _ensure_model(self) -> WhisperModel:
+    @property
+    def default_model(self) -> str:
+        return self._model_size
+
+    def _ensure_model(self, model_size: Optional[str] = None) -> WhisperModel:
         """Lazy-load the Whisper model on first use."""
-        if self._model is None:
+        requested = model_size or self._model_size
+        if self._model is None or self.loaded_model != requested:
             if WhisperModel is None:
                 self._last_error = (
                     "faster-whisper is not installed. "
@@ -91,23 +99,33 @@ class FasterWhisperBackend(SpeechBackend):
                 )
                 raise ImportError(self._last_error)
             compute_type = self._resolve_compute_type()
-            self._model = WhisperModel(
-                self._model_size,
+            # Release the previous model before loading another one. Keeping
+            # both resident can exhaust memory during an otherwise valid switch.
+            self._model, self.loaded_model = None, None
+            model = WhisperModel(
+                requested,
                 device=self._device,
                 compute_type=compute_type,
             )
+            self._transcribe_parameters = set(signature(model.transcribe).parameters)
+            self._model, self.loaded_model = model, requested
         self._last_error = None
         return self._model
 
     def _transcribe_audio(
-        self, audio: bytes, language: Optional[str], hotwords: Optional[str], fast: bool
+        self,
+        audio: bytes,
+        language: Optional[str],
+        hotwords: Optional[str],
+        fast: bool,
+        model_size: Optional[str],
     ):
         with self._inference_lock:
             for attempt in range(2):
                 try:
-                    model = self._ensure_model()
+                    model = self._ensure_model(model_size)
                     kwargs = {"language": language} if language else {}
-                    parameters = signature(model.transcribe).parameters
+                    parameters = self._transcribe_parameters
                     if fast:
                         # The app favors latency. Batch and CLI callers keep their
                         # existing decoding defaults unless they opt in.
@@ -147,6 +165,7 @@ class FasterWhisperBackend(SpeechBackend):
                             for marker in (
                                 "cublas",
                                 "cudnn",
+                                "cudart",
                                 "cuda driver",
                                 "cuda failed",
                             )
@@ -169,32 +188,30 @@ class FasterWhisperBackend(SpeechBackend):
         language: Optional[str] = None,
         hotwords: Optional[str] = None,
         fast: bool = False,
+        model_size: Optional[str] = None,
     ) -> TranscriptionResult:
         """Transcribe audio bytes using Faster-Whisper."""
         try:
             # PyAV detects the container directly from the uploaded bytes.
             segments_list, info = self._transcribe_audio(
-                audio, language, hotwords, fast
+                audio, language, hotwords, fast, model_size
             )
         except Exception as exc:
             self._last_error = str(exc)
             raise
 
         # Build result
-        text = "".join(seg.text for seg in segments_list).strip()
-        segments = [
-            Segment(
-                text=seg.text.strip(),
-                start=seg.start,
-                end=seg.end,
-                confidence=None,
+        text_parts = []
+        segments = []
+        for segment in segments_list:
+            text_parts.append(segment.text)
+            segments.append(
+                Segment(text=segment.text.strip(), start=segment.start, end=segment.end)
             )
-            for seg in segments_list
-        ]
 
         self._last_error = None
         return TranscriptionResult(
-            text=text,
+            text="".join(text_parts).strip(),
             language=getattr(info, "language", None),
             confidence=getattr(info, "language_probability", None),
             duration_seconds=getattr(info, "duration", 0.0),
@@ -205,7 +222,8 @@ class FasterWhisperBackend(SpeechBackend):
         """Check if model is loaded or loadable."""
         try:
             with self._inference_lock:
-                self._ensure_model()
+                if self._model is None:
+                    self._ensure_model()
             return True
         except Exception as exc:
             self._last_error = str(exc)

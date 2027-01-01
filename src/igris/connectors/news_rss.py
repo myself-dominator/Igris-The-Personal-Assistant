@@ -13,7 +13,7 @@ import json
 import socket
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
@@ -286,6 +286,12 @@ def _parse_pub_date(date_str: str) -> Optional[datetime]:
         return None
 
 
+def _utc_timestamp(value: datetime) -> datetime:
+    if value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 @ConnectorRegistry.register("news_rss")
 class NewsRSSConnector(BaseConnector):
     """Aggregate headlines from configured RSS/Atom feeds."""
@@ -338,6 +344,7 @@ class NewsRSSConnector(BaseConnector):
     ) -> Iterator[Document]:
         """Yield Documents for recent items across all configured feeds."""
         feeds = self._load_config()
+        cutoff = _utc_timestamp(since) if since is not None else None
 
         for feed in feeds:
             feed_name = feed.get("name", "Unknown Feed")
@@ -355,7 +362,11 @@ class NewsRSSConnector(BaseConnector):
                 pub_dt = _parse_pub_date(item["pubDate"])
 
                 # Filter by since if the date is parseable
-                if since and pub_dt and pub_dt.replace(tzinfo=None) < since:
+                if (
+                    cutoff is not None
+                    and pub_dt is not None
+                    and _utc_timestamp(pub_dt) < cutoff
+                ):
                     continue
 
                 title = item["title"] or "Untitled"

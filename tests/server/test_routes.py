@@ -235,6 +235,63 @@ class TestMemoryServiceWiring:
         assert resp.status_code == 200
 
 
+def test_direct_job_lookup_skips_model_discovery_and_memory():
+    engine = _make_engine()
+    app = create_app(engine, "test-model", config=_test_config())
+    app.state.memory_service = MagicMock()
+    app.state.procedure_store = MagicMock()
+    app.state.job_manager = MagicMock()
+    app.state.job_manager.list_jobs.return_value = []
+    engine.list_models.reset_mock()
+
+    with patch(
+        "igris.functions.command_router.handle_direct_command",
+        return_value={"handled": True, "reply": "No background jobs recorded yet."},
+    ) as handle_command:
+        response = TestClient(
+            app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000)
+        ).post(
+            "/v1/chat/completions",
+            json={
+                "model": "auto",
+                "messages": [{"role": "user", "content": "list my jobs"}],
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["model"] == "test-model"
+    assert (
+        response.json()["choices"][0]["message"]["content"]
+        == "No background jobs recorded yet."
+    )
+    handle_command.assert_called_once()
+    engine.list_models.assert_not_called()
+    engine.generate.assert_not_called()
+    app.state.memory_service.list_facts.assert_not_called()
+
+
+def test_orchestrator_respects_explicit_reply_budget_without_continuation():
+    from igris.agents.orchestrator import OrchestratorAgent
+
+    engine = _make_engine()
+    engine.generate.return_value["finish_reason"] = "length"
+    agent = OrchestratorAgent(engine, "test-model", max_tokens=1024)
+    app = create_app(engine, "test-model", agent=agent, config=_test_config())
+    response = TestClient(app).post(
+        "/v1/chat/completions",
+        json={
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "What is a relay?"}],
+            "max_tokens": 192,
+        },
+    )
+
+    assert response.status_code == 200
+    engine.generate.assert_called_once()
+    assert engine.generate.call_args.kwargs["max_tokens"] == 192
+    assert agent._max_tokens == 1024
+
+
 class TestChatCompletions:
     def test_server_agent_cannot_use_default_grant_after_explicit_deny(self):
         from igris.agents.orchestrator import OrchestratorAgent

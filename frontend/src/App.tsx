@@ -29,6 +29,11 @@ export default function App() {
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const syncHistory = useAppStore((s) => s.syncConversations);
   const fontSize = useAppStore((s) => s.settings.fontSize);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const refreshView = useCallback(() => {
+    void syncHistory();
+    setRefreshCount((previous) => previous + 1);
+  }, [syncHistory]);
 
   // Igris uses a dark-only theme regardless of persisted legacy settings or OS preference.
   useEffect(() => {
@@ -73,7 +78,7 @@ export default function App() {
   useEffect(() => {
     if (!setupDone) return;
     let cancelled = false;
-    setModelsLoading(true);
+    if (refreshCount === 0) setModelsLoading(true);
     fetchModels()
       .then((m) => {
         if (!cancelled) setModels(m);
@@ -84,13 +89,13 @@ export default function App() {
         if (!cancelled) setModelsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [setupDone, setModels, setModelsLoading]);
+  }, [setupDone, refreshCount, setModels, setModelsLoading]);
 
   // Fetch server info
   useEffect(() => {
     if (!setupDone) return;
     fetchServerInfo().then(setServerInfo).catch(() => {});
-  }, [setupDone, setServerInfo]);
+  }, [setupDone, refreshCount, setServerInfo]);
 
   // Refresh local usage totals for the dashboard.
   useEffect(() => {
@@ -99,18 +104,19 @@ export default function App() {
     refresh();
     const interval = setInterval(refresh, 30000);
     return () => clearInterval(interval);
-  }, [setupDone, setSavings]);
+  }, [setupDone, refreshCount, setSavings]);
 
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
 
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if (e.defaultPrevented || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
+      if (e.key === 'k') {
         e.preventDefault();
         setCommandPaletteOpen(!commandPaletteOpen);
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'i') {
+      if (e.key === 'i') {
         e.preventDefault();
         toggleSystemPanel();
       }
@@ -128,7 +134,7 @@ export default function App() {
     <>
       <UpdateChecker />
       <Routes>
-        <Route element={<Layout />}>
+        <Route element={<Layout onRefresh={refreshView} refreshCount={refreshCount} />}>
           <Route index element={<ChatPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="settings" element={<SettingsPage />} />

@@ -22,15 +22,15 @@ What it does:
    (override with `$env:IGRIS_INSTALL_ROOT`).
 6. Runs `uv sync --extra desktop --group desktop-native` so the FastAPI server,
    speech backend, and native extension are importable.
-7. Optionally prompts to register a scheduled task that auto-starts the
-   server at logon.
+7. Leaves the backend to the desktop app by default. Use `-Service` for a
+   separate backend-only sign-in task.
 
 Flags (when invoked directly rather than via `irm | iex`):
 
 | Flag | Effect |
 |------|--------|
-| `-Service` | Register the scheduled task without prompting |
-| `-SkipService` | Don't prompt; don't register |
+| `-Service` | Register the backend-only scheduled task |
+| `-SkipService` | Keep app-managed launch (the default) even if service install is set in the environment |
 | `-Force` | Re-run all steps even if already done |
 
 `irm | iex` can't pass `param()` args into a piped script string, so
@@ -48,7 +48,7 @@ The available env vars: `IGRIS_SKIP_SERVICE`, `IGRIS_SERVICE`,
 
 ## Upgrade an existing installation
 
-1. Install Igris Desktop and prepare the updated backend checkout. Run the new `igris --help` before changing the existing startup configuration.
+1. Install Igris and prepare the updated backend checkout. Run the new `igris --help` before changing the existing startup configuration.
 2. Export the existing Windows sign-in task. Stop it, the launcher monitor, the local API, and the frontend before copying state. Keep any custom ports offline as well.
 3. Run the data migration with Python 3.12. Use `--source` and `--destination` if you use custom state paths.
 
@@ -57,15 +57,15 @@ The available env vars: `IGRIS_SKIP_SERVICE`, `IGRIS_SERVICE`,
    ```
 
    The script copies and verifies the backend state without overwriting an existing destination. It keeps the source for rollback. Set `IGRIS_HOME` to the new path if it is customized, and update any separately configured absolute paths.
-4. Register startup from the new checkout with `.\deploy\windows\igris-startup.ps1 install -RegisterOnly`. Add `-OpenDesktop` to launch the installed app at sign-in. Use the recovery monitor or the backend-only service for port 8000.
-5. Open Igris Desktop. Check the API, connected sources, reminders, and voice. Verify sign-in and both scheduled briefing slots before retiring the old task and rollback copy.
+4. From the checkout, run `.\deploy\windows\igris-startup.ps1 desktop` to disable the `Igris`, `Igris API`, and `Igris-OpenJarvis` sign-in tasks if present and back up their Startup shortcuts. The command leaves any current work running. At the next sign-in, the backend starts when you open Igris.
+5. Open Igris. Check the API, connected sources, reminders, and voice. Igris stays active in the tray after you close the window. Use **Quit Igris** from the tray to exit the app. To restore independent sign-in startup later, re-enable the task you previously used or restore its shortcut from `%LOCALAPPDATA%\Igris\startup-backup`.
 
 When preparing the new environment, include `--extra browser` alongside your existing extras if you use Playwright browser automation. Use an npm version supported by `frontend/package.json`. npm 11.19.0 was verified for the Windows source build.
 
 ## Manual scheduled-task setup
 
-If you skipped the prompt during install, you can register / inspect /
-remove the task with `igris-service.ps1`:
+For a separate backend-only sign-in service, register, inspect or remove the
+task with `igris-service.ps1`:
 
 ```powershell
 $srv = "$env:LOCALAPPDATA\Igris\src\deploy\windows\igris-service.ps1"

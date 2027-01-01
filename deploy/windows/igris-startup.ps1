@@ -7,12 +7,15 @@ Start the local Igris stack automatically at Windows sign-in.
 
 .EXAMPLE
 .\deploy\windows\igris-startup.ps1 status
+
+.EXAMPLE
+.\deploy\windows\igris-startup.ps1 desktop
 #>
 
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('install', 'run', 'status', 'uninstall', 'login-briefing')]
+    [ValidateSet('install', 'run', 'status', 'uninstall', 'login-briefing', 'desktop')]
     [string] $Command = 'status',
     [Alias('OpenBrowser')]
     [switch] $OpenDesktop,
@@ -288,6 +291,25 @@ function Start-Igris {
 }
 
 switch ($Command) {
+    'desktop' {
+        $folder = (Connect-TaskScheduler).GetFolder('\')
+        foreach ($task in $folder.GetTasks(1)) {
+            if ($task.Name -in @($taskName, $legacyTaskName, 'Igris API') -and $task.Enabled) {
+                $task.Enabled = $false
+                Write-Host "Disabled $($task.Name) at sign-in."
+            }
+        }
+        $backup = Join-Path $env:LOCALAPPDATA 'Igris\startup-backup'
+        foreach ($shortcut in @((Get-StartupShortcutPath), (Get-StartupShortcutPath -Legacy))) {
+            if ($shortcut -and (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+                New-Item -ItemType Directory -Path $backup -Force | Out-Null
+                $destination = Join-Path $backup "$(Get-Date -Format yyyyMMdd-HHmmss-fff)-$(Split-Path -Leaf $shortcut)"
+                Move-Item -LiteralPath $shortcut -Destination $destination
+                Write-Host "Moved the Startup shortcut to $destination."
+            }
+        }
+        Write-Host 'Open Igris from the Start menu to start its backend.'
+    }
     'login-briefing' {
         Start-Sleep -Seconds 30
         if (Test-Service 'Igris API') { Play-IgrisSignInBriefing }

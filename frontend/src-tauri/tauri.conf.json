@@ -20,6 +20,7 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": true,
+        "browserAcceleratorKeys": false,
         "transparent": false,
         "theme": "Dark",
         "backgroundColor": "#101014"
@@ -44,7 +45,7 @@
     ],
     "category": "Utility",
     "shortDescription": "Local AI assistant for chat, voice, and automation",
-    "longDescription": "Igris Desktop connects local model chat, saved memory, reminders, notifications, and reviewed automation in one window.",
+    "longDescription": "Igris connects local model chat, saved memory, reminders, notifications, and reviewed automation in one window.",
     "macOS": {
       "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "10.15",

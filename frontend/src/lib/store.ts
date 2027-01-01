@@ -154,6 +154,7 @@ interface Settings {
   temperature: number;
   maxTokens: number;
   speechEnabled: boolean;
+  transcriptionModel: string;
   voiceShortcut?: string;
   voiceOutputEnabled: boolean;
   voiceAutoplay: boolean;
@@ -173,6 +174,7 @@ function loadSettings(): Settings {
     temperature: 0.7,
     maxTokens: 4096,
     speechEnabled: false,
+    transcriptionModel: '',
     voiceOutputEnabled: false,
     voiceAutoplay: false,
     ultraShortReplies: true,

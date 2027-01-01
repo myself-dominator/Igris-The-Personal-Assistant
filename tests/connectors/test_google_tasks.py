@@ -88,3 +88,28 @@ def test_sync_updated_min_is_valid_rfc3339_utc(connector, since):
         list(connector.sync(since=since))
 
     assert get.call_args.kwargs["params"]["updatedMin"] == "2026-10-05T01:54:24.261272Z"
+
+
+def test_sync_reads_all_list_and_task_pages(connector):
+    pages = [
+        {**_TASK_LISTS_RESPONSE, "nextPageToken": "lists-2"},
+        {"items": [{"id": "a"}], "nextPageToken": "tasks-2"},
+        {"items": [{"id": "b"}]},
+        {"items": [{"id": "list2"}]},
+        {"items": [{"id": "c"}]},
+    ]
+    with patch(
+        "igris.connectors.google_tasks._tasks_api_get", side_effect=pages
+    ) as get:
+        docs = list(connector.sync(since=datetime(2026, 4, 1)))
+
+    assert [doc.doc_id for doc in docs] == ["gtasks-a", "gtasks-b", "gtasks-c"]
+    calls = [call.kwargs["params"] for call in get.call_args_list]
+    assert [params.get("pageToken") for params in calls] == [
+        None,
+        None,
+        "tasks-2",
+        "lists-2",
+        None,
+    ]
+    assert calls[1]["updatedMin"] == calls[2]["updatedMin"] == calls[4]["updatedMin"]

@@ -269,7 +269,13 @@ class BaseAgent(ABC):
         messages.append(Message(role=Role.USER, content=input))
         return messages
 
-    def _generate(self, messages: list[Message], **extra_kwargs: Any) -> dict:
+    def _generate(
+        self,
+        messages: list[Message],
+        *,
+        max_tokens: int | None = None,
+        **extra_kwargs: Any,
+    ) -> dict:
         """Call ``engine.generate()`` with stored defaults.
 
         Extra kwargs (e.g. ``tools``) are forwarded to the engine.
@@ -298,7 +304,7 @@ class BaseAgent(ABC):
             messages,
             model=self._model,
             temperature=self._temperature,
-            max_tokens=self._max_tokens,
+            max_tokens=self._max_tokens if max_tokens is None else max_tokens,
             **gen_kwargs,
         )
 

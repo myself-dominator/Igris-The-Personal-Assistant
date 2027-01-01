@@ -136,6 +136,13 @@ def _ollama_request_options(
         options["num_ctx"] = _default_num_ctx()
     if kwargs.get("num_gpu") is not None:
         options["num_gpu"] = int(kwargs["num_gpu"])
+    for name in ("top_p", "top_k", "min_p", "frequency_penalty", "presence_penalty"):
+        if kwargs.get(name) is not None:
+            options[name] = kwargs[name]
+    if kwargs.get("repetition_penalty") is not None:
+        options["repeat_penalty"] = kwargs["repetition_penalty"]
+    if (stop := kwargs.get("stop")) is not None:
+        options["stop"] = [stop] if isinstance(stop, str) else list(stop)
     return options
 
 

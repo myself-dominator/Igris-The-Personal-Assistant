@@ -4,11 +4,55 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tokio::sync::Mutex;
 
 mod notification_activation;
 
 struct NotificationTarget(std::sync::Mutex<Option<String>>);
+
+#[derive(Default)]
+struct VoiceShortcut(Mutex<Option<Shortcut>>);
+
+#[tauri::command]
+async fn configure_voice_shortcut(app: tauri::AppHandle, shortcut: String) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let next = if shortcut.is_empty() {
+        None
+    } else {
+        Some(shortcut.parse::<Shortcut>().map_err(|err| err.to_string())?)
+    };
+    let state = app.state::<VoiceShortcut>();
+    let mut current = state.0.lock().await;
+    if *current == next {
+        return Ok(());
+    }
+    let shortcuts = app.global_shortcut();
+    if let Some(previous) = *current {
+        shortcuts.unregister(previous).map_err(|err| err.to_string())?;
+        *current = None;
+    }
+    if let Some(next) = next {
+        let pressed = AtomicBool::new(false);
+        shortcuts
+            .on_shortcut(next, move |app, _, event| {
+                if event.state == ShortcutState::Released {
+                    pressed.store(false, Ordering::Relaxed);
+                } else if !pressed.swap(true, Ordering::Relaxed) {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                        let _ = window.emit("igris-voice-shortcut", ());
+                    }
+                }
+            })
+            .map_err(|err| err.to_string())?;
+        *current = Some(next);
+    }
+    Ok(())
+}
 
 #[tauri::command]
 fn take_notification_target(target: tauri::State<'_, NotificationTarget>) -> Option<String> {
@@ -17,6 +61,8 @@ fn take_notification_target(target: tauri::State<'_, NotificationTarget>) -> Opt
 
 const OLLAMA_PORT: u16 = 11434;
 const JARVIS_PORT: u16 = 8000;
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --extra desktop --extra inference-cloud --extra inference-google --group desktop-native --inexact";
@@ -72,9 +118,11 @@ fn total_ram_gb() -> f64 {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
+        use std::os::windows::process::CommandExt;
         // wmic returns TotalVisibleMemorySize in KB
         if let Ok(output) = Command::new("wmic")
             .args(["OS", "get", "TotalVisibleMemorySize", "/value"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
         {
             if let Ok(s) = String::from_utf8(output.stdout) {
@@ -260,8 +308,10 @@ fn resolve_bin(name: &str) -> String {
     // On Windows this uses `where.exe`, on Unix `which`.
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         if let Ok(output) = std::process::Command::new("where")
             .arg(format!("{name}.exe"))
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
         {
             if output.status.success() {
@@ -426,6 +476,17 @@ impl ChildHandle {
 fn spawn_owned_child(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
     cmd.kill_on_drop(true);
     cmd.spawn()
+}
+
+fn desktop_child_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
+    let cmd = tokio::process::Command::new(program);
+    #[cfg(target_os = "windows")]
+    let cmd = {
+        let mut cmd = cmd;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    };
+    cmd
 }
 
 /// Rolling buffer holding the most recent ~16 KB of jarvis stderr.
@@ -1005,8 +1066,8 @@ async fn verify_igris_rust_extension(
     root: &std::path::Path,
     uv_bin: &str,
 ) -> Result<(), String> {
-    let mut cmd = tokio::process::Command::new(uv_bin);
-    cmd.args(["run", "python", "-c", "import igris_rust"])
+    let mut cmd = desktop_child_command(uv_bin);
+    cmd.args(["run", "--no-sync", "python", "-c", "import igris_rust"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .current_dir(root);
@@ -1229,7 +1290,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         // Try the bundled sidecar first, fall back to system ollama
         let ollama_child = {
             let ollama_bin = resolve_bin("ollama");
-            let mut sidecar_cmd = tokio::process::Command::new(&ollama_bin);
+            let mut sidecar_cmd = desktop_child_command(&ollama_bin);
             sidecar_cmd
                 .arg("serve")
                 .env("OLLAMA_HOST", format!("127.0.0.1:{}", OLLAMA_PORT))
@@ -1458,7 +1519,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             s.detail = "Downloading Igris (first launch)...".into();
         }
 
-        let mut clone_cmd = tokio::process::Command::new(&git_bin);
+        let mut clone_cmd = desktop_child_command(&git_bin);
         clone_cmd
             .args([
                 "clone",
@@ -1549,7 +1610,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         let mut s = status.lock().await;
         s.detail = "Installing dependencies (uv sync — may take 1-2 min on first boot)...".into();
     }
-    let mut sync_cmd = tokio::process::Command::new(&uv_bin);
+    let mut sync_cmd = desktop_child_command(&uv_bin);
     sync_cmd
         .args([
             "sync",
@@ -1610,9 +1671,11 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         s.detail = format!("Starting API server from {}...", root.display());
     }
 
-    let mut cmd = tokio::process::Command::new(&uv_bin);
+    let mut cmd = desktop_child_command(&uv_bin);
     let mut serve_argv: Vec<String> = vec![
         "run".into(),
+        // Boot already checked and synced this exact environment above.
+        "--no-sync".into(),
         "igris".into(),
         "serve".into(),
         "--port".into(),
@@ -2024,7 +2087,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
     let mut cmd_args = vec!["run".to_string(), "igris".to_string()];
     cmd_args.extend(args.iter().cloned());
 
-    let mut cmd = tokio::process::Command::new(&uv_bin);
+    let mut cmd = desktop_child_command(&uv_bin);
     cmd.args(&cmd_args);
     // Run from the project root so `uv run jarvis` resolves the Igris
     // project regardless of the app's launch cwd. In a packaged install the
@@ -3467,6 +3530,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(backend.clone())
         .manage(status.clone())
+        .manage(VoiceShortcut::default())
         .manage(NotificationTarget(std::sync::Mutex::new(notification_activation::target(std::env::args()))))
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(id) = notification_activation::target(args) {
@@ -3547,9 +3611,7 @@ pub fn run() {
             // Register the shortcut alongside the macOS-only overlay.
             #[cfg(target_os = "macos")]
             {
-                use tauri_plugin_global_shortcut::{
-                    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
-                };
+                use tauri_plugin_global_shortcut::{Code, Modifiers};
                 let sc = Shortcut::new(Some(Modifiers::META | Modifiers::SHIFT), Code::Space);
                 if let Err(e) = app.global_shortcut().on_shortcut(sc, |_app, _sc, ev| {
                     if ev.state == ShortcutState::Pressed {
@@ -3590,6 +3652,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             take_notification_target,
+            configure_voice_shortcut,
             get_setup_status,
             get_api_base,
             start_backend,
@@ -3622,7 +3685,7 @@ pub fn run() {
             get_overlay_conversation,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Igris Desktop")
+        .expect("error while building Igris")
         .run(move |_app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let b = backend.clone();

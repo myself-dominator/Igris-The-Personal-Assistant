@@ -1,15 +1,15 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
-import { PanelLeft, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw } from 'lucide-react';
 import { PersonalNotifications } from './PersonalNotifications';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
 import { useAppStore } from '../lib/store';
 import { apiFetch, checkHealth, getBase, isTauri } from '../lib/api';
 import { toast } from 'sonner';
-import { DEFAULT_VOICE_SHORTCUT, normalizeVoiceShortcut, useVoiceShortcutRequest, voiceShortcutForEvent } from '../lib/voice-shortcut';
+import { configureNativeVoiceShortcut, DEFAULT_VOICE_SHORTCUT, normalizeVoiceShortcut, useVoiceShortcutRequest, voiceShortcutForEvent } from '../lib/voice-shortcut';
 
-export function Layout() {
+export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; refreshCount: number }) {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const systemPanelOpen = useAppStore((s) => s.systemPanelOpen);
@@ -26,7 +26,22 @@ export function Layout() {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [refreshCount]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey ||
+          (event.target instanceof HTMLElement && event.target.hasAttribute('data-voice-shortcut-capture'))) return;
+      const refreshKey = event.key === 'F5' && !event.ctrlKey && !event.metaKey;
+      const refreshCombo = event.key.toLowerCase() === 'r' && (event.ctrlKey || event.metaKey);
+      if (!refreshKey && !refreshCombo) return;
+      event.preventDefault();
+      if (!event.repeat) onRefresh();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onRefresh]);
 
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -37,38 +52,39 @@ export function Layout() {
 
   useEffect(() => {
     const shortcut = normalizeVoiceShortcut(voiceShortcut);
-    if (!shortcut || !speechEnabled) return;
     let cancelled = false;
+    let registered = false;
+    const capturingShortcut = () => document.hasFocus() &&
+      document.activeElement?.hasAttribute('data-voice-shortcut-capture');
     const request = () => {
-      if (cancelled) return;
-      if (document.hasFocus() && document.activeElement?.hasAttribute('data-voice-shortcut-capture')) return;
+      if (cancelled || capturingShortcut()) return;
       useVoiceShortcutRequest.setState({ pending: true });
       if (chatNavigation.current.pathname !== '/') void chatNavigation.current.navigate('/');
     };
-    if (isTauri()) {
-      const registration = import('@tauri-apps/plugin-global-shortcut').then(async ({ register, unregister }) => {
-        if (cancelled) return;
-        let pressed = false;
-        await register(shortcut, (event) => {
-          if (event.state === 'Released') { pressed = false; return; }
-          if (pressed || cancelled) return;
-          pressed = true;
-          request();
-        });
-        return () => unregister(shortcut);
-      }).catch(() => {
-        if (!cancelled) toast.error(`Could not register ${shortcut}. Choose another voice shortcut in Settings.`);
-      });
-      return () => {
-        cancelled = true;
-        void registration.then((unregister) => unregister?.()).catch(() => {});
-      };
-    }
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.isComposing || event.defaultPrevented || voiceShortcutForEvent(event) !== shortcut) return;
+      if (!shortcut || registered || event.repeat || event.isComposing || event.defaultPrevented ||
+          capturingShortcut() || voiceShortcutForEvent(event) !== shortcut) return;
       event.preventDefault();
       request();
     };
+    if (isTauri()) {
+      window.addEventListener('keydown', onKey);
+      const listener = import('@tauri-apps/api/event').then(({ listen }) => listen('igris-voice-shortcut', request));
+      void listener.then(async () => {
+        if (!cancelled) {
+          await configureNativeVoiceShortcut(shortcut ?? '');
+          registered = !!shortcut;
+        }
+      }).catch(() => {
+        if (!cancelled && shortcut) toast.error(`${shortcut} is available only while Igris has focus. Choose a different voice shortcut in Settings to use it in the background.`);
+      });
+      return () => {
+        cancelled = true;
+        window.removeEventListener('keydown', onKey);
+        void listener.then((unlisten) => unlisten()).catch(() => {});
+      };
+    }
+    if (!shortcut || !speechEnabled) return;
     window.addEventListener('keydown', onKey);
     const controller = new AbortController();
     let retry: number | undefined;
@@ -179,6 +195,12 @@ export function Layout() {
               <img src="/igris-mark.svg" alt="Igris" className="h-6 w-6 shrink-0" />
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {isTauri() && (
+                <button type="button" onClick={onRefresh} aria-label="Refresh view" title="Refresh view (F5)"
+                  className="p-2 rounded-lg cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
+                  <RefreshCw size={16} aria-hidden="true" />
+                </button>
+              )}
               <PersonalNotifications />
               {pathname === '/' && (
                 <button
@@ -199,7 +221,7 @@ export function Layout() {
           </header>
           <div className="flex-1 flex flex-col min-w-0 min-h-0 relative z-[2]">
             <Suspense fallback={<div role="status" className="p-4 text-sm">Loading page…</div>}>
-              <Outlet />
+              <Outlet key={pathname === '/' ? 'chat' : refreshCount} />
             </Suspense>
           </div>
         </main>
