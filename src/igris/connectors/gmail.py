@@ -189,6 +189,51 @@ def _gmail_api_get_message(token: str, msg_id: str) -> Dict[str, Any]:
     return resp.json()
 
 
+def _gmail_mailbox_address(token: str) -> str:
+    response = _gmail_get(f"{_GMAIL_API_BASE}/profile", token, {})
+    response.raise_for_status()
+    address = str(response.json().get("emailAddress", "")).strip().casefold()
+    if not address:
+        raise ValueError("Google did not identify the authorized mailbox.")
+    return address
+
+
+def _trash_message_candidate(
+    token: str, query: str, message_id: str
+) -> tuple[str, str, str]:
+    address = _gmail_mailbox_address(token)
+    if not message_id:
+        response = _gmail_get(
+            f"{_GMAIL_API_BASE}/messages", token, {"q": query, "maxResults": "2"}
+        )
+        response.raise_for_status()
+        result = response.json()
+        matches = result.get("messages", [])
+        if not matches:
+            raise ValueError("No Gmail message matched that search.")
+        if len(matches) != 1 or result.get("nextPageToken"):
+            raise ValueError("Several Gmail messages match. Add a sender or subject.")
+        message_id = str(matches[0].get("id", ""))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message_id):
+        raise ValueError("Invalid Gmail message ID.")
+    response = _gmail_get(
+        f"{_GMAIL_API_BASE}/messages/{message_id}", token, {"format": "metadata"}
+    )
+    response.raise_for_status()
+    message = response.json()
+    if "TRASH" in message.get("labelIds", []):
+        raise ValueError("This Gmail message is already in Trash.")
+    headers = message.get("payload", {}).get("headers", [])
+    subject = " ".join(_extract_header(headers, "Subject").split())[:160]
+    return address, message_id, subject or "(no subject)"
+
+
+def _trash_on_confirmed_mailbox(token: str, address: str, message_id: str) -> None:
+    if _gmail_mailbox_address(token) != address:
+        raise ValueError("The connected Gmail account changed. Request Trash again.")
+    _gmail_api_trash_message(token, message_id)
+
+
 # ---------------------------------------------------------------------------
 # Helper functions
 # ---------------------------------------------------------------------------
@@ -601,6 +646,14 @@ class GmailConnector(BaseConnector):
     def delete_message(self, msg_id: str) -> None:
         """Move a message to Trash (recoverable for 30 days)."""
         self._call_with_refresh(_gmail_api_trash_message, msg_id)
+
+    def prepare_trash(self, query: str, message_id: str) -> tuple[str, str, str]:
+        return self._call_with_refresh(_trash_message_candidate, query, message_id)
+
+    def trash_confirmed(self, address: str, message_id: str) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message_id):
+            raise ValueError("Invalid Gmail message ID.")
+        self._call_with_refresh(_trash_on_confirmed_mailbox, address, message_id)
 
     def archive_message(self, msg_id: str) -> None:
         """Archive a message by removing the INBOX label."""

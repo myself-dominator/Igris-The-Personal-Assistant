@@ -9,6 +9,7 @@ from igris.tools.approval_store import (
     STATUS_APPROVED,
     STATUS_DENIED,
     STATUS_EXECUTED,
+    TIER_HIGH,
     ApprovalStore,
     PendingAction,
 )
@@ -114,6 +115,56 @@ async def approve_action(action_id: str, request: Request) -> Dict[str, Any]:
             ),
         )
         return {"status": job["status"], "id": action_id, "job_id": job["id"]}
+
+    if action.action_type == "gmail_trash_message":
+        import httpx
+        from starlette.concurrency import run_in_threadpool
+
+        from igris.connectors.gmail import GmailConnector
+        from igris.connectors.store import KnowledgeStore
+        from igris.server.tasks_routes import require_local_app_update_client
+
+        require_local_app_update_client(request)
+        account = action.payload.get("account")
+        message_id = action.payload.get("message_id")
+        if (
+            action.tier != TIER_HIGH
+            or action.permission_key != "gmail:trash"
+            or not isinstance(account, str)
+            or not account
+            or not isinstance(message_id, str)
+            or not message_id
+        ):
+            raise HTTPException(status_code=400, detail="Invalid Gmail Trash approval.")
+        if not store.approve_pending_action(
+            action_id
+        ) or not store.claim_approved_action(
+            action_id, action_type="gmail_trash_message", permission_key="gmail:trash"
+        ):
+            raise HTTPException(
+                status_code=409, detail="This approval was already decided."
+            )
+        try:
+            await run_in_threadpool(
+                GmailConnector().trash_confirmed, account, message_id
+            )
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            store.update_status(action_id, "failed")
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Gmail Trash failed. Check the mailbox and its OAuth grant "
+                    "before trying again."
+                ),
+            ) from exc
+        try:
+            with KnowledgeStore() as knowledge:
+                knowledge.delete(f"gmail:{message_id}")
+        except Exception:
+            logger.warning(
+                "Gmail Trash succeeded, but its indexed copy could not be removed."
+            )
+        return {"status": "executed", "id": action_id}
 
     store.update_status(action_id, STATUS_APPROVED)
     logger.info("Action %s approved via UI", action_id)

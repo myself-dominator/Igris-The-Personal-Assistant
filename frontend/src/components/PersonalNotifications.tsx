@@ -334,8 +334,8 @@ export function PersonalNotifications() {
     try {
       await approveAction(id);
       setApprovals((prev) => prev.filter((a) => a.id !== id));
-    } catch {
-      toast.error('Could not approve the requested action.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not approve the requested action.');
     } finally {
       setProcessingApproval((p) => ({ ...p, [id]: false }));
     }

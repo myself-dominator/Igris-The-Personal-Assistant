@@ -3,7 +3,7 @@ import { Send, Square, Search, Pause, Play, Clock, Pencil, X } from 'lucide-reac
 import { toast } from 'sonner';
 import { useAppStore, generateId, type QueuedChatMessage } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
-import { apiFetch, createManagedAgent, fetchManagedAgents, fetchSavings, fetchSpeechHealth, sendAgentMessage } from '../../lib/api';
+import { apiFetch, createManagedAgent, fetchManagedAgents, fetchSavings, fetchSpeechHealth, isTauri, sendAgentMessage } from '../../lib/api';
 import { connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isIgrisUpdateStatusRequest, isLocalScriptCommand, normalizeConnectorQuery, planChatTask } from '../../lib/chat-actions';
 import { formatErrorMarkdown, formatErrorText } from '../../lib/error-guide';
 import { describeConnectedSources, describeDriveInventory, listConnectors, getSyncStatus } from '../../lib/connectors-api';
@@ -370,9 +370,33 @@ export function InputArea() {
     const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
     const directAppUpdate = payload.actionMode !== 'windows' && isAppUpdateRequest(content);
     const directScript = igrisStatusRequest || (payload.actionMode !== 'windows' && !directAppUpdate && isLocalScriptCommand(content));
-    const directWatch = payload.actionMode === 'auto' && !directAppUpdate && !directScript && isDirectWatchCommand(content);
+    const mailTrash = /^(?:please\s+)?(?:delete|trash)\s+(?:(?:all|my|the|this|an?)\s+)*(?:g\s?mail\s+)?(?:e-?mails?|messages?)\b(.*)$/i.exec(content.trim());
+    const directWatch = payload.actionMode === 'auto' && !directAppUpdate && !directScript && !mailTrash && isDirectWatchCommand(content);
     try {
       let watchHandled = false;
+      if (mailTrash) {
+        const target = mailTrash[1].trim();
+        const id = /^id(?:\s*[:=]\s*|\s+)([A-Za-z0-9_-]{1,128})[.!]?$/i.exec(target);
+        const query = /^(?:(?:from|to|subject)\s*:|(?:from|with\s+(?:the\s+)?subject)\s+)/i.test(target)
+          ? target.replace(/^from\s+/i, 'from:').replace(/^with\s+(?:the\s+)?subject\s+/i, 'subject:')
+          : '';
+        if (!id && !query) {
+          accumulatedContent = 'Tell me which Gmail message to move to Trash. For example, “delete email from:sender@example.com subject:receipt”. I’ll ask for approval before moving it.';
+        } else {
+          setStreamState({ phase: 'Finding the Gmail message...' });
+          const resp = await apiFetch('/v1/connectors/gmail/trash-request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Igris-Client': isTauri() ? 'desktop' : 'web' },
+            body: JSON.stringify({ query, message_id: id?.[1] ?? '' }),
+            signal: controller.signal,
+          });
+          const data = await resp.json().catch(() => ({})) as { approval_id?: string; detail?: string };
+          accumulatedContent = resp.ok && data.approval_id
+            ? 'I found one Gmail message. Open the notification bell to review and approve moving it to Trash.'
+            : (data.detail || 'I could not prepare the Gmail Trash request.');
+        }
+        watchHandled = true;
+      }
       if (directWatch) {
         setStreamState({ phase: 'Updating activity watches...' });
         const resp = await apiFetch('/v1/tasks/watches/command', {

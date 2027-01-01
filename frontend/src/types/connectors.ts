@@ -137,6 +137,27 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     ],
   },
   {
+    connector_id: 'gmail_secondary',
+    display_name: 'Gmail (second account)',
+    auth_type: 'oauth',
+    category: 'communication',
+    icon: 'Mail',
+    color: 'text-red-400',
+    description: 'A separate Gmail inbox for search and summaries',
+    unitLabel: 'emails',
+    steps: [
+      {
+        label: 'Generate an app password in the second Google account and enter its email address below.',
+        url: 'https://myaccount.google.com/apppasswords',
+        urlLabel: 'Open Google App Passwords',
+      },
+    ],
+    inputFields: [
+      { name: 'email', placeholder: 'second@gmail.com', type: 'text' },
+      { name: 'password', placeholder: 'App password', type: 'password' },
+    ],
+  },
+  {
     connector_id: 'imap',
     display_name: 'Email (IMAP)',
     auth_type: 'oauth',
