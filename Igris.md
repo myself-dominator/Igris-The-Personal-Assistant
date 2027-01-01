@@ -709,3 +709,9 @@ inspection. The preview packages are unsigned.
 2. Keep one persistent service, reuse warmed Ollama sessions, and start connectors and indexing after the UI can accept a request. Pay the Python and model initialization cost once per session. Keep the frontend on its existing streaming protocol and measure the history write throughput.
 3. To ship a simpler desktop install, bundle or provision a signed, versioned backend runtime for each OS. Have the native shell attach to the existing backend and expose installer health and readiness. Cache the local model separately. Build the Linux package in CI and smoke-test Ubuntu/Fedora and a real display session when available.
 4. Move CPU-heavy parsing, large-file scanning and scheduler hot paths into the existing Rust extension only when profiling shows they are significant. A larger redesign would make a Rust service own process startup, SQLite/IPC and event fan-out. Keep Python integrations and ML dependencies in replaceable worker processes. Migrate one interface at a time and compare the same startup and latency benchmarks before retiring each old path.
+
+## Build 1.27.33.7
+
+The desktop package updates the active Linux single-instance D-Bus dependency to `zbus` 6.12.0 for RUSTSEC-2026-0752. The audit policy and installed credential stores are unchanged. The separate Rust audit prints bounded diagnostics when a check fails. The three updated package entries and their dependency constraints were checked against the crates.io registry index. Test CI verifies the resulting lockfile before promotion to Master.
+
+The [desktop updater guide](docs/desktop-auto-update.md) explains manual updates for unsigned Test previews and in-app updates for builds on the signed stable channel.

@@ -1,9 +1,9 @@
 # Desktop auto-update
 
-The Igris desktop app ships with [Tauri's updater
-plugin](https://v2.tauri.app/plugin/updater/), which checks for new
-versions on launch and every 30 minutes. When a newer signed build is
-available, the app prompts the user to download and install it.
+Signed Igris desktop releases can check for updates on launch and every 30
+minutes. When a newer signed desktop release is available, the app offers to
+download and install it. Unsigned Test installers require manual upgrades.
+Backend-only updates can keep the installed app if the versions are compatible.
 
 ## How it works
 
@@ -11,7 +11,7 @@ available, the app prompts the user to download and install it.
 on launch / every 30 min
         │
         ▼
-GET https://github.com/myself-dominator/Igris-as-Jarvis/releases/download/desktop-latest/latest.json
+GET https://github.com/myself-dominator/Igris-The-Personal-Assistant/releases/download/desktop-latest/latest.json
         │
         ▼
 Parse manifest: { "version": "X.Y.Z", "platforms": { ... } }
@@ -27,7 +27,7 @@ The frontend code lives in
 [`frontend/src/components/Desktop/UpdateChecker.tsx`](../frontend/src/components/Desktop/UpdateChecker.tsx);
 the Tauri wiring is in
 [`frontend/src-tauri/tauri.conf.json`](../frontend/src-tauri/tauri.conf.json)
-under `plugins.updater`.
+and in the release workflow, which supplies the updater endpoint and public key.
 
 Windows ARM64 releases use an NSIS `arm64-setup.exe` installer, with a separate
 `windows-aarch64` updater entry. Windows x64 keeps its `windows-x86_64` entry.
@@ -54,15 +54,14 @@ Three release streams exist:
 - **`desktop-vX.Y.Z`** (tagged stable): created when someone pushes a
   `desktop-v*` git tag. The user-facing stable release with full
   installers; also the source of truth the stable channel mirrors.
-- **`desktop-edge`** (rolling pre-release): rebuilt on every push to
-  `main` (via the `autotag` → `desktop.yml` dispatch) and on manual
+- **`desktop-edge`** (rolling pre-release): rebuilt on supported release workflow triggers and on manual
   `workflow_dispatch`. Carries the most recent CI build for testers.
   The shipped app does **not** poll this stream, so dev builds never
   auto-install onto stable users.
 
 This split means security and telemetry-policy fixes reach users on
 the next **stable** `desktop-v*` tag — cut one to ship an update.
-Edge builds are available for anyone who wants to test `main` ahead of
+Edge builds are available for anyone who wants to test development builds ahead of
 a stable tag, without risking the stable population.
 
 ## Signing
@@ -75,10 +74,9 @@ referenced via these GitHub Actions secrets:
 | `TAURI_SIGNING_PRIVATE_KEY` | Private key (PEM-formatted minisign) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Passphrase for the private key |
 
-The matching public key is baked into the app at
-`tauri.conf.json:plugins.updater.pubkey`. If you ever need to rotate
-the key, replace the public key in the JSON file *and* update both
-secrets atomically — mismatched keys cause every update download to
+The workflow bakes the public key from the `IGRIS_UPDATER_PUBLIC_KEY`
+repository variable into the release. If you rotate the key, update the
+public-key variable and both signing secrets together — mismatched keys cause every update download to
 fail signature verification with no recovery path other than a manual
 reinstall.
 
@@ -102,7 +100,7 @@ builds (where `import.meta.env.VITE_IGRIS_NO_UPDATER` will be
 
 ```bash
 # Download the latest manifest and confirm it parses cleanly
-curl -fsSL https://github.com/myself-dominator/Igris-as-Jarvis/releases/download/desktop-latest/latest.json | jq .
+curl -fsSL https://github.com/myself-dominator/Igris-The-Personal-Assistant/releases/download/desktop-latest/latest.json | jq .
 
 # Fields:
 #   version       — semver string, must match the tag (without leading "v")

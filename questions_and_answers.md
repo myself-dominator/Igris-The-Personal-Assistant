@@ -639,3 +639,17 @@ restored with a fresh `+10.09s` metadata-only heartbeat (`supported_ready`,
 Chromium in WSL2), the live sender tracker (pending selected senders and
 actual messages), Android pairing, signed installers, and real audio
 interruption/recovery remain separate checks.
+
+## Do I need to download Igris again when it updates?
+
+The unsigned Windows and Linux Test previews use a manual desktop upgrade.
+Download a new installer when you want to update that desktop build. A
+backend-only update can keep the installed desktop app if the backend remains
+compatible. The displayed four-part Igris build number is separate from the
+desktop installer's release version.
+
+A signed stable build with its updater configured checks on launch and every
+30 minutes. When a newer stable desktop release is available, the app offers
+to download and install it. Restart the app after installation when prompted.
+An unsigned preview requires a one-time manual upgrade to move onto that signed
+channel. See the [desktop updater guide](docs/desktop-auto-update.md).
