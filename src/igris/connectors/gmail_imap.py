@@ -12,6 +12,7 @@ import email as email_lib
 import imaplib
 import logging
 import ssl
+import threading
 from datetime import datetime, timedelta
 from email.header import decode_header
 from email.utils import parsedate_to_datetime
@@ -146,6 +147,7 @@ class GmailIMAPConnector(BaseConnector):
     display_name = "Gmail (IMAP)"
     auth_type = "oauth"  # Reuses credential storage pattern
     indexed_sources = ("gmail",)
+    _link_to_inbox = "https://mail.google.com/mail/u/0/#inbox"
     _default_imap_host = "imap.gmail.com"
 
     def __init__(
@@ -474,8 +476,8 @@ class GmailIMAPConnector(BaseConnector):
                 index += 1
                 consecutive_reconnects = 0
                 yield Document(
-                    doc_id=f"gmail:{message_id}",
-                    source="gmail",
+                    doc_id=f"{self.indexed_sources[0]}:{message_id}",
+                    source=self.indexed_sources[0],
                     doc_type="email",
                     content=body,
                     title=subject,
@@ -487,7 +489,7 @@ class GmailIMAPConnector(BaseConnector):
                     ],
                     timestamp=timestamp,
                     thread_id=_decode_header(msg.get("In-Reply-To", "")),
-                    url="https://mail.google.com/mail/u/0/#inbox",
+                    url=self._link_to_inbox,
                     metadata={
                         "message_id": message_id,
                         "imap_uid": uid_text,
@@ -538,3 +540,40 @@ class GmailIMAPConnector(BaseConnector):
                 category="communication",
             ),
         ]
+
+
+@ConnectorRegistry.register("gmail_secondary")
+class SecondaryGmailConnector(GmailIMAPConnector):
+    """A separate Gmail mailbox and search index using an app password."""
+
+    connector_id = "gmail_secondary"
+    display_name = "Gmail (second account)"
+    indexed_sources = (connector_id,)
+    _link_to_inbox = "https://mail.google.com/"
+
+    def __init__(self, credentials_path: str = "") -> None:
+        super().__init__(
+            credentials_path=credentials_path
+            or str(DEFAULT_CONFIG_DIR / "connectors" / "gmail_secondary.json")
+        )
+        self._connection_lock = threading.RLock()
+
+    def connect_with_credentials(
+        self,
+        email_address: str,
+        app_password: str,
+    ) -> None:
+        with self._connection_lock:
+            existing, _ = self._resolve_credentials()
+            if existing and existing.casefold() != email_address.strip().casefold():
+                raise ValueError(
+                    "Disconnect the second Gmail account before replacing it."
+                )
+            super().connect_with_credentials(email_address, app_password)
+
+    def disconnect(self) -> None:
+        with self._connection_lock:
+            super().disconnect()
+
+    def mcp_tools(self) -> List[ToolSpec]:
+        return []

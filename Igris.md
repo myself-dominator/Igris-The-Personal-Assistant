@@ -715,3 +715,23 @@ inspection. The preview packages are unsigned.
 The desktop package updates the active Linux single-instance D-Bus dependency to `zbus` 6.12.0 for RUSTSEC-2026-0752. The audit policy and installed credential stores are unchanged. The separate Rust audit prints bounded diagnostics when a check fails. The three updated package entries and their dependency constraints were checked against the crates.io registry index. Test CI verifies the resulting lockfile before promotion to Master.
 
 The [desktop updater guide](docs/desktop-auto-update.md) explains manual updates for unsigned Test previews and in-app updates for builds on the signed stable channel.
+
+## Build 1.27.33.8
+
+- The Windows startup monitor waits up to 120 seconds for the detached API
+  after launching `igris start`. A launcher exit alone does not establish
+  that the API failed. If readiness times out, the monitor reports a known
+  launcher exit code or explains why the code is unavailable. The live
+  server recovered on the affected laptop and later logged HTTP 200 for
+  its health endpoint. The updated launcher was checked with simulated
+  delayed readiness and timeout.
+- **Data Sources → Gmail (second account)** accepts a Gmail app password for
+  a second mailbox. It stores that account separately and indexes full text
+  under its own source, even when message IDs match the primary inbox.
+  Indexed email can be searched and summarized from chat.
+- Say `delete email from:sender@example.com subject:receipt` to request a
+  move to Gmail Trash. The search must match exactly one message. Review the
+  mailbox and subject in the approval bell before approving.
+  Gmail OAuth with modification access is required for this action. The
+  second IMAP account supports search and summaries. Live mailbox setup and
+  Trash operations require the user's own Gmail authorization.

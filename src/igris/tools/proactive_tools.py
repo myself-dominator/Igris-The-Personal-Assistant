@@ -172,6 +172,13 @@ class QueueActionTool(BaseTool):
         )
 
     def execute(self, **params: Any) -> ToolResult:
+        if params["action_type"] == "gmail_trash_message":
+            return ToolResult(
+                tool_name=self.spec.name,
+                success=False,
+                content="Gmail Trash approvals must be created from a direct chat request.",
+                metadata={"status": "rejected"},
+            )
         store = self._store or get_store()
         if params["action_type"] == "sms_draft_reply":
             fields, error = _validated_sms_draft_fields(params.get("payload", {}))

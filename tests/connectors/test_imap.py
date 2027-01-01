@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from igris.connectors.gmail_imap import GmailIMAPConnector, SecondaryGmailConnector
 from igris.connectors.imap import (
     IMAPConnector,
     _create_pinned_socket,
@@ -73,6 +74,26 @@ def test_imap_registered() -> None:
     cls = ConnectorRegistry.get("imap")
     assert cls.connector_id == "imap"
     assert cls.display_name == "Email (IMAP)"
+
+
+def test_second_gmail_indexes_same_message_id_separately(tmp_path: Path) -> None:
+    primary = GmailIMAPConnector(credentials_path=str(tmp_path / "primary.json"))
+    secondary = SecondaryGmailConnector(str(tmp_path / "secondary.json"))
+    first_client = _sync_client()
+    second_client = _sync_client()
+    with patch.object(primary, "_make_imap_client", return_value=first_client):
+        primary.connect_with_credentials("first@gmail.com", "synthetic-first")
+        (first,) = primary.sync()
+    with patch.object(secondary, "_make_imap_client", return_value=second_client):
+        secondary.connect_with_credentials("second@gmail.com", "synthetic-second")
+        (second,) = secondary.sync()
+
+    assert first.source == "gmail"
+    assert second.source == "gmail_secondary"
+    assert first.doc_id != second.doc_id
+    assert first.content == second.content == "Hello from IMAP test"
+    with pytest.raises(ValueError, match="Disconnect the second Gmail account"):
+        secondary.connect_with_credentials("other@gmail.com", "synthetic-third")
 
 
 def test_resolve_known_provider_host() -> None:

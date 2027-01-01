@@ -88,6 +88,7 @@ def _ensure_connectors_registered() -> None:
 
 try:
     from pydantic import BaseModel as _BaseModel
+    from pydantic import Field
 
     class ConnectRequest(_BaseModel):
         """Credentials / connection parameters for a connector."""
@@ -105,8 +106,13 @@ try:
         port: Optional[int] = None
         security: Optional[str] = None
 
+    class GmailTrashRequest(_BaseModel):
+        query: str = Field(default="", max_length=300)
+        message_id: str = Field(default="", max_length=128)
+
 except ImportError:
     ConnectRequest = None  # type: ignore[assignment,misc]
+    GmailTrashRequest = None  # type: ignore[assignment,misc]
 
 
 def create_connectors_router():
@@ -439,6 +445,61 @@ def create_connectors_router():
             "imessage",
         }
     )
+
+    @router.post("/gmail/trash-request")
+    def request_gmail_trash(req: GmailTrashRequest, request: Request):
+        import httpx
+
+        from igris.server.approval_routes import _get_store
+        from igris.server.tasks_routes import require_local_app_update_client
+        from igris.tools.approval_store import TIER_HIGH
+
+        require_local_app_update_client(request)
+        query, message_id = req.query.strip(), req.message_id.strip()
+        if bool(query) == bool(message_id):
+            raise HTTPException(
+                status_code=400, detail="Enter one Gmail search or message ID."
+            )
+        _ensure_connectors_registered()
+        gmail = _get_or_create("gmail")
+        if not gmail.is_connected():
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Connect the Gmail OAuth account in Data Sources "
+                    "to move mail to Trash."
+                ),
+            )
+        try:
+            address, target, subject = gmail.prepare_trash(query, message_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in {401, 403}:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Reconnect Gmail OAuth and grant Gmail access.",
+                ) from exc
+            if exc.response.status_code == 404:
+                raise HTTPException(
+                    status_code=404, detail="Gmail message not found."
+                ) from exc
+            raise HTTPException(
+                status_code=502, detail="Gmail could not look up the message."
+            ) from exc
+        except (httpx.RequestError, RuntimeError) as exc:
+            raise HTTPException(
+                status_code=502, detail="Gmail connection is unavailable."
+            ) from exc
+        action = _get_store(request).queue_action(
+            "gmail_trash_message",
+            f"Move Gmail message to Trash in {address}: {subject}",
+            {"account": address, "message_id": target},
+            "gmail:trash",
+            TIER_HIGH,
+            ttl_hours=1,
+        )
+        return {"approval_id": action.id, "subject": subject, "account": address}
 
     @router.get("")
     async def list_connectors():

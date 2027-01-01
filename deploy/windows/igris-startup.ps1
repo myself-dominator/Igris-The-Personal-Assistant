@@ -59,6 +59,27 @@ function Wait-Service([string] $Service, [System.Diagnostics.Process] $Process, 
     throw "$Service did not become ready. See $logDirectory and the Igris server log."
 }
 
+function Wait-IgrisApi([System.Diagnostics.Process] $Launcher, [int] $Seconds = 120) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        if (Test-Service 'Igris API') { return }
+        # `igris start` launches a detached daemon. Its wrapper can exit
+        # while the daemon initializes, or when another startup already won.
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (Test-Service 'Igris API') { return }
+
+    $status = 'launcher exit code unavailable'
+    try {
+        if ($Launcher.HasExited -and $null -ne $Launcher.ExitCode) {
+            $status = "launcher exit $($Launcher.ExitCode)"
+        } elseif (-not $Launcher.HasExited) {
+            $status = 'launcher still running'
+        }
+    } catch {}
+    throw "Igris API did not become ready within $Seconds seconds ($status). See $logDirectory\backend-launch.err.log and the Igris server log."
+}
+
 function Start-HiddenProcess([string] $Executable, [string[]] $Arguments, [string] $LogName, [string] $WorkingDirectory = $projectRoot) {
     $launch = @{
         FilePath = $Executable
@@ -168,18 +189,7 @@ function Start-IgrisService([string] $Service) {
 
         'Igris API' {
             $process = Start-HiddenProcess $igris @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
-            $process.WaitForExit(30000) | Out-Null
-            if ($process.HasExited -and $process.ExitCode -ne 0) {
-                $recovered = $false
-                for ($w = 0; $w -lt 10; $w++) {
-                    if (Test-Service 'Igris API') { $recovered = $true; break }
-                    Start-Sleep -Seconds 2
-                }
-                if (-not $recovered) {
-                    throw "Igris could not start (exit $($process.ExitCode)). See $logDirectory\backend-launch.err.log."
-                }
-            }
-            Wait-Service 'Igris API' $null
+            Wait-IgrisApi $process
         }
 
     }

@@ -508,6 +508,7 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
 const iconMap: Record<string, LucideIcon> = {
   gmail: Mail,
   gmail_imap: Mail,
+  gmail_secondary: Mail,
   gmail_api: Mail,
   outlook: Mail,
   slack: Hash,

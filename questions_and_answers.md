@@ -653,3 +653,25 @@ A signed stable build with its updater configured checks on launch and every
 to download and install it. Restart the app after installation when prompted.
 An unsigned preview requires a one-time manual upgrade to move onto that signed
 channel. See the [desktop updater guide](docs/desktop-auto-update.md).
+
+## Why did Windows say Igris could not start with a blank exit code?
+
+The launcher can finish before the detached backend is ready. On the
+reported run, the server registered after the warning and later answered
+its health checks with HTTP 200. Igris 1.27.33.8 waits for the API for up to
+120 seconds and reports a clear timeout. The new behavior was checked with
+simulated delayed readiness and a timeout.
+
+## How do I read, summarize, or trash mail in Igris?
+
+Connect a mailbox in **Data Sources**, then sync it. Use **Gmail (second
+account)** with an app password from that Gmail account to add a separate
+inbox. Ask **“Summarize my recent emails from my second Gmail account”**
+after sync. Igris uses the indexed message text.
+
+To trash one message, connect Gmail through OAuth and grant Gmail
+modification access. Ask **“Delete email from:sender@example.com
+subject:receipt”** and review the match in the notification bell. Igris
+requires one matching message and one approval, and verifies the account
+before moving the message to Trash. This action is available for the Gmail
+OAuth mailbox. The second IMAP account supports reading and summaries.
