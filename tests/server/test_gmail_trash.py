@@ -1,6 +1,6 @@
 """Trash requests bind a single message and consume one local approval."""
 
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -30,8 +30,7 @@ def test_gmail_trash_requires_one_approval(tmp_path, monkeypatch):
     )
     monkeypatch.setitem(connectors_router._instances, "gmail", mailbox)
     monkeypatch.setattr(gmail, "GmailConnector", lambda: mailbox)
-    index = Mock()
-    index.return_value.__enter__.return_value = Mock()
+    index = MagicMock()
     monkeypatch.setattr(store, "KnowledgeStore", index)
 
     approval_store = ApprovalStore(tmp_path / "approvals.db")

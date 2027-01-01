@@ -735,3 +735,6 @@ The [desktop updater guide](docs/desktop-auto-update.md) explains manual updates
   Gmail OAuth with modification access is required for this action. The
   second IMAP account supports search and summaries. Live mailbox setup and
   Trash operations require the user's own Gmail authorization.
+- The first Python CI run exposed an invalid context-manager mock in the
+  Gmail Trash test. The fixture now uses a context-manager mock so the test
+  can verify that approval runs once and removes the indexed copy.

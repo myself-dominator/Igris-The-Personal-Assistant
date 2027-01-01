@@ -675,3 +675,8 @@ subject:receipt”** and review the match in the notification bell. Igris
 requires one matching message and one approval, and verifies the account
 before moving the message to Trash. This action is available for the Gmail
 OAuth mailbox. The second IMAP account supports reading and summaries.
+
+The Gmail Trash test now exercises the full approval flow with a synthetic
+mailbox and index. It checks that an approval cannot be replayed and that
+the indexed copy is removed after a successful move to Trash. Live Gmail
+authorization and Trash still require verification.
