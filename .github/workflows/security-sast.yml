@@ -93,6 +93,15 @@ jobs:
           cargo deny --manifest-path "$MANIFEST" --config "$RUNNER_TEMP/deny.toml" \
             --locked --format json check --audit-compatible-output advisories sources \
             > rust-advisories.json 2> rust-advisories-diagnostics.jsonl
+      - name: Show failed Rust audit diagnostics
+        if: failure()
+        run: |
+          for report in rust-advisories.json rust-advisories-diagnostics.jsonl; do
+            if [ -s "$report" ]; then
+              printf '%s\n' "$report"
+              sed -n '1,40{s/^/  | /;p;}' "$report" | cut -c1-1200
+            fi
+          done
       - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v7
