@@ -293,6 +293,8 @@ export function SettingsPage() {
   const serverInfo = useAppStore((s) => s.serverInfo);
   const [healthy, setHealthy] = useState<boolean | null>(null);
   const [speechBackendAvailable, setSpeechBackendAvailable] = useState<boolean | null>(null);
+  const [transcriptionModels, setTranscriptionModels] = useState<string[]>([]);
+  const [defaultTranscriptionModel, setDefaultTranscriptionModel] = useState('');
   const [ttsBackend, setTtsBackend] = useState<{ available: boolean; backend?: string; voice_id?: string } | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -392,7 +394,11 @@ export function SettingsPage() {
   useEffect(() => {
     checkHealth().then(setHealthy);
     fetchSpeechHealth()
-      .then((h) => setSpeechBackendAvailable(h.available))
+      .then((h) => {
+        setSpeechBackendAvailable(h.available);
+        setTranscriptionModels(h.models ?? []);
+        setDefaultTranscriptionModel(h.default_model ?? '');
+      })
       .catch(() => setSpeechBackendAvailable(false));
     fetchTtsHealth()
       .then((h) => setTtsBackend(h))
@@ -787,6 +793,22 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
+            {(transcriptionModels.length > 0 || settings.transcriptionModel) && (
+              <SettingRow label="Transcription model" description="Smaller models respond faster. A newly selected model may download on first use.">
+                <select
+                  aria-label="Transcription model"
+                  className="rounded border px-2 py-1"
+                  value={settings.transcriptionModel}
+                  onChange={(event) => { updateSettings({ transcriptionModel: event.target.value }); showSaved(); }}
+                >
+                  <option value="">Server default{defaultTranscriptionModel && ` (${defaultTranscriptionModel})`}</option>
+                  {transcriptionModels.map((model) => <option key={model} value={model}>{model}</option>)}
+                  {settings.transcriptionModel && !transcriptionModels.includes(settings.transcriptionModel) && (
+                    <option value={settings.transcriptionModel}>{settings.transcriptionModel} (unavailable)</option>
+                  )}
+                </select>
+              </SettingRow>
+            )}
             <SettingRow label="Voice command shortcut" description="Press the shortcut, then speak. Igris can receive it while the desktop window is in the background.">
               <div className="flex items-center gap-2">
                 <input

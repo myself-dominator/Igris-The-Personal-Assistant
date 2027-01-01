@@ -1,4 +1,5 @@
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { memo, useRef, useEffect, useState, useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useNavigate } from 'react-router';
 import { MessageBubble } from './MessageBubble';
 import { InputArea } from './InputArea';
@@ -8,6 +9,9 @@ import { shouldAutoplayFinishedReply, takeSpeechChunk, useTtsStore } from '../..
 import { RefreshCw } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
 import type { ConnectorInfo } from '../../types/connectors';
+
+const ChatMessageRow = memo(MessageBubble);
+const ChatComposer = memo(InputArea);
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -19,7 +23,12 @@ function getGreeting(): string {
 export function ChatArea() {
   const activeId = useAppStore((s) => s.activeId);
   const messages = useAppStore((s) => s.messages);
-  const streamState = useAppStore((s) => s.streamState);
+  const streamState = useAppStore(useShallow((s) => ({
+    isStreaming: s.streamState.isStreaming,
+    conversationId: s.streamState.conversationId,
+    content: s.streamState.content,
+    phase: s.streamState.phase,
+  })));
   const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
   const shouldAutoScroll = useRef(true);
@@ -181,7 +190,7 @@ export function ChatArea() {
               const isLastAssistant =
                 i === messages.length - 1 && msg.role === 'assistant';
               return (
-                <MessageBubble
+                <ChatMessageRow
                   key={msg.id}
                   message={msg}
                   isLive={isLastAssistant && isCurrentChatStreaming}
@@ -204,7 +213,7 @@ export function ChatArea() {
           </div>
         )}
       </div>
-      <InputArea />
+      <ChatComposer />
     </div>
   );
 }

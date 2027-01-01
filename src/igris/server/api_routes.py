@@ -18,6 +18,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from pydantic import BaseModel
+from starlette.datastructures import UploadFile
 
 logger = logging.getLogger(__name__)
 
@@ -1168,6 +1169,7 @@ async def learning_policy(request: Request):
 
 speech_router = APIRouter(prefix="/v1/speech", tags=["speech"])
 _TRANSCRIPTION_TIMEOUT_SECONDS = 25
+_TRANSCRIPTION_MODEL_LOAD_SECONDS = 180
 
 
 @speech_router.post("/transcribe")
@@ -1177,14 +1179,27 @@ async def transcribe_speech(request: Request):
     if backend is None:
         raise HTTPException(status_code=501, detail="Speech backend not configured")
 
-    form = await request.form()
-    audio_file = form.get("file")
-    if audio_file is None:
-        raise HTTPException(status_code=400, detail="Missing 'file' field")
+    async with request.form() as form:
+        audio_file = form.get("file")
+        if not isinstance(audio_file, UploadFile):
+            raise HTTPException(status_code=400, detail="Missing 'file' field")
 
-    audio_bytes = await audio_file.read()
-    language = form.get("language")
-    raw_hotwords = form.get("hotwords")
+        model = form.get("model")
+        models = getattr(backend, "selectable_models", ())
+        if model is not None and (
+            not isinstance(model, str)
+            or not isinstance(models, tuple)
+            or model not in models
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="The speech backend does not support this transcription model.",
+            )
+
+        audio_bytes = await audio_file.read()
+        filename = audio_file.filename or "audio.wav"
+        language = form.get("language")
+        raw_hotwords = form.get("hotwords")
     if raw_hotwords is not None and not isinstance(raw_hotwords, str):
         raise HTTPException(status_code=400, detail="'hotwords' must be text")
     hotwords = (raw_hotwords or "").strip()[:200]
@@ -1195,9 +1210,13 @@ async def transcribe_speech(request: Request):
     )
     if getattr(backend, "supports_fast_transcription", False) is True:
         extra["fast"] = True
+    timeout = _TRANSCRIPTION_TIMEOUT_SECONDS
+    if model is not None:
+        extra["model_size"] = model
+        if model != getattr(backend, "loaded_model", None):
+            timeout = _TRANSCRIPTION_MODEL_LOAD_SECONDS
 
     # Detect format from filename
-    filename = getattr(audio_file, "filename", "audio.wav")
     ext = filename.rsplit(".", 1)[-1] if "." in filename else "wav"
 
     pending = getattr(request.app.state, "speech_transcription_task", None)
@@ -1223,13 +1242,15 @@ async def transcribe_speech(request: Request):
     # Keep tracking it so subsequent requests cannot queue behind a stuck worker.
     job.add_done_callback(lambda done: None if done.cancelled() else done.exception())
     try:
-        result = await asyncio.wait_for(
-            asyncio.shield(job), timeout=_TRANSCRIPTION_TIMEOUT_SECONDS
-        )
+        result = await asyncio.wait_for(asyncio.shield(job), timeout=timeout)
     except asyncio.TimeoutError as exc:
         raise HTTPException(
             status_code=504,
-            detail="Speech transcription timed out. Try a shorter recording.",
+            detail=(
+                "The selected speech model is taking time to load. Try again shortly."
+                if timeout == _TRANSCRIPTION_MODEL_LOAD_SECONDS
+                else "Speech transcription timed out. Try a shorter recording."
+            ),
         ) from exc
     except Exception as exc:
         logger.exception("Speech transcription failed")
@@ -1252,9 +1273,13 @@ async def speech_health(request: Request):
     backend = getattr(request.app.state, "speech_backend", None)
     if backend is None:
         return {"available": False, "reason": "No speech backend configured"}
+    models = getattr(backend, "selectable_models", ())
+    details = {"backend": backend.backend_id}
+    if isinstance(models, tuple) and models:
+        details.update({"models": list(models), "default_model": backend.default_model})
     pending = getattr(request.app.state, "speech_transcription_task", None)
     if pending is not None and not pending.done():
-        return {"available": True, "backend": backend.backend_id}
+        return {"available": True, **details}
     try:
         available = await asyncio.wait_for(asyncio.to_thread(backend.health), timeout=5)
         reason = None
@@ -1272,7 +1297,7 @@ async def speech_health(request: Request):
 
     return {
         "available": available,
-        "backend": backend.backend_id,
+        **details,
         **({"reason": reason} if reason else {}),
     }
 

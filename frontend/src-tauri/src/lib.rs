@@ -1067,7 +1067,7 @@ async fn verify_igris_rust_extension(
     uv_bin: &str,
 ) -> Result<(), String> {
     let mut cmd = desktop_child_command(uv_bin);
-    cmd.args(["run", "python", "-c", "import igris_rust"])
+    cmd.args(["run", "--no-sync", "python", "-c", "import igris_rust"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .current_dir(root);
@@ -1674,6 +1674,8 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     let mut cmd = desktop_child_command(&uv_bin);
     let mut serve_argv: Vec<String> = vec![
         "run".into(),
+        // Boot already checked and synced this exact environment above.
+        "--no-sync".into(),
         "igris".into(),
         "serve".into(),
         "--port".into(),

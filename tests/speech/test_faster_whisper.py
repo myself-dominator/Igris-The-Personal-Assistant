@@ -285,3 +285,20 @@ def test_missing_cuda_runtime_during_decode_falls_back_to_cpu_once():
     assert factory.call_count == 2
     assert factory.call_args.kwargs == {"device": "cpu", "compute_type": "int8"}
     assert cpu.transcribe.call_count == 2
+
+
+def test_selected_model_is_reused_and_health_does_not_reload_default():
+    base, tiny = _mock_model(), _mock_model()
+    with patch(
+        "igris.speech.faster_whisper.WhisperModel", side_effect=[base, tiny, base]
+    ) as factory:
+        backend = FasterWhisperBackend(model_size="base", device="cpu")
+        assert backend.health()
+        backend.transcribe(b"audio", model_size="tiny")
+        assert backend.health()
+        backend.transcribe(b"audio", model_size="tiny")
+        assert backend.loaded_model == "tiny"
+        backend.transcribe(b"audio")
+
+    assert [call.args[0] for call in factory.call_args_list] == ["base", "tiny", "base"]
+    assert tiny.transcribe.call_count == 2

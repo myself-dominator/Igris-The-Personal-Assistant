@@ -4,9 +4,9 @@
 
 Read `Igris.md` before making any project changes.
 
-Update `Igris.md` in the same task whenever you change code, settings, startup behavior, agents, connectors, or voice behavior. Document what actually changed, what you verified, and any unresolved limitations. Preserve unrelated content. Never include passwords, OAuth secrets, tokens, or private message contents.
+Keep `Igris.md` focused on the current app and its capabilities. Update that description when the app's capabilities change.
 
-Update `questions_and_answers.md` alongside every Igris change. Explain what happened, what changed, how it was verified, and what remains open. Extend an existing answer when applicable.
+Update `questions_and_answers.md` alongside every Igris change. Keep setup, troubleshooting, verification, and project history there. Explain what changed and what remains open. Extend an existing answer when applicable. Preserve unrelated content and keep credentials, tokens, and private messages out of project documentation.
 
 Update the [Igris engineering manual](https://app.notion.com/p/4414f73f72fd81c2918bd7aff9e2abb2) whenever a change affects how someone builds, configures, uses, or troubleshoots Igris. Reserve the change log for significant changes. Group related work into one dated entry and record verification and remaining limitations where relevant.
 

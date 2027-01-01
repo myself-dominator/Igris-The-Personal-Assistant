@@ -112,9 +112,9 @@ export function InputArea() {
   const activeId = useAppStore((s) => s.activeId);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setSelectedModel = useAppStore((s) => s.setSelectedModel);
-  const streamState = useAppStore((s) => s.streamState);
+  const isStreaming = useAppStore((s) => s.streamState.isStreaming);
+  const streamingConversationId = useAppStore((s) => s.streamState.conversationId);
   const queuedMessages = useAppStore((s) => s.queuedMessages);
-  const messages = useAppStore((s) => s.messages);
   const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
   const voiceState = useTtsStore((s) => s.state);
   const maxTokens = useAppStore((s) => s.settings.maxTokens);
@@ -131,7 +131,7 @@ export function InputArea() {
   const deepResearch = useAppStore((s) => s.deepResearch);
   const setDeepResearch = useAppStore((s) => s.setDeepResearch);
   const corpusSync = useResearchCorpusSync(deepResearch);
-  const isCurrentChatStreaming = streamState.isStreaming && streamState.conversationId === activeId;
+  const isCurrentChatStreaming = isStreaming && streamingConversationId === activeId;
   const visibleQueuedMessages = queuedMessages.filter(
     (item) => item.conversationId === activeId || (item.conversationId === null && activeId === null),
   );
@@ -150,23 +150,17 @@ export function InputArea() {
   const assistantName = useAppStore((s) => s.assistantName);
   const prevModelRef = useRef(selectedModel);
   useEffect(() => {
-    if (prevModelRef.current !== selectedModel && streamState.isStreaming) {
+    if (prevModelRef.current !== selectedModel && isStreaming) {
       abortRef.current?.abort();
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      resetStream();
-      abortRef.current = null;
     }
     prevModelRef.current = selectedModel;
-  }, [selectedModel, streamState.isStreaming, resetStream]);
+  }, [selectedModel, isStreaming]);
 
-  const micDisabled = !speechEnabled || !speechAvailable || streamState.isStreaming;
+  const micDisabled = !speechEnabled || !speechAvailable || isStreaming;
   const micReason: 'not-enabled' | 'no-backend' | 'streaming' | undefined =
     !speechEnabled ? 'not-enabled'
     : !speechAvailable ? 'no-backend'
-    : streamState.isStreaming ? 'streaming'
+    : isStreaming ? 'streaming'
     : undefined;
 
   const stopVoice = useCallback(() => {
@@ -483,7 +477,11 @@ export function InputArea() {
             if (!ttftMs) ttftMs = Date.now() - startTime;
             accumulatedContent = fullContent;
             setStreamState({ content: fullContent, phase: '' });
-            updateLastAssistant(convId, fullContent, [...toolCalls]);
+            const now = Date.now();
+            if (now - lastFlush >= 80) {
+              updateLastAssistant(convId, fullContent, [...toolCalls]);
+              lastFlush = now;
+            }
           },
           onToolCallStart: (info) => {
             toolCalls.push({ id: generateId(), tool: info.tool, arguments: info.arguments, status: 'running' });
@@ -641,7 +639,7 @@ export function InputArea() {
         }
       } else {
       const wantsDetail = /\b(?:detail|explain|elaborate|step[- ]by[- ]step|full\s+list|long|code|script|compare)\b/i.test(content);
-      const chatMaxTokens = ultraShortReplies && !wantsDetail && routePlan.taskKind !== 'coding'
+      const chatMaxTokens = ultraShortReplies && !wantsDetail && routePlan.application === 'Quick Chat'
         ? Math.min(maxTokens, 192)
         : maxTokens;
       for await (const sseEvent of streamChat(
@@ -838,21 +836,12 @@ export function InputArea() {
       }
 
       if (isMountedRef.current && !wasAborted && !hadStreamError && !controller.signal.aborted) {
-        const nextQueued = useAppStore.getState().shiftQueuedMessage(convId);
-        if (nextQueued) {
-          window.setTimeout(() => {
-            if (isMountedRef.current && !useAppStore.getState().streamState.isStreaming) {
-              void dispatchRef.current?.({
-                content: nextQueued.content,
-                conversationId: nextQueued.conversationId,
-                actionMode: nextQueued.actionMode,
-                autoSwitch: nextQueued.autoSwitch,
-                deepResearch: nextQueued.deepResearch,
-                speakReply: nextQueued.speakReply,
-              });
-            }
-          }, 0);
-        }
+        window.setTimeout(() => {
+          const app = useAppStore.getState();
+          if (!isMountedRef.current || app.streamState.isStreaming) return;
+          const nextQueued = app.shiftQueuedMessage(convId);
+          if (nextQueued) void dispatchRef.current?.(nextQueued);
+        }, 0);
       }
     }
   }, [
@@ -864,6 +853,7 @@ export function InputArea() {
     resetStream,
     temperature,
     maxTokens,
+    ultraShortReplies,
     stopVoice,
   ]);
 
@@ -908,7 +898,7 @@ export function InputArea() {
   const needsModel = !selectedModel && !isAssistantRename(input.trim()) && !isIgrisUpdateStatusRequest(input);
   const voiceCommand = useVoiceCommand({
     unavailable: !speechEnabled ? 'Enable Speech-to-Text in Settings first.'
-      : modelLoading || streamState.isStreaming || speechState !== 'idle' ? 'Igris is busy.'
+      : modelLoading || isStreaming || speechState !== 'idle' ? 'Igris is busy.'
       : null,
     start: async () => {
       if (!speechAvailable && !(await fetchSpeechHealth().catch(() => null))?.available) {
@@ -1017,7 +1007,7 @@ export function InputArea() {
               <span className="flex-1 min-w-0 truncate" title={item.content}>
                 {item.content}
               </span>
-              {!streamState.isStreaming && (
+              {!isStreaming && (
                 <button
                   type="button"
                   onClick={() => sendQueuedNow(item)}
@@ -1074,7 +1064,7 @@ export function InputArea() {
           placeholder={
             !selectedModel
               ? 'Pick a model first (⌘K)...'
-              : streamState.isStreaming
+              : isStreaming
                 ? 'Type next message to queue (sends when output finishes)...'
                 : `Message ${assistantName}...`
           }
@@ -1126,11 +1116,11 @@ export function InputArea() {
               title={
                 needsModel
                   ? 'Pick a model first (⌘K)'
-                  : streamState.isStreaming
+                  : isStreaming
                     ? 'Queue message (sends when current output finishes)'
                     : 'Send message'
               }
-              aria-label={streamState.isStreaming ? 'Queue message' : 'Send message'}
+              aria-label={isStreaming ? 'Queue message' : 'Send message'}
               className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
               style={{
                 background: input.trim() ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',

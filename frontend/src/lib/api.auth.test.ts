@@ -47,30 +47,34 @@ async function freshApi() {
 }
 
 describe('Desktop transcription', () => {
-  it('passes the language, hint and configured key to the native command', async () => {
-    const invoke = vi.fn().mockResolvedValue({ text: 'Jarvis' });
-    vi.doMock('@tauri-apps/api/core', () => ({ invoke }));
+  it('uploads the original audio with the selected model, cancellation and configured key', async () => {
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
     localStorage.setItem(
       SETTINGS_KEY,
       JSON.stringify({ apiUrl: 'https://jarvis.example', apiKey: 'test-key' }),
     );
+    fetchMock.mockResolvedValue(Response.json({ text: 'Igris' }));
     try {
       const { transcribeAudio } = await freshApi();
+      const signal = new AbortController().signal;
       await transcribeAudio(new Blob([new Uint8Array([1, 2])]), 'clip.wav', {
-        hotwords: 'Jarvis',
+        hotwords: 'Igris',
         language: 'en',
+        model: 'tiny',
+        signal,
       });
-      expect(invoke).toHaveBeenCalledWith('transcribe_audio', {
-        apiUrl: 'https://jarvis.example',
-        apiKey: 'test-key',
-        audioData: [1, 2],
-        filename: 'clip.wav',
-        hotwords: 'Jarvis',
-        language: 'en',
-      });
+      const [url, init] = fetchMock.mock.calls[0];
+      const upload = init?.body as FormData;
+      const audio = upload.get('file') as File;
+      expect(url).toBe('https://jarvis.example/v1/speech/transcribe');
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer test-key');
+      expect(init?.signal).toBe(signal);
+      expect(upload.get('model')).toBe('tiny');
+      expect(upload.get('hotwords')).toBe('Igris');
+      expect(upload.get('language')).toBe('en');
+      expect(audio.name).toBe('clip.wav');
+      expect([...new Uint8Array(await audio.arrayBuffer())]).toEqual([1, 2]);
     } finally {
-      vi.doUnmock('@tauri-apps/api/core');
       vi.unstubAllGlobals();
     }
   });

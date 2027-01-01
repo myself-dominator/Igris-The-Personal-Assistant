@@ -73,6 +73,26 @@ def test_transcribe_endpoint_requests_fast_mode_only_for_supported_backends(
     assert "fast" not in mock_speech_backend.transcribe.call_args.kwargs
 
 
+def test_transcription_model_is_advertised_and_validated(client, mock_speech_backend):
+    mock_speech_backend.selectable_models = ("tiny", "base")
+    mock_speech_backend.default_model = "base"
+    mock_speech_backend.loaded_model = "base"
+    health = client.get("/v1/speech/health").json()
+    assert health["models"] == ["tiny", "base"]
+    assert health["default_model"] == "base"
+
+    files = {"file": ("clip.webm", b"synthetic audio", "audio/webm")}
+    invalid = client.post(
+        "/v1/speech/transcribe", data={"model": "unknown"}, files=files
+    )
+    assert invalid.status_code == 422
+    mock_speech_backend.transcribe.assert_not_called()
+
+    valid = client.post("/v1/speech/transcribe", data={"model": "tiny"}, files=files)
+    assert valid.status_code == 200
+    assert mock_speech_backend.transcribe.call_args.kwargs["model_size"] == "tiny"
+
+
 @pytest.mark.asyncio
 async def test_transcription_timeout_keeps_health_responsive_and_does_not_queue_jobs(
     app_with_speech, mock_speech_backend

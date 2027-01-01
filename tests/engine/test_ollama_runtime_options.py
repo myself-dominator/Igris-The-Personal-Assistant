@@ -24,3 +24,26 @@ def test_default_num_ctx_when_omitted(monkeypatch) -> None:  # noqa: ANN001
     )
     assert opts["num_ctx"] == 24576
     assert "num_gpu" not in opts
+
+
+def test_explicit_sampling_options_and_stop_are_preserved() -> None:
+    options = _ollama_request_options(
+        temperature=0.7,
+        max_tokens=192,
+        kwargs={
+            "top_p": 0.8,
+            "top_k": 12,
+            "min_p": None,
+            "repetition_penalty": 1.1,
+            "frequency_penalty": 0.0,
+            "presence_penalty": 0.2,
+            "stop": "END",
+        },
+    )
+    assert options["top_p"] == 0.8
+    assert options["top_k"] == 12
+    assert options["repeat_penalty"] == 1.1
+    assert options["frequency_penalty"] == 0.0
+    assert options["presence_penalty"] == 0.2
+    assert options["stop"] == ["END"]
+    assert "min_p" not in options
