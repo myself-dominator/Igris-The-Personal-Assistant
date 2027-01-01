@@ -2,20 +2,7 @@
 # tag) so every build resolves the exact same layers — reproducible builds and
 # safe rollbacks (#563).
 
-# Stage 1: Build frontend SPA
-FROM node:22.23.0-slim@sha256:d9f850096136edbc402debdd8729579a288aac64574ada0ff4db26b6ae58b0b2 AS frontend
-# Public Supabase anon key for the savings leaderboard; empty by default so
-# the image's leaderboard stays disabled (#589). Pass --build-arg to enable.
-ARG IGRIS_LEADERBOARD_PUBLIC_ANON=
-
-WORKDIR /frontend
-COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
-RUN npm install --global "$(node -p 'require("./package.json").packageManager')" && \
-    npm ci --ignore-scripts
-COPY frontend/ .
-RUN VITE_SUPABASE_ANON_KEY="${IGRIS_LEADERBOARD_PUBLIC_ANON}" npm run build
-
-# Stage 2: Build Python package
+# Stage 1: Build Python package
 FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
 
 RUN apt-get update && \
@@ -50,9 +37,6 @@ COPY scripts/install scripts/install
 COPY deploy/windows deploy/windows
 COPY configs/igris/examples configs/igris/examples
 
-# Copy built frontend into the server static directory
-COPY --from=frontend /src/igris/server/static src/igris/server/static/
-
 # Install the project itself without re-resolving dependencies.
 RUN uv pip install --system --no-deps . && \
     maturin build --release \
@@ -64,7 +48,7 @@ RUN uv pip install --system --no-deps . && \
     python3 -m pip uninstall -y maturin && \
     rm -rf /tmp/igris-rust-wheel rust
 
-# Stage 3: Runtime
+# Stage 2: Runtime
 FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
 
 COPY --from=builder /usr/local /usr/local

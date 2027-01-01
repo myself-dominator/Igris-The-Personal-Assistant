@@ -26,7 +26,7 @@ On a TTY (unless skipped):
 
 Skip picker:
 
-- `IGRIS_SKIP_MODEL_PICK=1`
+- `JARVIS_SKIP_MODEL_PICK=1`
 - `igris chat` without bare `jarvis` (picker only auto-runs on bare `jarvis` unless `--pick-model`)
 - `igris chat --pick-model` forces the list
 

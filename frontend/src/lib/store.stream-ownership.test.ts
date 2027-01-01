@@ -58,6 +58,29 @@ describe('conversation stream ownership', () => {
     expect(store.getState().messages[0].content).toBe('streamed response');
   });
 
+  it('renders stream tokens immediately and writes the final draft once after throttled saves', async () => {
+    const store = await freshStore();
+    const id = store.getState().createConversation('test-model');
+    store.getState().addMessage(id, { id: 'reply', role: 'assistant', content: '', timestamp: 1 });
+    store.getState().setStreamState({ conversationId: id, assistantMessageId: 'reply', isStreaming: true });
+    const clock = vi.spyOn(Date, 'now');
+    const save = vi.spyOn(localStorage, 'setItem');
+    try {
+      for (let frame = 0; frame < 20; frame += 1) {
+        clock.mockReturnValue(1000 + frame * 40);
+        store.getState().updateLastAssistant(id, `Reply ${frame}`);
+      }
+      expect(store.getState().messages[0].content).toBe('Reply 19');
+      expect(save.mock.calls.filter(([key]) => key === 'igris-conversations')).toHaveLength(2);
+      store.getState().resetStream();
+      const saved = JSON.parse(localStorage.getItem('igris-conversations') ?? '');
+      expect(saved.conversations[id].messages[0].content).toBe('Reply 19');
+    } finally {
+      clock.mockRestore();
+      save.mockRestore();
+    }
+  });
+
   it('keeps the stream-owning conversation until generation stops', async () => {
     const store = await freshStore();
     const sourceId = store.getState().createConversation('test-model');

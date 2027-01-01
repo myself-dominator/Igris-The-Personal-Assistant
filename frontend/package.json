@@ -24,7 +24,6 @@
     "@tauri-apps/plugin-autostart": "^2",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-global-shortcut": "^2",
-    "@tauri-apps/plugin-notification": "^2",
     "@tauri-apps/plugin-process": "^2",
     "@tauri-apps/plugin-shell": "^2",
     "@tauri-apps/plugin-updater": "^2",
@@ -56,7 +55,6 @@
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "~7.0.2",
     "vite": "^8.3.8",
-    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.1"
   },
   "allowScripts": {
@@ -64,9 +62,6 @@
     "fsevents": false
   },
   "overrides": {
-    "katex": "$katex",
-    "workbox-build": {
-      "glob": "^14.0.4"
-    }
+    "katex": "$katex"
   }
 }

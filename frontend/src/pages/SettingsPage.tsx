@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
 import { PersonalPreferences } from '../components/PersonalPreferences';
 import {
   Palette,
@@ -7,9 +8,6 @@ import {
   Database,
   Info,
   Check,
-  Sun,
-  Moon,
-  Monitor,
   Download,
   Upload,
   Trash2,
@@ -19,9 +17,8 @@ import {
   Brain,
   RefreshCw,
 } from 'lucide-react';
-import { useAppStore, type ThemeMode } from '../lib/store';
+import { useAppStore } from '../lib/store';
 import { DEFAULT_VOICE_SHORTCUT, voiceShortcutForEvent } from '../lib/voice-shortcut';
-import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
   checkHealth,
   fetchSpeechHealth,
@@ -51,7 +48,7 @@ function OllamaModelList() {
       .catch(() => setModels([]));
   }, []);
   if (models.length === 0) return <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No models loaded</span>;
-  return (
+  const modelList = (
     <div className="flex flex-wrap gap-1">
       {models.map(m => (
         <span key={m.name} className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px]"
@@ -61,6 +58,12 @@ function OllamaModelList() {
         </span>
       ))}
     </div>
+  );
+  return models.length <= 3 ? modelList : (
+    <details>
+      <summary className="cursor-pointer text-xs">{models.length} local models</summary>
+      <div className="mt-2">{modelList}</div>
+    </details>
   );
 }
 
@@ -220,14 +223,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function SettingRow({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between py-3" style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
-      <div className="min-w-0">
-        <div className="text-sm" style={{ color: 'var(--color-text)' }}>{label}</div>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 py-3" style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm break-words" style={{ color: 'var(--color-text)' }}>{label}</div>
         {description && (
           <div className="text-xs mt-0.5 break-words" style={{ color: 'var(--color-text-tertiary)' }}>{description}</div>
         )}
       </div>
-      <div>{children}</div>
+      <div className="w-full sm:w-auto min-w-0 flex sm:justify-end">{children}</div>
     </div>
   );
 }
@@ -248,10 +251,10 @@ export function MemoryStatusRow({
   const description = status.kind === 'error'
     ? status.message
     : status.kind === 'loading'
-      ? 'Checking memory backend...'
+      ? 'Checking saved memory...'
       : stats?.backend === 'none'
         ? 'Memory is not configured'
-        : `${stats?.backend} backend — ${stats?.entries} entries`;
+        : 'Indexed for retrieval across conversations';
   const label = status.kind === 'loading'
     ? 'Checking...'
     : stats?.backend === 'none'
@@ -282,16 +285,9 @@ export function MemoryStatusRow({
   );
 }
 
-const themeOptions: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-  { value: 'system', label: 'System', icon: Monitor },
-];
-
 export function SettingsPage() {
+  const assistantName = useAppStore((s) => s.assistantName);
   const settings = useAppStore((s) => s.settings);
-  const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
-  const timeZones = useMemo(listTimeZones, []);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const conversations = useAppStore((s) => s.conversations);
   const serverInfo = useAppStore((s) => s.serverInfo);
@@ -325,9 +321,6 @@ export function SettingsPage() {
   const memoryRequestId = useRef(0);
   const [memoryEnabled, setMemoryEnabled] = useState(() => {
     try { return localStorage.getItem('igris-memory-enabled') !== 'false'; } catch { return true; }
-  });
-  const [memoryBackend, setMemoryBackend] = useState(() => {
-    try { return localStorage.getItem('igris-memory-backend') || 'sqlite'; } catch { return 'sqlite'; }
   });
   const [memoryTopK, setMemoryTopK] = useState(() => {
     try { return parseInt(localStorage.getItem('igris-memory-top-k') || '5'); } catch { return 5; }
@@ -436,6 +429,7 @@ export function SettingsPage() {
           if (data.version === 1) {
             localStorage.setItem('igris-conversations', JSON.stringify(data));
             useAppStore.getState().loadConversations();
+            useAppStore.getState().shareImportedConversations();
             showSaved();
           }
         } catch {}
@@ -446,21 +440,24 @@ export function SettingsPage() {
   };
 
   const [confirmClear, setConfirmClear] = useState(false);
-  const handleClear = () => {
+  const handleClear = async () => {
     if (!confirmClear) {
       setConfirmClear(true);
       setTimeout(() => setConfirmClear(false), 3000);
       return;
     }
-    localStorage.removeItem('igris-conversations');
-    useAppStore.getState().loadConversations();
     setConfirmClear(false);
-    showSaved();
+    try {
+      await useAppStore.getState().clearConversations();
+      showSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Igris could not clear chat history.');
+    }
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-10">
-      <div className="max-w-2xl mx-auto">
+    <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
+      <div className="max-w-2xl mx-auto min-w-0">
         <header className="mb-6">
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
@@ -476,37 +473,15 @@ export function SettingsPage() {
             )}
           </div>
           <p className="text-sm mt-2 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-            App preferences — appearance, model defaults, keyboard shortcuts, and data management.
+            Preferences for your desktop app.
           </p>
         </header>
 
         <div className="flex flex-col gap-4">
-          {/* Appearance */}
-          <Section title="Appearance">
-            <SettingRow label="Theme" description="Choose how Igris looks">
-              <div className="flex gap-1 p-0.5 rounded-lg" style={{ background: 'var(--color-bg-secondary)' }}>
-                {themeOptions.map((opt) => {
-                  const isActive = settings.theme === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      onClick={() => { updateSettings({ theme: opt.value }); showSaved(); }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer"
-                      style={{
-                        background: isActive ? 'var(--color-surface)' : 'transparent',
-                        color: isActive ? 'var(--color-text)' : 'var(--color-text-tertiary)',
-                        boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
-                      }}
-                    >
-                      <opt.icon size={14} />
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </SettingRow>
-            <SettingRow label="Font size">
+          <Section title="Accessibility">
+            <SettingRow label="Font size" description="Adjusts the text size throughout Igris.">
               <select
+                aria-label="Font size"
                 value={settings.fontSize}
                 onChange={(e) => { updateSettings({ fontSize: e.target.value as any }); showSaved(); }}
                 className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
@@ -519,27 +494,6 @@ export function SettingsPage() {
                 <option value="small">Small</option>
                 <option value="default">Default</option>
                 <option value="large">Large</option>
-              </select>
-            </SettingRow>
-            <SettingRow
-              label="Time zone"
-              description={`Dates and times in answers use this zone. Now: ${resolveTimeZone(settings.timeZone)} (${utcOffsetLabel(resolveTimeZone(settings.timeZone))})`}
-            >
-              <select
-                aria-label="Time zone"
-                value={settings.timeZone}
-                onChange={(e) => { updateSettings({ timeZone: e.target.value }); showSaved(); }}
-                className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer max-w-[14rem]"
-                style={{
-                  background: 'var(--color-bg-secondary)',
-                  color: 'var(--color-text)',
-                  border: '1px solid var(--color-border)',
-                }}
-              >
-                <option value="">Automatic ({deviceTimeZone()})</option>
-                {timeZones.map((zone) => (
-                  <option key={zone} value={zone}>{zone}</option>
-                ))}
               </select>
             </SettingRow>
           </Section>
@@ -563,7 +517,7 @@ export function SettingsPage() {
                 value={settings.apiUrl}
                 onChange={(e) => { updateSettings({ apiUrl: e.target.value }); showSaved(); }}
                 placeholder="http://localhost:8000"
-                className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   color: 'var(--color-text)',
@@ -578,7 +532,7 @@ export function SettingsPage() {
                 onChange={(e) => { updateSettings({ apiKey: e.target.value }); showSaved(); }}
                 placeholder="IGRIS_API_KEY"
                 autoComplete="off"
-                className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   color: 'var(--color-text)',
@@ -594,7 +548,7 @@ export function SettingsPage() {
               <select
                 value={srcKind}
                 onChange={(e) => { setSrcKind(e.target.value as InferenceSource['kind']); setSrcMsg(''); }}
-                className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                 style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
               >
                 <option value="ollama">Bundled Ollama (default)</option>
@@ -605,17 +559,17 @@ export function SettingsPage() {
               <>
                 <SettingRow label="Server URL" description="e.g. LM Studio: http://localhost:1234/v1">
                   <input type="text" value={customHost} onChange={(e) => { setCustomHost(e.target.value); setSrcMsg(''); }} placeholder="http://localhost:1234/v1"
-                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
                 </SettingRow>
                 <SettingRow label="Model" description="Model id served by your endpoint">
                   <input type="text" value={customModel} onChange={(e) => { setCustomModel(e.target.value); setSrcMsg(''); }} placeholder="qwen2.5-7b-instruct"
-                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
                 </SettingRow>
                 <SettingRow label="Server type" description="OpenAI-compatible engine">
                   <select value={customEngine} onChange={(e) => { setCustomEngine(e.target.value); setSrcMsg(''); }}
-                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}>
                     <option value="lmstudio">LM Studio</option>
                     <option value="vllm">vLLM</option>
@@ -626,7 +580,7 @@ export function SettingsPage() {
                 </SettingRow>
                 <SettingRow label="API key (optional)" description="Only if your server requires one">
                   <input type="password" value={customKey} onChange={(e) => { setCustomKey(e.target.value); setSrcMsg(''); }} placeholder="leave blank if none"
-                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
+                    className="text-sm px-3 py-1.5 rounded-lg outline-none w-full sm:w-56 max-w-full"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }} />
                 </SettingRow>
               </>
@@ -660,7 +614,11 @@ export function SettingsPage() {
           </Section>
 
           {/* API Keys */}
-          <Section title="API Keys">
+          <details className="group">
+            <summary className="cursor-pointer rounded-lg border border-[var(--color-border)] px-4 py-3 text-sm font-semibold">
+              API keys
+            </summary>
+          <Section title="Provider credentials">
             <SettingRow label="OpenAI" description="GPT-4, GPT-3.5, etc.">
               <ApiKeyInput keyName="OPENAI_API_KEY" placeholder="sk-..." />
             </SettingRow>
@@ -677,6 +635,7 @@ export function SettingsPage() {
               <ApiKeyInput keyName="ATLASCLOUD_API_KEY" placeholder="Atlas Cloud API key" />
             </SettingRow>
           </Section>
+          </details>
 
           {/* Tools */}
           <Section title="Tools">
@@ -710,29 +669,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label="Memory backend" description="Which retrieval engine to use">
-              <select
-                value={memoryBackend}
-                onChange={(e) => {
-                  setMemoryBackend(e.target.value);
-                  try { localStorage.setItem('igris-memory-backend', e.target.value); } catch {}
-                  showSaved();
-                }}
-                className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
-                style={{
-                  background: 'var(--color-bg-secondary)',
-                  color: 'var(--color-text)',
-                  border: '1px solid var(--color-border)',
-                }}
-              >
-                <option value="sqlite">sqlite</option>
-                <option value="faiss">faiss</option>
-                <option value="bm25">bm25</option>
-                <option value="colbert">colbert</option>
-                <option value="hybrid">hybrid</option>
-              </select>
-            </SettingRow>
-            <SettingRow label="Results to inject" description={`${memoryTopK}`}>
+            <SettingRow label="Memories per reply" description={`${memoryTopK}. Sets how many relevant memories the model can read. Start with 5 for a small local model.`}>
               <input
                 type="range"
                 min="1"
@@ -748,7 +685,7 @@ export function SettingsPage() {
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"
               />
             </SettingRow>
-            <SettingRow label="Min relevance score" description={`${memoryMinScore}`}>
+            <SettingRow label="Minimum relevance" description={`${memoryMinScore}. Raise this to exclude looser memory matches. Start with 0.1.`}>
               <input
                 type="range"
                 min="0"
@@ -764,7 +701,7 @@ export function SettingsPage() {
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"
               />
             </SettingRow>
-            <SettingRow label="Max context tokens" description={`${memoryMaxTokens}`}>
+            <SettingRow label="Memory context limit" description={`${memoryMaxTokens} tokens. Sets how much retrieved memory can be included. Try 1,024 to 2,048 for small local models.`}>
               <input
                 type="range"
                 min="256"
@@ -784,7 +721,7 @@ export function SettingsPage() {
 
           {/* Model defaults */}
           <Section title="Model Defaults">
-            <SettingRow label="Temperature" description={`${settings.temperature}`}>
+            <SettingRow label="Temperature" description={`${settings.temperature}. Lower values keep wording more consistent. Try 0.3 for precise tasks or 0.7 for general chat.`}>
               <input
                 type="range"
                 min="0"
@@ -795,7 +732,7 @@ export function SettingsPage() {
                 className="w-32 cursor-pointer accent-[var(--color-accent)]"
               />
             </SettingRow>
-            <SettingRow label="Max tokens" description={`${settings.maxTokens}`}>
+            <SettingRow label="Maximum reply length" description={`${settings.maxTokens} tokens. Shorter limits reduce generation time. Try 1,024 to 2,048 on a small local model.`}>
               <input
                 type="range"
                 min="256"
@@ -850,7 +787,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label="Voice command shortcut" description="Press the shortcut, then speak. Keep Igris open. The desktop app or Windows helper can deliver the shortcut while your browser tab is in the background.">
+            <SettingRow label="Voice command shortcut" description="Press the shortcut, then speak. Igris can receive it while the desktop window is in the background.">
               <div className="flex items-center gap-2">
                 <input
                   aria-label="Voice command shortcut"
@@ -892,7 +829,7 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label="Speak replies automatically" description="Read every assistant reply aloud as soon as it finishes">
+            <SettingRow label="Speak replies automatically" description="Start speaking when the first readable phrase arrives.">
               <button
                 onClick={() => { updateSettings({ voiceAutoplay: !settings.voiceAutoplay }); showSaved(); }}
                 disabled={!settings.voiceOutputEnabled}
@@ -947,7 +884,7 @@ export function SettingsPage() {
             {!speechBackendAvailable && speechBackendAvailable !== null && (
               <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
                 Set up a speech backend to use voice input.
-                See the <a href="https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/docs/user-guide/tools.md" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-accent)' }}>documentation</a> for details.
+                See the <a href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Master/Igris.md" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-accent)' }}>system guide</a> for details.
               </div>
             )}
           </Section>
@@ -1025,29 +962,18 @@ export function SettingsPage() {
             </SettingRow>
           </Section>}
 
-          <Section title="Privacy">
-            <SettingRow label="Data sharing" description="Manage optional usage analytics and leaderboard sharing">
-              <button
-                type="button"
-                onClick={() => setOptInModalOpen(true)}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium"
-                style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
-              >
-                Manage sharing
-              </button>
-            </SettingRow>
-          </Section>
-
           {/* About */}
           <Section title="About">
-            <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              <p className="mb-2">
-                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Igris</span> is a local AI assistant for Windows.
-              </p>
-              <p className="mb-2">Maintained by the Igris contributors.</p>
-              <div className="flex flex-wrap gap-3 mt-3 text-xs">
+            <div className="flex items-start gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-4">
+              <img src="/igris-mark.svg" alt="" className="mt-0.5 h-11 w-11 shrink-0" />
+              <div className="min-w-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                <p className="text-base font-semibold" style={{ color: 'var(--color-text)' }}>Igris</p>
+                <p className="mt-0.5">Local AI assistant for Windows and Linux</p>
+                <p className="mt-2">Build {__IGRIS_BUILD_VERSION__} · Maintained by Yashvant</p>
+                <p className="mt-2">Assistant name: {assistantName}. Say “Rename yourself to Nova” to change it.</p>
+                <div className="flex flex-wrap gap-3 mt-3 text-xs">
                 <a
-                  href="https://github.com/myself-dominator/Igris-as-Jarvis"
+                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}
@@ -1055,21 +981,14 @@ export function SettingsPage() {
                   Igris repository
                 </a>
                 <a
-                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Test/Igris.md"
+                  href="https://github.com/myself-dominator/Igris-The-Personal-Assistant/blob/Master/Igris.md"
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: 'var(--color-accent)' }}
                 >
                   Documentation
                 </a>
-                <a
-                  href="https://github.com/myself-dominator/Igris-as-Jarvis/tree/Test#credits"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: 'var(--color-accent)' }}
-                >
-                  Credits and license
-                </a>
+                </div>
               </div>
             </div>
           </Section>

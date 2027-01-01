@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from igris.cli._install_detect import PROJECT_BRANCH
 from igris.cli.self_update_cmd import _update_git_checkout
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,7 +38,7 @@ def _commit(repo: Path, name: str, content: str) -> None:
 def tagged_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "source"
     repo.mkdir()
-    _git(repo, "init", "-b", "main")
+    _git(repo, "init", "-b", PROJECT_BRANCH)
     _git(repo, "config", "user.name", "Version Test")
     _git(repo, "config", "user.email", "test@example.invalid")
     _commit(repo, "README.md", "release\n")
@@ -116,7 +117,7 @@ def test_installer_clone_retains_reachable_release_tag(
         # Exercise remote argument selection without network access. This full
         # local server explicitly supports filtering, unlike shallow CI clones.
         _git(tagged_repo, "config", "uploadpack.allowFilter", "true")
-        source = "https://example.invalid/openjarvis.git"
+        source = "https://example.invalid/igris.git"
         env_extra = {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{tagged_repo.as_uri()}.insteadOf",
@@ -194,6 +195,9 @@ def test_update_recovers_version_before_reinstall_and_preserves_user_files(
     user_file.write_text("preserve this\n")
     head = _git(clone, "rev-parse", "HEAD")
     active_venv = tmp_path / "managed environment"
+    monkeypatch.setattr(
+        "igris.cli.self_update_cmd.PROJECT_REPOSITORY", tagged_repo.as_uri()
+    )
     monkeypatch.setattr("igris.cli.self_update_cmd.sys.prefix", str(active_venv))
     rebuild_versions: list[str] = []
 
@@ -234,6 +238,9 @@ def test_update_does_not_merge_or_reinstall_diverged_checkout(
     _commit(clone, "local.txt", "local work\n")
     _commit(tagged_repo, "remote.txt", "upstream work\n")
     original_head = _git(clone, "rev-parse", "HEAD")
+    monkeypatch.setattr(
+        "igris.cli.self_update_cmd.PROJECT_REPOSITORY", tagged_repo.as_uri()
+    )
 
     def run(command, **kwargs):
         assert command[0] != "uv", "Failed Git update must not report a rebuilt package"

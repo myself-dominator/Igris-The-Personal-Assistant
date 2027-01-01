@@ -38,6 +38,8 @@ _FOLDER_MIME = "application/vnd.google-apps.folder"
 def _query_literal(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("'", "\\'")
     return f"'{escaped}'"
+
+
 _DEFAULT_CREDENTIALS_PATH = str(DEFAULT_CONFIG_DIR / "connectors" / "gdrive.json")
 
 # Map from Google Workspace MIME types to export MIME types
@@ -178,13 +180,20 @@ class GDriveConnector(BaseConnector):
             nonlocal complete
             query = f"{_query_literal(folder_id)} in parents and trashed = false"
             if folder_name is not None:
-                query += f" and mimeType = '{_FOLDER_MIME}' and name = {_query_literal(folder_name)}"
+                query += (
+                    " and mimeType = '"
+                    f"{_FOLDER_MIME}"
+                    "' and name = "
+                    f"{_query_literal(folder_name)}"
+                )
             page_token = None
             seen_ids: set[str] = set()
             while True:
                 page = call_with_refresh(
-                    _gdrive_api_list_files, self._credentials_path,
-                    page_token=page_token, query=query,
+                    _gdrive_api_list_files,
+                    self._credentials_path,
+                    page_token=page_token,
+                    query=query,
                 )
                 if page.get("incompleteSearch"):
                     complete = False
@@ -201,7 +210,9 @@ class GDriveConnector(BaseConnector):
         for segment in filter(None, folder_path.strip("/").split("/")):
             matches = list(children(parent_id, segment))
             if not complete:
-                raise ValueError(f"Drive could not fully resolve the path under {display_path}.")
+                raise ValueError(
+                    f"Drive could not fully resolve the path under {display_path}."
+                )
             if len(matches) != 1:
                 detail = "Multiple folders named" if matches else "No folder named"
                 raise ValueError(f"{detail} {segment!r} under {display_path}.")
@@ -212,17 +223,31 @@ class GDriveConnector(BaseConnector):
         pending = [(parent_id, display_path, depth)]
         while pending and len(tree) < 100:
             folder_id, path, remaining = pending.pop()
-            entries = sorted(children(folder_id), key=lambda item: (
-                item["mimeType"] != _FOLDER_MIME, item["name"].casefold(), item["id"],
-            ))
-            tree.append({"path": path, "entries": [
-                {"name": item["name"], "folder": item["mimeType"] == _FOLDER_MIME}
-                for item in entries
-            ]})
+            entries = sorted(
+                children(folder_id),
+                key=lambda item: (
+                    item["mimeType"] != _FOLDER_MIME,
+                    item["name"].casefold(),
+                    item["id"],
+                ),
+            )
+            tree.append(
+                {
+                    "path": path,
+                    "entries": [
+                        {
+                            "name": item["name"],
+                            "folder": item["mimeType"] == _FOLDER_MIME,
+                        }
+                        for item in entries
+                    ],
+                }
+            )
             if remaining > 1:
                 pending.extend(
                     (item["id"], f"{path}/{item['name']}", remaining - 1)
-                    for item in reversed(entries) if item["mimeType"] == _FOLDER_MIME
+                    for item in reversed(entries)
+                    if item["mimeType"] == _FOLDER_MIME
                 )
         return {"folders": tree, "complete": complete and not pending}
 

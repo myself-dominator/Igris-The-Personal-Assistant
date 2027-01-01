@@ -7,6 +7,7 @@ pub mod guardrails;
 pub mod injection;
 pub mod rate_limiter;
 pub mod scanner;
+pub mod script_policy;
 pub mod ssrf;
 pub mod taint;
 pub mod types;
@@ -18,6 +19,10 @@ pub use guardrails::GuardrailsEngine;
 pub use injection::InjectionScanner;
 pub use rate_limiter::{RateLimitConfig, RateLimiter};
 pub use scanner::{PIIScanner, SecretScanner};
+pub use script_policy::{
+    classify_igris_command, sha256_bytes_hex, validate_script_entrypoint_arg,
+    validate_script_filename, validate_script_param_value,
+};
 pub use ssrf::check_ssrf;
 pub use taint::{TaintLabel, TaintSet, check_taint};
 pub use types::{RedactionMode, ScanFinding, ScanResult, ThreatLevel};

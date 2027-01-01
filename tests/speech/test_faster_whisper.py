@@ -275,7 +275,9 @@ def test_missing_cuda_runtime_during_decode_falls_back_to_cpu_once():
         yield
 
     gpu.transcribe.return_value = (broken_segments(), None)
-    with patch("igris.speech.faster_whisper.WhisperModel", side_effect=[gpu, cpu]) as factory:
+    with patch(
+        "igris.speech.faster_whisper.WhisperModel", side_effect=[gpu, cpu]
+    ) as factory:
         backend = FasterWhisperBackend(device="cuda")
         backend.transcribe(b"audio")
         backend.transcribe(b"audio")

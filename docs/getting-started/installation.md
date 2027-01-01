@@ -154,7 +154,7 @@ igris chat
 
 ## Python SDK
 
-For programmatic access, the `Igris` class provides a high-level sync API.
+For programmatic access, the `Jarvis` class provides a high-level sync API.
 
 ### Install
 
@@ -170,9 +170,9 @@ Requires [Rust](https://rustup.rs/). Use a supported Python 3.11–3.13 interpre
 ### Quick example
 
 ```python
-from igris import Igris
+from igris import Jarvis
 
-j = Igris()
+j = Jarvis()
 print(j.ask("Explain quicksort in two sentences."))
 j.close()
 ```

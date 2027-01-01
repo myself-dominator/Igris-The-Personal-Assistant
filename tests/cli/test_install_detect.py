@@ -7,7 +7,14 @@ from unittest.mock import patch
 
 import pytest
 
-from igris.cli._install_detect import InstallInfo, detect_install
+from igris.cli._install_detect import (
+    PROJECT_BRANCH,
+    PROJECT_REPOSITORY,
+    InstallInfo,
+    detect_install,
+)
+
+SOURCE_SPEC = f"git+{PROJECT_REPOSITORY}@{PROJECT_BRANCH}"
 
 
 def _patch_pkg_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -45,7 +52,7 @@ def test_uv_tool_install_detected(tmp_path, monkeypatch):
 
     info = detect_install()
     assert info.kind == "uv-tool"
-    assert info.upgrade_command == "uv tool upgrade igris"
+    assert info.upgrade_command == f"uv tool install --force {SOURCE_SPEC}"
 
 
 def test_pypi_install_detected(tmp_path, monkeypatch):
@@ -55,26 +62,26 @@ def test_pypi_install_detected(tmp_path, monkeypatch):
 
     info = detect_install()
     assert info.kind == "pypi"
-    assert info.upgrade_command == "pip install --upgrade igris"
+    assert info.upgrade_command == f"pip install --upgrade {SOURCE_SPEC}"
 
 
-def test_unknown_install_falls_back_to_pypi(tmp_path, monkeypatch):
+def test_unknown_install_falls_back_to_project_source(tmp_path, monkeypatch):
     fake = tmp_path / "somewhere" / "weird"
     fake.mkdir(parents=True)
     _patch_pkg_file(fake, monkeypatch)
 
     info = detect_install()
     assert info.kind == "unknown"
-    assert info.upgrade_command == "pip install --upgrade igris"
+    assert info.upgrade_command == f"pip install --upgrade {SOURCE_SPEC}"
 
 
-def test_missing_igris_file_falls_back_to_pypi(monkeypatch):
+def test_missing_igris_file_falls_back_to_project_source(monkeypatch):
     """igris unimportable / no __file__ — still get a sane default."""
     with patch("igris.cli._install_detect.Path") as mock_path:
         mock_path.side_effect = Exception("boom")
         info = detect_install()
     assert info.kind == "unknown"
-    assert info.upgrade_command == "pip install --upgrade igris"
+    assert info.upgrade_command == f"pip install --upgrade {SOURCE_SPEC}"
 
 
 def test_returns_install_info_dataclass():
@@ -82,3 +89,11 @@ def test_returns_install_info_dataclass():
     assert isinstance(info, InstallInfo)
     assert info.kind in {"pypi", "uv-tool", "editable-git", "unknown"}
     assert info.upgrade_command
+
+
+def test_public_install_defaults_point_to_canonical_master():
+    assert (
+        PROJECT_REPOSITORY
+        == "https://github.com/myself-dominator/Igris-The-Personal-Assistant.git"
+    )
+    assert PROJECT_BRANCH == "Master"

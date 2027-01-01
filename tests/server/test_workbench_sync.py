@@ -1,4 +1,4 @@
-"""Tests for Automation Workbench feed generation, SSE, controls, and multi-project sync."""
+"Tests for Automation Workbench feed generation, SSE, controls, and multi-project sync."
 
 from __future__ import annotations
 
@@ -42,7 +42,8 @@ def _seed_sqlite_dbs(home: Path) -> None:
         "ended_at REAL, total_tokens INTEGER, total_latency_seconds REAL)"
     )
     conn.execute(
-        "INSERT INTO traces VALUES (1, 'tr01', 'Check status', 'orchestrator', 'qwen3', "
+        "INSERT INTO traces VALUES (1, 'tr01', 'Check status', 'orchestrator', "
+        "'qwen3', "
         "'local', 'All clear', 'success', NULL, 1797419582.0, 1797419584.0, 120, 2.0)"
     )
     conn.commit()
@@ -57,13 +58,20 @@ def _seed_sqlite_dbs(home: Path) -> None:
     )
     aconn.execute(
         "CREATE TABLE agent_tasks ("
-        "id TEXT PRIMARY KEY, agent_id TEXT, description TEXT, status TEXT, created_at REAL)"
+        "id TEXT PRIMARY KEY, agent_id TEXT, description TEXT, status TEXT, created_at "
+        "REAL)"
     )
     aconn.execute(
-        "INSERT INTO managed_agents VALUES ('ag1', 'Browser Operator', 'orchestrator', 'idle', 9, 0.0, 1797419600.0)"
+        (
+            "INSERT INTO managed_agents VALUES ('ag1', 'Browser Operator', "
+            "'orchestrator', 'idle', 9, 0.0, 1797419600.0)"
+        )
     )
     aconn.execute(
-        "INSERT INTO agent_tasks VALUES ('tk1', 'ag1', 'Verify page', 'completed', 1797419610.0)"
+        (
+            "INSERT INTO agent_tasks VALUES ('tk1', 'ag1', 'Verify page', 'completed', "
+            "1797419610.0)"
+        )
     )
     aconn.commit()
     aconn.close()
@@ -194,7 +202,9 @@ class TestWorkbenchSync:
         assert "window.__WORKBENCH_FEED__" in text
         assert "__applyWorkbenchFeed" in text
 
-    def test_workbench_routes_cors_and_two_way_actions(self, tmp_path: Path, monkeypatch):
+    def test_workbench_routes_cors_and_two_way_actions(
+        self, tmp_path: Path, monkeypatch
+    ):
         home = tmp_path / "oj_home"
         home.mkdir()
         _seed_sqlite_dbs(home)
@@ -227,14 +237,17 @@ class TestWorkbenchSync:
         )
         client = TestClient(app)
 
-        # GET feed with file:// Origin: null succeeds with Origin: null CORS header and no token leak
+        # GET feed with file:// Origin: null succeeds with Origin: null CORS header and
+        # no token leak
         res_json = client.get("/v1/workbench/feed", headers={"Origin": "null"})
         assert res_json.status_code == 200
         assert res_json.headers.get("access-control-allow-origin") == "null"
         assert "actionToken" not in res_json.text
 
         # GET SSE stream emits initial feed event with Origin: null CORS header
-        res_sse = client.get("/v1/workbench/stream?once=true", headers={"Origin": "null"})
+        res_sse = client.get(
+            "/v1/workbench/stream?once=true", headers={"Origin": "null"}
+        )
         assert res_sse.status_code == 200
         assert res_sse.headers.get("access-control-allow-origin") == "null"
         assert "text/event-stream" in res_sse.headers.get("content-type", "")

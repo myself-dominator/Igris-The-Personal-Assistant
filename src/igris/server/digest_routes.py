@@ -38,6 +38,10 @@ def create_digest_router(*, db_path: str = "") -> APIRouter:
     router = APIRouter(prefix="/api/digest", tags=["digest"])
     store = DigestStore(db_path=db_path) if db_path else DigestStore()
 
+    @router.on_event("shutdown")
+    async def _close_digest_store() -> None:
+        store.close()
+
     @router.get("")
     async def get_digest():
         """Return the latest digest artifact."""

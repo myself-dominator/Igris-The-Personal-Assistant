@@ -78,9 +78,9 @@ def test_system_prompt_has_no_think_directive() -> None:
     assert prompt.startswith("/no_think")
 
 
-def test_system_prompt_mentions_jarvis() -> None:
-    """The agent identifies as Jarvis."""
+def test_system_prompt_mentions_igris() -> None:
+    """The agent identifies as Igris."""
     from igris.agents.deep_research import _build_system_prompt
 
     prompt = _build_system_prompt()
-    assert "Jarvis" in prompt
+    assert "Igris" in prompt

@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import igris
-from igris.core.config import IgrisConfig, load_config
+from igris.core.config import JarvisConfig, load_config
 from igris.core.events import EventBus
 from igris.core.types import Message, Role
 from igris.engine._discovery import get_engine
-from igris.system import IgrisSystem, SystemBuilder
+from igris.system import JarvisSystem, SystemBuilder
 from igris.telemetry.instrumented_engine import InstrumentedEngine
 from igris.telemetry.store import TelemetryStore
 
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 class MemoryHandle:
     """Proxy for memory operations. Lazily initializes backend."""
 
-    def __init__(self, config: IgrisConfig) -> None:
+    def __init__(self, config: JarvisConfig) -> None:
         self._config = config
         self._backend: Any = None
 
@@ -121,14 +121,14 @@ class MemoryHandle:
         self.close()
 
 
-class Igris:
+class Jarvis:
     """High-level Igris SDK.
 
     Usage::
 
-        from igris import Igris
+        from igris import Jarvis
 
-        with Igris() as j:
+        with Jarvis() as j:
             response = j.ask("Hello, what can you do?")
             print(response)
 
@@ -136,7 +136,7 @@ class Igris:
         import asyncio
 
         async def main():
-            j = Igris()
+            j = Jarvis()
             async for token in j.ask_stream("Tell me a joke"):
                 print(token, end="", flush=True)
             j.close()
@@ -144,7 +144,7 @@ class Igris:
         asyncio.run(main())
 
         # Or without context manager:
-        j = Igris()
+        j = Jarvis()
         response = j.ask("Hello")
         j.close()
     """
@@ -152,7 +152,7 @@ class Igris:
     def __init__(
         self,
         *,
-        config: Optional[IgrisConfig] = None,
+        config: Optional[JarvisConfig] = None,
         config_path: Optional[str] = None,
         engine_key: Optional[str] = None,
         model: Optional[str] = None,
@@ -185,7 +185,7 @@ class Igris:
                 logger.warning("Failed to initialize telemetry store: %s", exc)
 
     @property
-    def config(self) -> IgrisConfig:
+    def config(self) -> JarvisConfig:
         """Return the active configuration."""
         return self._config
 
@@ -667,15 +667,11 @@ class Igris:
             finally:
                 self._engine = None
 
-    def __enter__(self) -> Igris:
+    def __enter__(self) -> Jarvis:
         return self
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
 
-# Preserve imports used by earlier integrations.
-Jarvis = Igris
-JarvisSystem = IgrisSystem
-
-__all__ = ["Igris", "IgrisSystem", "Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder"]
+__all__ = ["Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder"]

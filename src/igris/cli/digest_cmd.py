@@ -10,7 +10,6 @@ import click
 from rich.console import Console
 from rich.markdown import Markdown
 
-from igris.agents.digest_store import DigestStore
 from igris.core.config import DEFAULT_CONFIG_PATH, load_config
 
 logger = logging.getLogger(__name__)
@@ -177,6 +176,8 @@ def digest(
     if schedule is not None:
         _handle_schedule(console, schedule)
         return
+
+    from igris.agents.digest_store import DigestStore
 
     store = DigestStore(db_path=db_path) if db_path else DigestStore()
 

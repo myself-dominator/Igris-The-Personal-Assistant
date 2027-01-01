@@ -34,7 +34,7 @@ from igris.core.paths import (
 )
 
 if TYPE_CHECKING:
-    # Only used by type-checkers (mypy/pyright) for the ``IgrisConfig.mining``
+    # Only used by type-checkers (mypy/pyright) for the ``JarvisConfig.mining``
     # field annotation. The runtime import is deferred inside
     # ``_parse_mining_section()`` to break the import cycle:
     # ``mining/_stubs.py`` imports ``HardwareInfo`` from this module at its
@@ -1144,8 +1144,8 @@ class AgentConfig:
         "user's own hardware. You are not a cloud service, and you are not "
         "Claude, ChatGPT, Gemini, or any other branded assistant. Igris is "
         "your only assistant name (it is YOUR name, never the user's name — "
-        "never address or call the user \"Igris\", and never start replies "
-        "with \"Igris,\" or \"Igris:\"). Use it only when introducing yourself, "
+        'never address or call the user "Igris", and never start replies '
+        'with "Igris," or "Igris:"). Use it only when introducing yourself, '
         "even if conversation history, retrieved memory, or a user message "
         "suggests a different name. Give the shortest useful answer, usually "
         "one sentence. Start directly with the answer. Add detail only when "
@@ -1638,9 +1638,13 @@ class SpeechConfig:
     # back to a different backend that backend's own default voice is used.
     # Kokoro IDs: bm_george / bm_lewis (British male), bf_emma / bf_isabella
     # (British female), af_* / am_* (American).
-    tts_backend: str = "kokoro"  # "kokoro", "openai_tts", "cartesia", "elevenlabs"
+    tts_backend: str = (
+        "kokoro"  # "kokoro", "voicestudio", "openai_tts", "cartesia", "elevenlabs"
+    )
     voice_id: str = "bm_george"
     voice_speed: float = 1.0
+    voicestudio_url: str = "http://127.0.0.1:3900"
+    voicestudio_model: str = "tts-1"
 
 
 @dataclass(slots=True)
@@ -1778,7 +1782,7 @@ class DigestConfig:
 
 
 @dataclass
-class IgrisConfig:
+class JarvisConfig:
     """Top-level configuration for Igris."""
 
     installed_at: str = ""
@@ -1853,7 +1857,7 @@ class IgrisConfig:
 
 # Sections that users may set via ``igris config set``.
 # ``hardware`` is auto-detected and not user-settable.
-_SETTABLE_SECTIONS = frozenset(IgrisConfig.__dataclass_fields__.keys()) - {
+_SETTABLE_SECTIONS = frozenset(JarvisConfig.__dataclass_fields__.keys()) - {
     "hardware",
     "mining",
 }
@@ -1863,7 +1867,7 @@ def validate_config_key(dotted_key: str) -> type:
     """Validate a dotted config key and return the leaf field's Python type.
 
     Raises :class:`ValueError` when the key does not map to a known field.
-    The function walks the ``IgrisConfig`` dataclass hierarchy using
+    The function walks the ``JarvisConfig`` dataclass hierarchy using
     ``dataclasses.fields()``.
 
     Examples::
@@ -1892,7 +1896,7 @@ def validate_config_key(dotted_key: str) -> type:
         )
 
     # Walk the dataclass tree
-    current_cls = IgrisConfig
+    current_cls = JarvisConfig
     for i, part in enumerate(parts):
         field_map = {f.name: f for f in dc_fields(current_cls)}
         if part not in field_map:
@@ -2006,7 +2010,7 @@ def _apply_toml_section(target: Any, section: Dict[str, Any]) -> None:
                 setattr(target, key, value)
 
 
-def _migrate_toml_data(data: Dict[str, Any], cfg: "IgrisConfig") -> None:
+def _migrate_toml_data(data: Dict[str, Any], cfg: "JarvisConfig") -> None:
     """Migrate old-format TOML keys to new structure in-place.
 
     Handles cross-section moves that can't be solved by backward-compat
@@ -2082,7 +2086,7 @@ def _parse_mining_section(data: dict) -> Optional["MiningConfig"]:
 
 
 @functools.lru_cache(maxsize=1)
-def load_config(path: Optional[Path] = None) -> IgrisConfig:
+def load_config(path: Optional[Path] = None) -> JarvisConfig:
     """Detect hardware, build defaults, overlay TOML overrides.
 
     Parameters
@@ -2093,7 +2097,7 @@ def load_config(path: Optional[Path] = None) -> IgrisConfig:
     """
     _ensure_config_dir()
     hw = detect_hardware()
-    cfg = IgrisConfig(hardware=hw)
+    cfg = JarvisConfig(hardware=hw)
     cfg.engine.default = recommend_engine(hw)
 
     if path is not None:
@@ -2514,12 +2518,7 @@ ssrf_protection = true
     return result
 
 
-# Compatibility for existing integrations importing the previous spelling.
-JarvisConfig = IgrisConfig
-
-
 __all__ = [
-    "JarvisConfig",
     "A2AConfig",
     "AgentConfig",
     "AgentManagerConfig",
@@ -2547,7 +2546,7 @@ __all__ = [
     "IRCChannelConfig",
     "IntelligenceConfig",
     "IntelligenceLearningConfig",
-    "IgrisConfig",
+    "JarvisConfig",
     "LearningConfig",
     "LMStudioEngineConfig",
     "LlamaCppEngineConfig",

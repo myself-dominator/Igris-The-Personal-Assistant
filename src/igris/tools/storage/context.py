@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, List, Optional, Sequence
 
 from igris.core.events import EventType, get_event_bus
 from igris.core.types import Message, Role
-from igris.memory.store import RECALLABLE_TRUST_TIERS
+from igris.memory.store import RECALLABLE_TRUST_TIERS, TRUST_TRUSTED
 from igris.tools.storage._stubs import MemoryBackend, RetrievalResult
 
 if TYPE_CHECKING:
@@ -173,7 +174,15 @@ def inject_context(
     if not cfg.enabled:
         return messages
 
-    results = backend.retrieve(query, top_k=cfg.top_k) if backend is not None else []
+    try:
+        results = (
+            backend.retrieve(query, top_k=cfg.top_k) if backend is not None else []
+        )
+    except Exception:
+        logging.getLogger(__name__).debug(
+            "Memory retrieval failed; using saved facts", exc_info=True
+        )
+        results = []
 
     # Drop quarantined-provenance documents before anything else, so a
     # hostile document cannot consume context budget it will never be
@@ -191,7 +200,11 @@ def inject_context(
         fact_budget //= 2
     selected_facts: List[Fact] = []
     total_tokens = 0
-    for fact in reversed(_trusted_facts(facts)):
+    ordered_facts = sorted(
+        reversed(_trusted_facts(facts)),
+        key=lambda fact: getattr(fact, "trust", "") != TRUST_TRUSTED,
+    )
+    for fact in ordered_facts:
         tokens = _count_tokens(fact.text)
         if total_tokens + tokens > fact_budget:
             continue
@@ -213,7 +226,15 @@ def inject_context(
             # A large top result should not disappear solely because facts
             # consumed their reserved share. Prefer that result when it fits
             # the total budget on its own.
-            if not truncated and selected_facts and tokens <= cfg.max_context_tokens:
+            if (
+                not truncated
+                and selected_facts
+                and tokens <= cfg.max_context_tokens
+                and all(
+                    getattr(fact, "trust", "") != TRUST_TRUSTED
+                    for fact in selected_facts
+                )
+            ):
                 selected_facts = []
                 total_tokens = 0
             else:

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
-import { ApprovalBell } from './ApprovalBell';
+import { PanelLeft, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { PersonalNotifications } from './PersonalNotifications';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
@@ -11,6 +11,9 @@ import { DEFAULT_VOICE_SHORTCUT, normalizeVoiceShortcut, useVoiceShortcutRequest
 
 export function Layout() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const systemPanelOpen = useAppStore((s) => s.systemPanelOpen);
+  const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -109,20 +112,20 @@ export function Layout() {
     };
   }, [speechEnabled, voiceShortcut]);
 
+  const PanelIcon = systemPanelOpen ? PanelRightClose : PanelRightOpen;
+
   return (
-    <div className="flex flex-col h-full w-full overflow-hidden relative" style={{ paddingTop: '3px' }}>
+    <div className="flex flex-col h-full w-full overflow-hidden relative">
       <div className="hud-backdrop" aria-hidden="true" />
       <SystemPulse apiReachable={apiReachable} />
-      <PersonalNotifications />
-      <ApprovalBell />
 
       {/* Health check banner */}
       {apiReachable === false && (
         <div
-          className="flex items-center gap-3 px-4 py-2 text-sm shrink-0"
+          className="relative z-40 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-4 py-2 text-xs sm:text-sm shrink-0"
           style={{
-            background: 'color-mix(in srgb, var(--color-error) 8%, transparent)',
-            borderBottom: '1px solid color-mix(in srgb, var(--color-error) 15%, transparent)',
+            background: 'color-mix(in srgb, var(--color-error) 10%, var(--color-bg-secondary))',
+            borderBottom: '1px solid color-mix(in srgb, var(--color-error) 20%, transparent)',
             color: 'var(--color-text)',
           }}
         >
@@ -130,10 +133,10 @@ export function Layout() {
             className="w-1.5 h-1.5 rounded-full shrink-0"
             style={{ background: 'var(--color-error)' }}
           />
-          <span>Cannot reach Igris backend</span>
+          <span className="min-w-0">Cannot reach Igris backend</span>
           <button
             onClick={() => navigate('/settings')}
-            className="text-sm underline cursor-pointer ml-auto shrink-0"
+            className="text-xs sm:text-sm underline cursor-pointer ml-auto shrink-0"
             style={{ color: 'var(--color-accent)' }}
           >
             Change URL
@@ -141,17 +144,63 @@ export function Layout() {
         </div>
       )}
 
-      <div className="flex flex-1 min-h-0 relative z-10">
+      <div className="flex flex-1 min-h-0 relative z-10 overflow-hidden">
         <Sidebar />
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-20 bg-black/40 md:hidden"
+            className="fixed inset-0 z-20 bg-black/50 min-[680px]:hidden"
             onClick={() => useAppStore.getState().setSidebarOpen(false)}
+            aria-hidden="true"
           />
         )}
         <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
+          <header
+            className="relative z-30 flex items-center justify-between gap-2 px-2 sm:px-3 h-11 shrink-0"
+            style={{
+              background: 'color-mix(in srgb, var(--color-bg) 88%, transparent)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              borderBottom: '1px solid var(--color-border-subtle)',
+            }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  aria-label="Open sidebar"
+                  title="Open sidebar"
+                  className="p-2 rounded-lg transition-colors cursor-pointer shrink-0"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
+                  <PanelLeft size={18} />
+                </button>
+              )}
+              <img src="/igris-mark.svg" alt="Igris" className="h-6 w-6 shrink-0" />
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <PersonalNotifications />
+              {pathname === '/' && (
+                <button
+                  type="button"
+                  onClick={toggleSystemPanel}
+                  className="p-2 rounded-lg transition-colors cursor-pointer shrink-0"
+                  style={{
+                    color: systemPanelOpen ? 'var(--color-accent)' : 'var(--color-text-secondary)',
+                    background: systemPanelOpen ? 'var(--color-accent-subtle)' : 'transparent',
+                  }}
+                  aria-label={`${systemPanelOpen ? 'Hide' : 'Show'} system panel`}
+                  title={`${systemPanelOpen ? 'Hide' : 'Show'} system panel (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+I)`}
+                >
+                  <PanelIcon size={17} />
+                </button>
+              )}
+            </div>
+          </header>
           <div className="flex-1 flex flex-col min-w-0 min-h-0 relative z-[2]">
-            <Outlet />
+            <Suspense fallback={<div role="status" className="p-4 text-sm">Loading page…</div>}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

@@ -199,9 +199,9 @@ def ensure_registries_populated() -> None:
 
     if not ChannelRegistry.keys():
         for module_name in list(sys.modules):
-            if module_name.startswith(
-                "igris.channels."
-            ) and not module_name.endswith("_stubs"):
+            if module_name.startswith("igris.channels.") and not module_name.endswith(
+                "_stubs"
+            ):
                 try:
                     importlib.reload(sys.modules[module_name])
                 except Exception:
@@ -252,7 +252,9 @@ def instantiate_registered_tool(
     if name == "send_message":
         from igris.tools._paths import file_tool_kwargs
 
-        return tool_cls(channel=channel_backend, **file_tool_kwargs("file_read", app_config))
+        return tool_cls(
+            channel=channel_backend, **file_tool_kwargs("file_read", app_config)
+        )
     if name in _CHANNEL_TOOLS:
         if channel_backend is None:
             logger.warning(

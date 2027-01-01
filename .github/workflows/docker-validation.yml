@@ -39,7 +39,7 @@ jobs:
           git archive --format=tar HEAD | docker build \
             --progress=plain --file deploy/docker/Dockerfile --tag "$IMAGE" -
 
-      - name: Verify installed CLI, native extension, UI, and presets
+      - name: Verify installed CLI, native extension, and presets
         env:
           IMAGE: igris-validation:${{ github.sha }}
         run: |
@@ -52,7 +52,7 @@ jobs:
           from igris.cli._presets import available_presets
           assert os.getuid() != 0, "runtime must use an unprivileged user"
           assert os.access(Path.home(), os.W_OK), "runtime home must be writable"
-          assert files("igris.server").joinpath("static/index.html").is_file()
+          assert not files("igris.server").joinpath("static/index.html").is_file()
           assert available_presets(), "starter presets must be bundled"
           print("Container runtime smoke checks passed")
           '

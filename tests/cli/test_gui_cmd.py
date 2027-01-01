@@ -13,6 +13,21 @@ from click.testing import CliRunner
 from igris.cli import gui_cmd
 
 
+def test_gui_launches_installed_desktop_without_browser() -> None:
+    with (
+        mock.patch.object(gui_cmd.shutil, "which", return_value="/bin/igris-desktop"),
+        mock.patch.object(gui_cmd.subprocess, "Popen") as popen,
+        mock.patch.object(gui_cmd.webbrowser, "open") as open_browser,
+    ):
+        result = CliRunner().invoke(gui_cmd.desktop)
+
+    assert result.exit_code == 0, result.output
+    popen.assert_called_once_with(
+        ["/bin/igris-desktop"], start_new_session=gui_cmd.sys.platform != "win32"
+    )
+    open_browser.assert_not_called()
+
+
 def test_gui_custom_ports_use_project_root_and_same_origin_proxy(
     tmp_path: Path,
 ) -> None:

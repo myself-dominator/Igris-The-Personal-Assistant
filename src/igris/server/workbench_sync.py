@@ -161,7 +161,9 @@ def _atomic_write_text(path: Path, content: str, *, private: bool = False) -> No
 
 
 def get_or_create_workbench_token(igris_home: Optional[Path] = None) -> str:
-    """Return the local secret token written only to the local JS feed for CSRF protection."""
+    """Return the local secret token written only to the local JS feed for CSRF
+    protection.
+    """
     home = igris_home or _resolve_igris_home()
     token_path = home / "workbench_token"
     if token_path.exists():
@@ -186,7 +188,9 @@ def _is_loopback_client(request: Request) -> bool:
 
 
 def _workbench_cors_headers(request: Request) -> Dict[str, str]:
-    """Allow local ``file://`` (Origin: null) and localhost Workbench pages on loopback only."""
+    """Allow local ``file://`` (Origin: null) and localhost Workbench pages onloopback
+    only.
+    """
     if not _is_loopback_client(request):
         return {}
     origin = request.headers.get("origin", "").strip()
@@ -215,13 +219,17 @@ def _require_workbench_auth(
     igris_home: Optional[Path] = None,
 ) -> None:
     if not _is_loopback_client(request):
-        raise HTTPException(status_code=403, detail="Workbench actions require loopback access")
+        raise HTTPException(
+            status_code=403, detail="Workbench actions require loopback access"
+        )
     presented = str(
         request.headers.get("x-workbench-token") or body.get("token") or ""
     ).strip()
     expected = get_or_create_workbench_token(igris_home)
     if not presented or not secrets.compare_digest(presented, expected):
-        raise HTTPException(status_code=403, detail="Invalid or missing workbench token")
+        raise HTTPException(
+            status_code=403, detail="Invalid or missing workbench token"
+        )
 
 
 def load_session_runs(session_log_path: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -292,7 +300,9 @@ def _read_sqlite_traces(db_path: Path, limit: int = 20) -> List[Dict[str, Any]]:
         return []
 
 
-def _read_sqlite_agents(db_path: Path) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def _read_sqlite_agents(
+    db_path: Path,
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     if not db_path.exists():
         return [], []
     try:
@@ -302,7 +312,8 @@ def _read_sqlite_agents(db_path: Path) -> tuple[List[Dict[str, Any]], List[Dict[
             agents = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT id, name, agent_type, status, total_runs, total_cost, updated_at "
+                    "SELECT id, name, agent_type, status, total_runs, total_cost, "
+                    "updated_at "
                     "FROM managed_agents ORDER BY updated_at DESC"
                 ).fetchall()
             ]
@@ -328,8 +339,10 @@ def _read_pending_approvals(db_path: Path) -> List[Dict[str, Any]]:
         conn.row_factory = sqlite3.Row
         try:
             rows = conn.execute(
-                "SELECT id, action_type, description, permission_key, tier, status, created_at "
-                "FROM pending_actions WHERE status = 'pending' ORDER BY created_at DESC LIMIT 20"
+                "SELECT id, action_type, description, permission_key, tier, status, "
+                "created_at "
+                "FROM pending_actions WHERE status = 'pending' ORDER BY created_at "
+                "DESC LIMIT 20"
             ).fetchall()
             return [dict(r) for r in rows]
         finally:
@@ -371,7 +384,9 @@ def _find_adb_executable() -> Optional[str]:
     if os.name == "nt":
         local_app_data = os.environ.get("LOCALAPPDATA", "")
         if local_app_data:
-            candidate = Path(local_app_data) / "Android" / "Sdk" / "platform-tools" / "adb.exe"
+            candidate = (
+                Path(local_app_data) / "Android" / "Sdk" / "platform-tools" / "adb.exe"
+            )
             if candidate.exists():
                 return str(candidate)
     return None
@@ -382,7 +397,11 @@ def parse_adb_devices_output(raw: str) -> List[Dict[str, Any]]:
     devices: List[Dict[str, Any]] = []
     for line in raw.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("List of devices") or stripped.startswith("*"):
+        if (
+            not stripped
+            or stripped.startswith("List of devices")
+            or stripped.startswith("*")
+        ):
             continue
         parts = stripped.split()
         if len(parts) < 2:
@@ -404,7 +423,9 @@ def parse_adb_devices_output(raw: str) -> List[Dict[str, Any]]:
     return devices
 
 
-def discover_adb_devices(*, check_adb: bool = True) -> tuple[bool, List[Dict[str, Any]]]:
+def discover_adb_devices(
+    *, check_adb: bool = True
+) -> tuple[bool, List[Dict[str, Any]]]:
     """Probe connected ADB devices safely with a short timeout."""
     if not check_adb:
         return False, []
@@ -429,7 +450,9 @@ def discover_adb_devices(*, check_adb: bool = True) -> tuple[bool, List[Dict[str
 def discover_artemis_state(artemis_dir: Optional[Path] = None) -> Dict[str, Any]:
     """Inspect ``~/.artemis`` (or ``IGRIS_ARTEMIS_DIR``) for env & recent traces."""
     env_dir = os.environ.get("IGRIS_ARTEMIS_DIR", "").strip()
-    root = artemis_dir or (Path(env_dir).expanduser() if env_dir else Path.home() / ".artemis")
+    root = artemis_dir or (
+        Path(env_dir).expanduser() if env_dir else Path.home() / ".artemis"
+    )
     if not root.exists():
         return {"exists": False, "env_ready": False, "runs": [], "summary": ""}
 
@@ -440,7 +463,8 @@ def discover_artemis_state(artemis_dir: Optional[Path] = None) -> Dict[str, Any]
         subdir = root / sub
         if subdir.is_dir():
             candidates.extend(
-                p for p in subdir.iterdir()
+                p
+                for p in subdir.iterdir()
                 if p.is_file() and p.suffix.lower() in (".json", ".jsonl", ".log")
             )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
@@ -455,7 +479,11 @@ def discover_artemis_state(artemis_dir: Optional[Path] = None) -> Dict[str, Any]
                     raw_out = parsed.get("outcome") or parsed.get("status")
                     if raw_out:
                         outcome = _normalize_outcome(raw_out)
-                    summary = parsed.get("summary") or parsed.get("goal") or parsed.get("error")
+                    summary = (
+                        parsed.get("summary")
+                        or parsed.get("goal")
+                        or parsed.get("error")
+                    )
                     if summary:
                         notes = _truncate(summary, 350)
             except (OSError, json.JSONDecodeError):
@@ -587,13 +615,17 @@ def build_workbench_feed(
     check_adb: Optional[bool] = None,
     source: str = "sync",
 ) -> Dict[str, Any]:
-    """Build the Automation Workbench sync payload from Igris + session + device state."""
+    "Build the Automation Workbench sync payload from Igris + session + device state."
     home = igris_home or _resolve_igris_home()
-    run_adb = ("PYTEST_CURRENT_TEST" not in os.environ) if check_adb is None else check_adb
+    run_adb = (
+        ("PYTEST_CURRENT_TEST" not in os.environ) if check_adb is None else check_adb
+    )
 
     # 1. Traces
     traces: List[Any] = []
-    trace_store = getattr(app_state, "trace_store", None) if app_state is not None else None
+    trace_store = (
+        getattr(app_state, "trace_store", None) if app_state is not None else None
+    )
     if trace_store is not None:
         try:
             traces = list(trace_store.list_traces(limit=20))
@@ -605,7 +637,9 @@ def build_workbench_feed(
     # 2. Managed agents & tasks
     agents: List[Dict[str, Any]] = []
     tasks: List[Dict[str, Any]] = []
-    agent_mgr = getattr(app_state, "agent_manager", None) if app_state is not None else None
+    agent_mgr = (
+        getattr(app_state, "agent_manager", None) if app_state is not None else None
+    )
     if agent_mgr is not None:
         try:
             agents = list(agent_mgr.list_agents())
@@ -619,7 +653,9 @@ def build_workbench_feed(
         agents, tasks = _read_sqlite_agents(home / "agents.db")
 
     agent_names = {
-        (ag.get("id") or ag.get("agent_id") or ""): (ag.get("name") or ag.get("agent_type") or "Agent")
+        (ag.get("id") or ag.get("agent_id") or ""): (
+            ag.get("name") or ag.get("agent_type") or "Agent"
+        )
         for ag in agents
     }
 
@@ -628,7 +664,9 @@ def build_workbench_feed(
 
     # 4. Coding-session runs
     session_runs = load_session_runs(session_log_path)
-    oj_session_runs = [r for r in session_runs if r.get("project_id", "igris") == "igris"]
+    oj_session_runs = [
+        r for r in session_runs if r.get("project_id", "igris") == "igris"
+    ]
     py_session_runs = [r for r in session_runs if r.get("project_id") == "python"]
     artemis_session_runs = [r for r in session_runs if r.get("project_id") == "artemis"]
     adb_session_runs = [r for r in session_runs if r.get("project_id") == "adb"]
@@ -646,7 +684,14 @@ def build_workbench_feed(
     merged_oj_runs = _dedupe_runs([*oj_session_runs, *trace_runs, *task_runs])
 
     agent_summary = ", ".join(
-        f"{ag.get('name', ag.get('id', 'Agent'))} ({ag.get('status', 'idle')}, {ag.get('total_runs', 0)} runs)"
+        (
+            f"{ag.get('name', ag.get('id', 'Agent'))}"
+            " ("
+            f"{ag.get('status', 'idle')}"
+            ", "
+            f"{ag.get('total_runs', 0)}"
+            " runs)"
+        )
         for ag in agents
     )
     changed_files = repo_info["changed"]
@@ -692,9 +737,16 @@ def build_workbench_feed(
             "icon": "OJ",
             "name": "Igris",
             "status": oj_status,
-            "description": "Live Igris app, agent runs, approvals, and coding-session activity.",
-            "inputs": "\n".join(inputs_lines) or "Igris API (http://127.0.0.1:8000) & Frontend (http://localhost:5173).",
-            "steps": "Frontend: npm run build && npm test\nBackend: .venv\\Scripts\\python.exe -m pytest\nSync: .venv\\Scripts\\python.exe scripts/sync_workbench.py",
+            "description": (
+                "Live Igris app, agent runs, approvals, and coding-session activity."
+            ),
+            "inputs": "\n".join(inputs_lines)
+            or "Igris API (http://127.0.0.1:8000) & Frontend (http://localhost:5173).",
+            "steps": (
+                "Frontend: npm run build && npm test\nBackend: "
+                ".venv\\Scripts\\python.exe -m pytest\nSync: "
+                ".venv\\Scripts\\python.exe scripts/sync_workbench.py"
+            ),
             "benchmarks": " · ".join(benchmarks_parts),
             "next": next_text,
             "runs": merged_oj_runs,
@@ -703,13 +755,17 @@ def build_workbench_feed(
 
     # Python tests project
     if py_session_runs:
-        latest_py = sorted(py_session_runs, key=lambda r: r.get("when", ""), reverse=True)[0]
+        latest_py = sorted(
+            py_session_runs, key=lambda r: r.get("when", ""), reverse=True
+        )[0]
         projects.append(
             {
                 "id": "python",
                 "icon": "PY",
                 "name": "Python tests",
-                "status": "Blocked" if latest_py.get("outcome") == "Failed" else "Active",
+                "status": "Blocked"
+                if latest_py.get("outcome") == "Failed"
+                else "Active",
                 "description": "Test commands, results, and timing.",
                 "benchmarks": latest_py.get("notes") or latest_py.get("task") or "",
                 "next": "Run pytest or backend verification after server changes.",
@@ -719,16 +775,26 @@ def build_workbench_feed(
 
     # ADB project (sync when adb ran or session ADB runs exist)
     if adb_available or adb_session_runs:
-        has_bad_adb = any(d["state"] in ("unauthorized", "offline") for d in adb_devices)
+        has_bad_adb = any(
+            d["state"] in ("unauthorized", "offline") for d in adb_devices
+        )
         ready_adb = [d for d in adb_devices if d["state"] == "device"]
         if adb_devices:
             dev_desc = ", ".join(
-                f"{d['model'] or d['serial']} [{d['state']}{', wireless' if d['wireless'] else ''}]"
+                (
+                    f"{d['model'] or d['serial']}"
+                    " ["
+                    f"{d['state']}"
+                    f"{', wireless' if d['wireless'] else ''}"
+                    "]"
+                )
                 for d in adb_devices
             )
             wireless_text = f"Detected ({len(adb_devices)}): {dev_desc}"
         elif adb_available:
-            wireless_text = "No ADB devices currently attached (checked via adb devices -l)."
+            wireless_text = (
+                "No ADB devices currently attached (checked via adb devices -l)."
+            )
         else:
             wireless_text = "ADB status synced from session runs."
         projects.append(
@@ -761,7 +827,8 @@ def build_workbench_feed(
                 "name": "Artemis",
                 "status": "Active",
                 "description": "Task memory, trace recordings, and repeat runs.",
-                "inputs": artemis_info["summary"] or "Task prompt, model settings, and trace folder.",
+                "inputs": artemis_info["summary"]
+                or "Task prompt, model settings, and trace folder.",
                 "runs": _dedupe_runs([*artemis_session_runs, *artemis_info["runs"]]),
             }
         )
@@ -810,7 +877,7 @@ def render_feed_js(
     callback: str = "__applyWorkbenchFeed",
     action_token: str = "",
 ) -> str:
-    """Serialize *feed* into a browser-safe script that works on ``file://`` and HTTP."""
+    "Serialize *feed* into a browser-safe script that works on ``file://`` and HTTP."
     payload = json.dumps(feed, ensure_ascii=False)
     token_line = (
         f"window.__WORKBENCH_ACTION_TOKEN__ = {json.dumps(action_token)};\n"
@@ -900,7 +967,10 @@ def attach_workbench_bus_sync(app: Any) -> None:
         global _LAST_SYNC_TS
         now = time.monotonic()
         with _SYNC_LOCK:
-            if now - _LAST_SYNC_TS < _MIN_EVENT_SYNC_INTERVAL_S and trigger != "startup":
+            if (
+                now - _LAST_SYNC_TS < _MIN_EVENT_SYNC_INTERVAL_S
+                and trigger != "startup"
+            ):
                 return
             _LAST_SYNC_TS = now
             try:
@@ -1023,7 +1093,10 @@ async def post_workbench_sync(request: Request):
     _require_workbench_auth(request, body)
 
     feed = build_workbench_feed(app_state=request.app.state, source="igris-live")
-    if "PYTEST_CURRENT_TEST" not in os.environ and default_workbench_html_path().exists():
+    if (
+        "PYTEST_CURRENT_TEST" not in os.environ
+        and default_workbench_html_path().exists()
+    ):
         token = get_or_create_workbench_token()
         _atomic_write_text(
             default_feed_js_path(),
@@ -1038,7 +1111,9 @@ async def post_workbench_sync(request: Request):
 
 @workbench_router.post("/agents/{agent_id}/run")
 async def post_workbench_run_agent(agent_id: str, request: Request):
-    """Trigger a managed agent run (optionally creating a task) from Automation Workbench."""
+    """Trigger a managed agent run (optionally creating a task) from Automation
+    Workbench.
+    """
     body = await _parse_action_body(request)
     _require_workbench_auth(request, body)
 
@@ -1112,7 +1187,12 @@ async def post_workbench_run_agent(agent_id: str, request: Request):
     feed_now = build_workbench_feed(app_state=app_state, source="igris-live")
     notify_workbench_subscribers(feed_now)
     return JSONResponse(
-        content={"ok": True, "status": "running", "agent_id": agent_id, "task": created_task},
+        content={
+            "ok": True,
+            "status": "running",
+            "agent_id": agent_id,
+            "task": created_task,
+        },
         headers={**_NO_CACHE_HEADERS, **_workbench_cors_headers(request)},
     )
 
@@ -1144,7 +1224,10 @@ async def post_workbench_approval(action_id: str, decision: str, request: Reques
         store.close()
 
     feed = build_workbench_feed(app_state=request.app.state, source="igris-live")
-    if "PYTEST_CURRENT_TEST" not in os.environ and default_workbench_html_path().exists():
+    if (
+        "PYTEST_CURRENT_TEST" not in os.environ
+        and default_workbench_html_path().exists()
+    ):
         token = get_or_create_workbench_token(home)
         _atomic_write_text(
             default_feed_js_path(),

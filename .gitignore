@@ -129,6 +129,7 @@ learning.db
 
 # Local dev artifacts (hybrid worker logs + cli debug dumps)
 frontend/.igris-web/
+deploy/windows/notification-bridge/out/
 minion_logs/
 *.oj-debug.json
 oj-debug.*.json

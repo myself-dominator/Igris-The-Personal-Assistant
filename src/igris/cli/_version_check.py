@@ -119,7 +119,8 @@ def _do_check() -> None:
     import igris
 
     current = igris.__version__
-    # A source-build placeholder is not an old release. Comparing it with GitHub Releases
+    # A source-build placeholder is not an old release. Comparing it with GitHub
+    # Releases
     # creates a permanent upgrade prompt even when Git is already up to date.
     if "unknown" in current.lower():
         return
@@ -187,7 +188,7 @@ def _get_latest_version(current: str) -> str | None:
 
 
 def _fetch_latest_stable() -> str | None:
-    """Query GitHub Releases and return the highest non-prerelease version, or ``None``."""
+    "Query GitHub Releases and return the highest non-prerelease version, or ``None``."
     try:
         import urllib.request
 

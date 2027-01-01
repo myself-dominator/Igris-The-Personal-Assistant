@@ -123,7 +123,7 @@ export function explainError(
       title: 'Embedding model selected for chat',
       detail: raw,
       cause: `Model${modelLabel} is an embedding-only model and cannot generate chat replies.`,
-      fix: 'Select a generative chat model (for example `qwen3.5:4b` or `hermes3:8b`) via the model picker or keep Auto Switch on.',
+      fix: 'Select an installed generative chat model such as `qwen3.5:4b`, or keep Auto Switch on.',
     };
   }
 

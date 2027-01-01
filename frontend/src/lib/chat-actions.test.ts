@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatActionTarget, connectorFollowup, driveInventoryRequest, planChatTask, selectModelForTask } from './chat-actions';
+import { chatActionTarget, connectorFollowup, driveInventoryRequest, isAppUpdateRequest, isDirectWatchCommand, isIgrisUpdateStatusRequest, isLocalScriptCommand, isWebBlockCommand, planChatTask, selectModelForTask } from './chat-actions';
 import type { ModelInfo } from '../types';
 
 const MODELS: ModelInfo[] = [
@@ -41,6 +41,135 @@ describe('chatActionTarget', () => {
 });
 
 describe('planChatTask', () => {
+  it('routes saved activity watches to chat and targeted edits to the file agent', () => {
+    const route = (request: string) => planChatTask(request, {
+      actionMode: 'auto', autoSwitch: false, deepResearch: false,
+      models: MODELS, currentModel: MODELS[1].id,
+    });
+    expect(route('Notify me when https://www.youtube.com/@Example uploads a video').application).toBe('Tasks & Reminders');
+    expect(route('On Telegram if @example posts an update then update me').targetAgent).toBe('chat');
+    expect(route('Ping me if @sample messages me on Telegram').targetAgent).toBe('chat');
+    expect(route('List my activity watches').targetAgent).toBe('chat');
+    expect(route('Notify me when Alice Example messages me on WhatsApp').targetAgent).toBe('chat');
+    expect(route('Pause watching Alice Example on WhatsApp').targetAgent).toBe('chat');
+    expect(route('Replace old with new in notes.txt').targetAgent).toBe('files');
+    expect(route('Add this line to notes.txt').targetAgent).toBe('files');
+    expect(route('Remove this line from notes.txt').targetAgent).toBe('files');
+    expect(route('Add a folder named Archive inside Projects').targetAgent).toBe('files');
+    expect(route('Remove file old.txt from Projects').targetAgent).toBe('files');
+    expect(chatActionTarget('Open YouTube and watch this video')).toBe('browser');
+  });
+
+  it('routes plain app update requests and the exact Multifunction.bat path without executing other scripts', () => {
+    expect(isAppUpdateRequest('update all apps')).toBe(true);
+    expect(isAppUpdateRequest('go to C:\\Users\\Fixture\\Documents\\Attachments\\Scripts\\Multifunction.bat')).toBe(true);
+    expect(isAppUpdateRequest('goto "C:\\Users\\Fixture\\Documents\\Attachments\\Scripts\\Multifunction.bat"')).toBe(true);
+    expect(isAppUpdateRequest('go to C:\\temp\\other.bat')).toBe(false);
+    expect(isAppUpdateRequest('goto "C:\\temp\\other.bat"')).toBe(false);
+    expect(isAppUpdateRequest('how do I update all apps?')).toBe(false);
+    const plan = planChatTask('update all apps', {
+      actionMode: 'auto', autoSwitch: true, deepResearch: false,
+      models: MODELS, currentModel: MODELS[1].id,
+    });
+    expect(plan.application).toBe('App Updates');
+    expect(plan.targetAgent).toBe('chat');
+    expect(isDirectWatchCommand('List my activity watches')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when my youtube account uploads a video')).toBe(true);
+    expect(isDirectWatchCommand('Stop watching @example')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when @newschan posts on Telegram')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when @alice messages me on Telegram')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when Alice Example messages me on WhatsApp')).toBe(true);
+    expect(isDirectWatchCommand('Notify me when Bob Example DMs me on Instagram')).toBe(true);
+    expect(isDirectWatchCommand('Pause watching Alice Example on WhatsApp')).toBe(true);
+    expect(isDirectWatchCommand('Resume watch abc12345')).toBe(true);
+    expect(isDirectWatchCommand("Don't notify me when Alice messages me on WhatsApp")).toBe(false);
+    expect(isDirectWatchCommand('Open WhatsApp and message Alice')).toBe(false);
+    expect(isDirectWatchCommand('How do I watch @example on Telegram?')).toBe(false);
+    expect(isDirectWatchCommand("Don't notify me when the YouTube channel @Example uploads")).toBe(false);
+    expect(isDirectWatchCommand('Open YouTube and watch this video')).toBe(false);
+    expect(isLocalScriptCommand('List my scripts')).toBe(true);
+    expect(isLocalScriptCommand('Show options in Multifunction.bat')).toBe(true);
+    expect(isLocalScriptCommand('list my procedures')).toBe(true);
+    expect(isLocalScriptCommand('dry run update all apps')).toBe(true);
+    expect(isLocalScriptCommand('Can you run Winget updates?')).toBe(true);
+    expect(isLocalScriptCommand('dry run linux package updates')).toBe(true);
+    expect(isLocalScriptCommand('update linux packages')).toBe(true);
+    expect(isLocalScriptCommand("Don't update Linux packages")).toBe(false);
+    expect(isLocalScriptCommand('list jobs')).toBe(true);
+    expect(isLocalScriptCommand('job status abc12345')).toBe(true);
+    expect(isLocalScriptCommand('cancel job abc12345')).toBe(true);
+    expect(isLocalScriptCommand('create file "C:\\Temp\\demo.txt" with content "hi"')).toBe(true);
+    expect(isLocalScriptCommand('create empty file "C:\\Temp\\empty.txt"')).toBe(true);
+    expect(isLocalScriptCommand('create file "C:\\Temp\\empty.txt"')).toBe(true);
+    expect(isLocalScriptCommand('add line "x" to "C:\\Temp\\demo.txt"')).toBe(true);
+    expect(isLocalScriptCommand('show blocked websites')).toBe(true);
+    expect(isLocalScriptCommand('which websites are blocked?')).toBe(true);
+    expect(isLocalScriptCommand('Run script safe echo')).toBe(true);
+    expect(isLocalScriptCommand("Don't run script Multifunction")).toBe(false);
+    expect(isLocalScriptCommand('He said "show blocked websites"')).toBe(false);
+    expect(isLocalScriptCommand('How do scripts work?')).toBe(false);
+    expect(isAppUpdateRequest('upgrade all my apps')).toBe(true);
+    expect(isAppUpdateRequest('update installed apps')).toBe(true);
+    expect(isAppUpdateRequest('update my installed apps')).toBe(true);
+    expect(isAppUpdateRequest('update all software')).toBe(true);
+    expect(isAppUpdateRequest('run Multifunction.bat option 2')).toBe(true);
+    expect(isAppUpdateRequest('use Multifunction.bat to update apps')).toBe(true);
+    expect(isAppUpdateRequest('update microsoft store apps')).toBe(false);
+    expect(isAppUpdateRequest('update all')).toBe(false);
+    expect(isAppUpdateRequest('upgrade everything')).toBe(false);
+    expect(isAppUpdateRequest('update all apps?')).toBe(false);
+    expect(isAppUpdateRequest('can you update all apps?')).toBe(true);
+    expect(isLocalScriptCommand('update microsoft store apps')).toBe(true);
+    expect(isLocalScriptCommand('check for app updates')).toBe(true);
+    expect(isWebBlockCommand('block youtube.com')).toBe(true);
+    expect(isWebBlockCommand('block this website')).toBe(true);
+    expect(isWebBlockCommand('unblock youtube.com')).toBe(true);
+    expect(isWebBlockCommand('use WebBlocker.ps1 to block example.com')).toBe(true);
+    expect(isWebBlockCommand("don't block youtube.com")).toBe(false);
+    expect(isWebBlockCommand('how do I block a website?')).toBe(false);
+    expect(isLocalScriptCommand('block youtube.com')).toBe(true);
+    expect(isLocalScriptCommand('find a script to block websites')).toBe(true);
+    expect(isLocalScriptCommand('which script updates my apps')).toBe(true);
+    expect(isLocalScriptCommand('clean free space')).toBe(true);
+    expect(isLocalScriptCommand('download this youtube video https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(true);
+    expect(chatActionTarget('block youtube.com')).toBeNull();
+    expect(chatActionTarget('unblock youtube.com')).toBeNull();
+    expect(chatActionTarget('download this youtube video https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBeNull();
+  });
+
+  it('routes Igris update questions to the local read-only status reply', () => {
+    for (const request of [
+      'whats update about igris app?',
+      'Hey Igris, what\u2019s the latest update?',
+      'Any update?',
+      'Updates?',
+      'Igris desktop app version',
+      'status of Igris',
+      'What version are you?',
+      'What is new in Igris?',
+    ]) {
+      expect(isIgrisUpdateStatusRequest(request), request).toBe(true);
+      expect(isLocalScriptCommand(request), request).toBe(true);
+      expect(isAppUpdateRequest(request), request).toBe(false);
+    }
+    for (const request of [
+      'What is the latest Android OS update?',
+      'What is the update about WhatsApp?',
+      'Any update on it?',
+      'Update Igris',
+      'check for app updates',
+      'run WinGet updates',
+      'update Linux packages',
+      'Track new updates from Igris on YouTube',
+    ]) {
+      expect(isIgrisUpdateStatusRequest(request), request).toBe(false);
+    }
+    expect(planChatTask('whats update about igris app?', {
+      actionMode: 'auto', autoSwitch: true, deepResearch: true,
+      models: MODELS, currentModel: MODELS[1].id,
+    })).toMatchObject({ targetAgent: 'chat', application: 'Igris Status', runResearch: false });
+  });
+
   it('keeps update preferences and explicit reminders in the tool-enabled chat', () => {
     const route = (request: string) => planChatTask(request, {
       actionMode: 'auto', autoSwitch: false, deepResearch: true,
@@ -65,7 +194,7 @@ describe('planChatTask', () => {
     expect(route('Open Gmail')).toBe('windows');
     expect(route('How do I connect my Gmail?')).toBe('chat');
     expect(route("what's in my connectors")).toBe('research');
-    expect(route('in drive there is aadhar card of yashvant open it and tell number inside it')).toBe('research');
+    expect(route('in drive there is aadhar card of Fixtureant open it and tell number inside it')).toBe('research');
     expect(route('can you see whats in drive')).toBe('research');
     expect(route(connectorFollowup("what's there", 'Can you access my Gmail?'))).toBe('research');
     expect(connectorFollowup('Open YouTube', 'Read Gmail')).toBe('Open YouTube');
@@ -166,7 +295,7 @@ describe('planChatTask', () => {
   it('routes laptop folder browsing and file sharing requests to Files & Share Agent', () => {
     expect(chatActionTarget('See files and folders on my Desktop')).toBe('files');
     expect(chatActionTarget('Send report.pdf to colleague@example.com')).toBe('files');
-    expect(chatActionTarget('how many folders are in C:\\Users\\yashv\\Documents\\Repos\\Igris')).toBe('files');
+    expect(chatActionTarget('how many folders are in C:\\Users\\Fixture\\Documents\\Repos\\Igris')).toBe('files');
     expect(chatActionTarget('make it full screen')).toBe('windows');
     expect(chatActionTarget('pause the video')).toBe('windows');
     expect(chatActionTarget('search for bbs story time on yt')).toBe('browser');

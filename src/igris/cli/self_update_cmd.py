@@ -2,8 +2,8 @@
 
 Runs the right upgrade command for how the user installed Igris:
 
-- PyPI installs get ``pip install --upgrade git+https://github.com/myself-dominator/Igris-as-Jarvis.git@Test``.
-- uv-tool installs get ``uv tool install --force git+https://github.com/myself-dominator/Igris-as-Jarvis.git@Test``.
+- PyPI installs get ``pip install --upgrade git+https://github.com/myself-dominator/Igris-The-Personal-Assistant.git@Master``.
+- uv-tool installs get ``uv tool install --force git+https://github.com/myself-dominator/Igris-The-Personal-Assistant.git@Master``.
 - Editable Git checkouts recover release-tag history, fast-forward, and rebuild
   Igris in the running environment. The inexact sync preserves packages
   previously installed through extras and dependency groups.
@@ -23,11 +23,43 @@ from pathlib import Path
 import click
 
 import igris
-from igris.cli._install_detect import PROJECT_BRANCH, PROJECT_REPOSITORY, detect_install
+from igris.cli._install_detect import (
+    PROJECT_REPOSITORY,
+    SUPPORTED_UPDATE_BRANCHES,
+    detect_install,
+)
 
 
 def _update_git_checkout(repo_root: Path) -> int:
-    """Repair version history and update without discarding local work."""
+    """Repair version history and update along the active supported branch."""
+    branch_result = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if branch_result.returncode:
+        click.echo(
+            (
+                "Detached HEAD checkout cannot be updated automatically; switch to "
+                "Master or Test first."
+            ),
+            err=True,
+        )
+        return branch_result.returncode or 1
+    branch = branch_result.stdout.strip()
+    if branch not in SUPPORTED_UPDATE_BRANCHES:
+        click.echo(
+            (
+                "Unsupported branch '"
+                f"{branch}"
+                "' for automatic self-update; switch to Master or Test or update "
+                "manually."
+            ),
+            err=True,
+        )
+        return 1
+
     shallow = subprocess.run(
         ["git", "rev-parse", "--is-shallow-repository"],
         cwd=repo_root,
@@ -47,7 +79,7 @@ def _update_git_checkout(repo_root: Path) -> int:
         fetch.append("--unshallow")
         click.echo("Restoring Git history for release version detection...")
     fetch.append(PROJECT_REPOSITORY)
-    for command in (fetch, ["git", "pull", "--ff-only", PROJECT_REPOSITORY, PROJECT_BRANCH]):
+    for command in (fetch, ["git", "pull", "--ff-only", PROJECT_REPOSITORY, branch]):
         result = subprocess.run(command, cwd=repo_root)
         if result.returncode:
             return result.returncode

@@ -7,10 +7,11 @@ on:
       - 'tests/install/bash/**'
       - '.github/workflows/bash-tests.yml'
   push:
-    branches: [main]
+    branches: [Master, Test]
     paths:
       - 'scripts/install/**'
       - 'tests/install/bash/**'
+      - '.github/workflows/bash-tests.yml'
 
 jobs:
   bats:

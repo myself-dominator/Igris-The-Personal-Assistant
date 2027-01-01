@@ -4,34 +4,24 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
+from importlib.resources import files
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from igris.sdk import (
-        Igris,
-        IgrisSystem,
-        Jarvis,
-        JarvisSystem,
-        MemoryHandle,
-        SystemBuilder,
-    )
+    from igris.sdk import Jarvis, JarvisSystem, MemoryHandle, SystemBuilder
 
 try:
     __version__ = _pkg_version("igris")
 except PackageNotFoundError:  # pragma: no cover — uninstalled source tree
     __version__ = "0.0.0+unknown"
 
-__all__ = [
-    "Igris",
-    "IgrisSystem",
-    "Jarvis",
-    "JarvisSystem",
-    "MemoryHandle",
-    "SystemBuilder",
-    "__version__",
-]
+__build_version__ = (
+    files(__name__).joinpath("VERSION").read_text(encoding="utf-8").strip()
+)
 
-_SDK_EXPORTS = set(__all__) - {"__version__"}
+__all__ = ["Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder", "__version__"]
+
+_SDK_EXPORTS = {"Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder"}
 
 
 def __getattr__(name: str) -> Any:

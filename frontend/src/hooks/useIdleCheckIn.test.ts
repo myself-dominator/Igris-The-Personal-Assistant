@@ -46,6 +46,6 @@ it('checks in from a hidden, unfocused tab after playback ends', async () => {
   await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
   expect(state.claim).toHaveBeenCalledOnce();
   expect(state.speak).toHaveBeenCalledWith('personal-idle-check-in', 'Can I help with anything?', {
-    personal: true, voiceId: undefined,
+    owner: 'check_in', personal: true, voiceId: undefined,
   });
 });

@@ -8,9 +8,7 @@ from igris.cli import _bg_state
 from igris.cli._chat_banner import render_startup_banner
 
 
-def test_banner_empty_when_all_ready(
-    tmp_igris_home: Path, write_model_marker
-) -> None:
+def test_banner_empty_when_all_ready(tmp_igris_home: Path, write_model_marker) -> None:
     (tmp_igris_home / ".state" / "extension-built").write_text("")
     write_model_marker("qwen3.5:9b", "ready")
     s = _bg_state.get_status()

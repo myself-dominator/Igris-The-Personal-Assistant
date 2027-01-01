@@ -63,8 +63,7 @@ FIRECRAWL_SCRAPE_TIMEOUT_MS = 45000
 # each one is cut to a snippet that a small local model can take five of.
 FIRECRAWL_SNIPPET_CHARS = 500
 FIRECRAWL_KEYS_URL = (
-    "https://www.firecrawl.dev/app/api-keys"
-    "?utm_source=igris&utm_medium=integration"
+    "https://www.firecrawl.dev/app/api-keys?utm_source=igris&utm_medium=integration"
 )
 
 ENGINE_ENV = "IGRIS_WEB_SEARCH_ENGINE"
@@ -72,9 +71,7 @@ ENGINES = ("auto", "youcom", "tavily", "duckduckgo", "serply", "firecrawl")
 
 # Identifies Igris to You.com. The keyless tier carries no API key, so the
 # User-Agent is the only attribution signal; sent to You.com hosts only.
-YOUCOM_USER_AGENT = (
-    f"igris/{__version__} youdotcom-integration/open-jarvis-igris"
-)
+YOUCOM_USER_AGENT = f"igris/{__version__} youdotcom-integration/open-jarvis-igris"
 
 _MAX_FETCH_REDIRECTS = 5
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
@@ -118,11 +115,47 @@ def _extract_news_topic(query: str) -> str:
 
     cleaned = _re.sub(r"[^\w\s-]", " ", query.lower())
     stopwords = {
-        "what", "whats", "s", "is", "are", "the", "latest", "recent", "today",
-        "todays", "current", "breaking", "top", "live", "news", "headline",
-        "headlines", "stories", "events", "updates", "update", "tell", "me",
-        "give", "show", "find", "get", "about", "on", "in", "for", "of", "world",
-        "real", "time", "realtime", "right", "now", "please", "can", "you",
+        "what",
+        "whats",
+        "s",
+        "is",
+        "are",
+        "the",
+        "latest",
+        "recent",
+        "today",
+        "todays",
+        "current",
+        "breaking",
+        "top",
+        "live",
+        "news",
+        "headline",
+        "headlines",
+        "stories",
+        "events",
+        "updates",
+        "update",
+        "tell",
+        "me",
+        "give",
+        "show",
+        "find",
+        "get",
+        "about",
+        "on",
+        "in",
+        "for",
+        "of",
+        "world",
+        "real",
+        "time",
+        "realtime",
+        "right",
+        "now",
+        "please",
+        "can",
+        "you",
     }
     tokens = [t for t in cleaned.split() if t and t not in stopwords]
     return " ".join(tokens).strip()
@@ -216,8 +249,10 @@ class WebSearchTool(BaseTool):
         return ToolSpec(
             name="web_search",
             description=(
-                "Search the web for current information, breaking news, and top headlines."
-                " Unrestricted real-time web lookup — call this directly for latest news"
+                "Search the web for current information, breaking news, and top "
+                "headlines."
+                " Unrestricted real-time web lookup — call this directly for latest "
+                "news"
                 " or current events."
             ),
             parameters={
@@ -756,8 +791,14 @@ class WebSearchTool(BaseTool):
             source = (r.get("source") or "").strip()
             date = (r.get("date") or "").strip()
             body = (r.get("body") or r.get("snippet") or "").strip()
-            meta_prefix = " · ".join(p for p in (date[:16] if date else "", source) if p)
-            summary = f"[{meta_prefix}] {body}" if meta_prefix and body else (body or meta_prefix)
+            meta_prefix = " · ".join(
+                p for p in (date[:16] if date else "", source) if p
+            )
+            summary = (
+                f"[{meta_prefix}] {body}"
+                if meta_prefix and body
+                else (body or meta_prefix)
+            )
             items.append({"title": title, "url": url, "summary": summary})
         return items
 
@@ -766,7 +807,8 @@ class WebSearchTool(BaseTool):
         topic = _extract_news_topic(query)
 
         if topic:
-            # Topical news: DuckDuckGo News returns full article summaries and direct URLs;
+            # Topical news: DuckDuckGo News returns full article summaries and direct
+            # URLs;
             # Google News RSS acts as an immediate fallback.
             try:
                 ddg_items = self._ddgs_news_items(f"{topic} news", max_results)
@@ -782,7 +824,9 @@ class WebSearchTool(BaseTool):
                         },
                     )
             except Exception as exc:
-                logger.debug("DDGS topical news failed (%s); trying Google News RSS", exc)
+                logger.debug(
+                    "DDGS topical news failed (%s); trying Google News RSS", exc
+                )
 
         try:
             rss_items = self._google_news_rss_search(topic, max_results)
@@ -829,7 +873,9 @@ class WebSearchTool(BaseTool):
                 if news_items:
                     return self._format_news_items(news_items)
             except Exception as exc:
-                logger.debug("DDGS news failed in text fallback (%s); using text search", exc)
+                logger.debug(
+                    "DDGS news failed in text fallback (%s); using text search", exc
+                )
 
         ddgs = DDGS()
         raw_results = list(ddgs.text(query, max_results=max_results))
@@ -918,9 +964,8 @@ class WebSearchTool(BaseTool):
         # On keyless search configurations, route explicit news/headline queries
         # to dedicated live news feeds before generic web search (which otherwise
         # matches static "/latest-news" pages or hits keyless rate limits).
-        keyless_news = (
-            engine == "duckduckgo"
-            or (engine == "youcom" and not self._youcom_api_key)
+        keyless_news = engine == "duckduckgo" or (
+            engine == "youcom" and not self._youcom_api_key
         )
         if keyless_news and _is_news_query(query):
             news_res = self._news_search(query, max_results)

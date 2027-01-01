@@ -6,6 +6,24 @@ const TOPIC_SUFFIX = /\s+(?:(?:release|launch) date|(?:latest|new|recent) (?:new
 const REFERENCES = /\b(?:it|its|them|their|this|that|these|those|above|previous|same|former|latter|both|there)\b/i;
 const FOLLOWUP_ONLY = /^(?:yes|no|why|when|where|which one|what next|what now|what else|more|next|again|go on|continue|today|tomorrow|yesterday|release date|date|price|cost|trailer|cast|summary|details|news|updates)$/i;
 
+export function recentChatContext(messages: readonly ChatMessage[]): ChatMessage[] {
+  const context: ChatMessage[] = [];
+  let remaining = 12_000;
+  for (const message of messages.slice(-32).reverse()) {
+    if (!message.content.trim()) continue;
+    if (context.length) {
+      if (remaining <= 0) break;
+      if (message.content.length > remaining) {
+        context.push({ ...message, content: `${message.content.slice(0, remaining)}…` });
+        break;
+      }
+    }
+    context.push(message);
+    remaining -= message.content.length;
+  }
+  return context.reverse();
+}
+
 function topicFromRequest(request: string): string | undefined {
   const text = request.trim().replace(/^(?:hey\s+)?igris(?:[,!:]\s*|\s+)/i, '').replace(/^please\s+/i, '');
   const cue = SWITCH_TOPIC.exec(text) ?? TOPIC_QUERY.exec(text);

@@ -1,4 +1,4 @@
-"""Tests verifying right-panel telemetry, energy, and savings persist across restarts."""
+"Tests verifying right-panel telemetry, energy, and savings persist across restarts."
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from igris.core.config import load_config
 from igris.core.types import TelemetryRecord
 from igris.server.app import create_app
 from igris.telemetry.store import TelemetryStore
@@ -45,28 +46,34 @@ class TestTelemetryPersistenceAcrossRestarts(unittest.TestCase):
 
             engine = MagicMock()
             engine.list_models.return_value = ["qwen3.5:9b"]
-            with (
-                patch("igris.core.config.DEFAULT_CONFIG_DIR", tmp_dir),
-                patch("igris.server.api_routes._telemetry_db_path", return_value=db_path),
-            ):
-                app = create_app(engine, "qwen3.5:9b")
-                app.state.session_start = time.time()
-                client = TestClient(app)
+            with patch.dict("os.environ", {"IGRIS_HOME": str(tmp_dir)}):
+                load_config.cache_clear()
+                try:
+                    app = create_app(engine, "qwen3.5:9b")
+                    app.state.session_start = time.time()
+                    with TestClient(app) as client:
+                        stats_resp = client.get("/v1/telemetry/stats")
+                        self.assertEqual(stats_resp.status_code, 200)
+                        self.assertEqual(stats_resp.json()["total_tokens"], 1000)
 
-                stats_resp = client.get("/v1/telemetry/stats")
-                self.assertEqual(stats_resp.status_code, 200)
-                self.assertEqual(stats_resp.json()["total_tokens"], 1000)
+                        energy_resp = client.get("/v1/telemetry/energy")
+                        self.assertEqual(energy_resp.status_code, 200)
+                        energy_data = energy_resp.json()
+                        self.assertAlmostEqual(
+                            energy_data["total_energy_j"], 250.0, places=2
+                        )
+                        self.assertAlmostEqual(
+                            energy_data["avg_power_w"], 25.0, places=2
+                        )
+                        self.assertAlmostEqual(
+                            energy_data["gpu_temp_c"], 54.5, places=1
+                        )
 
-                energy_resp = client.get("/v1/telemetry/energy")
-                self.assertEqual(energy_resp.status_code, 200)
-                energy_data = energy_resp.json()
-                self.assertAlmostEqual(energy_data["total_energy_j"], 250.0, places=2)
-                self.assertAlmostEqual(energy_data["avg_power_w"], 25.0, places=2)
-                self.assertAlmostEqual(energy_data["gpu_temp_c"], 54.5, places=1)
-
-                savings_resp = client.get("/v1/savings")
-                self.assertEqual(savings_resp.status_code, 200)
-                self.assertEqual(savings_resp.json()["total_tokens"], 1000)
+                        savings_resp = client.get("/v1/savings")
+                        self.assertEqual(savings_resp.status_code, 200)
+                        self.assertEqual(savings_resp.json()["total_tokens"], 1000)
+                finally:
+                    load_config.cache_clear()
 
 
 if __name__ == "__main__":

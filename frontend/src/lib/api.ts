@@ -1258,7 +1258,10 @@ export async function fetchPendingApprovals(): Promise<PendingApproval[]> {
 }
 
 export async function approveAction(actionId: string): Promise<void> {
-  const res = await apiFetch(`/v1/approvals/${actionId}/approve`, { method: 'POST' });
+  const res = await apiFetch(`/v1/approvals/${actionId}/approve`, {
+    method: 'POST',
+    headers: { 'X-Igris-Client': 'web' },
+  });
   if (!res.ok) throw new Error(`Failed: ${res.status}`);
 }
 
@@ -1353,8 +1356,20 @@ export interface PersonalNotification {
 export interface PersonalChannelsStatus {
   in_app: { enabled: boolean; transport: string };
   voice: { enabled: boolean; backend: string; speed: number };
-  windows_toast: { enabled: boolean; transport: string };
+  windows_toast: {
+    enabled: boolean;
+    available?: boolean;
+    user_enabled?: boolean;
+    transport: string;
+  };
   email: { enabled: boolean; recipient_mode: string; source: string | null };
+}
+
+export interface BriefingScheduleData {
+  enabled: boolean;
+  times: string[];
+  timezone: 'IST';
+  next_briefing_ist: string;
 }
 
 export async function fetchPersonalTasks(includeDeleted = false): Promise<{
@@ -1362,6 +1377,7 @@ export async function fetchPersonalTasks(includeDeleted = false): Promise<{
   deleted_tasks?: PersonalTask[];
   count: number;
   next_briefing_ist: string;
+  briefing_schedule?: Omit<BriefingScheduleData, 'next_briefing_ist'>;
   channels: PersonalChannelsStatus;
 }> {
   const qs = includeDeleted ? '?include_deleted=true' : '';
@@ -1397,6 +1413,62 @@ export interface PersonalPreferences {
   first_priority?: 'email' | 'calendar' | 'tasks';
   quiet_start?: string;
   quiet_end?: string;
+  pause_media_for_important_alerts?: boolean;
+}
+
+export type AudioLeaseOwner = 'chat' | 'notification' | 'check_in';
+
+export interface AudioLease {
+  token: string;
+  owner: AudioLeaseOwner;
+  client_id: string;
+  expires_at: string;
+  ttl_seconds: number;
+}
+
+/**
+ * Acquire the server-owned speech lease shared across tabs and windows.
+ * Returns null when another speaker holds the lease (409), or undefined on
+ * older servers that do not expose the lease route yet (404).
+ */
+export async function acquireSpeechLease(
+  owner: AudioLeaseOwner,
+  clientId: string,
+): Promise<AudioLease | null | undefined> {
+  const response = await apiFetch('/v1/tasks/voice/lease', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ owner, client_id: clientId }),
+  });
+  if (response.status === 409) return null;
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error('Could not acquire speech lease.');
+  return response.json();
+}
+
+export async function renewSpeechLease(token: string): Promise<boolean> {
+  const response = await apiFetch('/v1/tasks/voice/lease/renew', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  return response.ok;
+}
+
+export async function releaseSpeechLease(
+  token: string,
+  options?: { keepalive?: boolean },
+): Promise<void> {
+  try {
+    await apiFetch('/v1/tasks/voice/lease/release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+      keepalive: options?.keepalive === true,
+    });
+  } catch {
+    // Best-effort release; server TTL cleans up stale leases automatically.
+  }
 }
 
 export async function claimIdleCheckIn(): Promise<{ text: string; voice_id: string } | null> {
@@ -1424,8 +1496,15 @@ interface PersonalPlayback {
   items: { key: string; text: string }[];
 }
 
-export async function claimPersonalSpeech(id: string, manual = false): Promise<PersonalPlayback | null> {
-  const suffix = manual ? '?manual=true' : '';
+export async function claimPersonalSpeech(
+  id: string,
+  manual = false,
+  clientId = '',
+): Promise<PersonalPlayback | null> {
+  const params = new URLSearchParams();
+  if (manual) params.set('manual', 'true');
+  if (clientId) params.set('client_id', clientId);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
   const response = await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(id)}/voice${suffix}`, { method: 'POST' });
   if (!response.ok) throw new Error('Could not prepare notification speech.');
   return (await response.json()).playback;
@@ -1455,18 +1534,80 @@ export async function requestPermanentDeleteTask(taskId: string): Promise<{ appr
   return res.json();
 }
 
-export async function fetchPersonalNotifications(limit = 15): Promise<{
+export async function fetchPersonalNotifications(limit = 15, before?: string): Promise<{
   notifications: PersonalNotification[];
+  next_cursor: string | null;
   next_briefing_ist: string;
+  briefing_schedule?: Omit<BriefingScheduleData, 'next_briefing_ist'>;
   channels: PersonalChannelsStatus;
 }> {
-  const res = await apiFetch(`/v1/tasks/notifications?limit=${limit}`);
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (before) query.set('before', before);
+  const res = await apiFetch(`/v1/tasks/notifications?${query}`);
   if (!res.ok) throw new Error(`Failed to fetch notifications: ${res.status}`);
   return res.json();
 }
 
 export async function acknowledgePersonalNotification(notifId: string): Promise<void> {
-  await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(notifId)}/ack`, {
+  const res = await apiFetch(`/v1/tasks/notifications/${encodeURIComponent(notifId)}/ack`, {
     method: 'POST',
   });
+  if (!res.ok) throw new Error(`Failed to mark notification as seen: ${res.status}`);
+}
+
+function localClientHeader(): Record<string, string> {
+  return { 'X-Igris-Client': isTauri() ? 'desktop' : 'web' };
+}
+
+export async function acknowledgeAllPersonalNotifications(): Promise<{ count: number }> {
+  const res = await apiFetch('/v1/tasks/notifications/ack-all', {
+    method: 'POST',
+    headers: localClientHeader(),
+  });
+  if (!res.ok) throw new Error(`Failed to mark all notifications seen: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchBriefingSchedule(): Promise<BriefingScheduleData> {
+  const res = await apiFetch('/v1/tasks/briefing-schedule');
+  if (!res.ok) throw new Error(`Failed to load briefing schedule: ${res.status}`);
+  return res.json();
+}
+
+export async function saveBriefingSchedule(input: {
+  enabled: boolean;
+  times: string[];
+}): Promise<BriefingScheduleData> {
+  const res = await apiFetch('/v1/tasks/briefing-schedule', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...localClientHeader() },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Failed to save briefing schedule: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function setDesktopAlertsEnabled(enabled: boolean): Promise<{
+  enabled: boolean;
+  available: boolean;
+  channels: PersonalChannelsStatus;
+}> {
+  const res = await apiFetch('/v1/tasks/channels/desktop-alerts', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...localClientHeader() },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(`Failed to update desktop alerts: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchBriefingTonePreview(tone?: string): Promise<string> {
+  const qs = tone ? `?tone=${encodeURIComponent(tone)}` : '';
+  const res = await apiFetch(`/v1/tasks/preferences/tone-preview${qs}`);
+  if (!res.ok) throw new Error('Could not load tone preview.');
+  const data = await res.json();
+  return String(data.sample || '');
 }

@@ -263,6 +263,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
         Capability.CHANNEL_SEND,
         Capability.NETWORK_FETCH,
     ],
+    "file_edit": [Capability.SYSTEM_ADMIN],
+    "file_explore": [Capability.SYSTEM_ADMIN],
     "file_read": [Capability.FILE_READ],
     "file_write": [Capability.FILE_WRITE],
     "get_pending_actions": [Capability.MEMORY_READ],
@@ -296,12 +298,15 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "retrieval": [Capability.MEMORY_READ],
     "scan_chunks": [Capability.MEMORY_READ],
     "schedule_task": [Capability.SCHEDULE_CREATE],
+    "send_message": [Capability.SYSTEM_ADMIN],
     "shell_exec": [Capability.CODE_EXECUTE],
     "skill_manage": [Capability.FILE_READ, Capability.FILE_WRITE],
+    "task_manage": [Capability.SYSTEM_ADMIN],
     "text_to_speech": [Capability.NETWORK_FETCH, Capability.FILE_WRITE],
     "think": [],
     "user_profile_manage": [Capability.FILE_READ, Capability.FILE_WRITE],
     "web_search": [Capability.NETWORK_FETCH],
+    "windows_desktop": [Capability.SYSTEM_ADMIN],
 }
 
 _SAFE_BUILTIN_PROVENANCE = {

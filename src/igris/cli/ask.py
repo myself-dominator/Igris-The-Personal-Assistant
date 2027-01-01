@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json as json_mod
 import logging
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -17,7 +18,7 @@ from rich.table import Table
 from igris.cli._banner import print_banner
 from igris.cli._tool_names import resolve_tool_names
 from igris.cli.hints import hint_no_engine
-from igris.core.config import IgrisConfig, load_config
+from igris.core.config import JarvisConfig, load_config
 from igris.core.events import EventBus, EventType
 from igris.core.types import Message, Role
 from igris.engine import (
@@ -55,7 +56,7 @@ LOCAL_ENGINES = {
 }
 
 
-def _resolve_research_model(model_name: str | None, config: IgrisConfig | None) -> str:
+def _resolve_research_model(model_name: str | None, config: JarvisConfig | None) -> str:
     """Pick the planner model for ``igris ask --research``.
 
     Mirrors the server's ``_resolve_planner_config`` order: explicit ``-m``,
@@ -80,7 +81,7 @@ def _run_research(
     knowledge_db: str | None,
     output_json: bool,
     console: Console,
-    config: IgrisConfig | None = None,
+    config: JarvisConfig | None = None,
 ) -> None:
     """Run the hybrid-search research loop and print the result to the console.
 
@@ -867,16 +868,23 @@ def ask(
             console.print(f"[red]Could not read image {_img_path}: {exc}[/red]")
             sys.exit(1)
     if capture_screen:
+        _shot: str | None = None
         try:
             from igris.cli._screen import capture_screen_to_temp
 
             _shot = capture_screen_to_temp()
             with open(_shot, "rb") as _fh:
                 image_b64.append(base64.b64encode(_fh.read()).decode("ascii"))
-            logger.debug("Captured screen to %s", _shot)
+            logger.debug("Captured screen (temp file removed after encoding)")
         except Exception as exc:  # noqa: BLE001
             console.print(f"[red]Screen capture failed:[/red] {exc}")
             sys.exit(1)
+        finally:
+            if _shot:
+                try:
+                    os.unlink(_shot)
+                except OSError:
+                    pass
 
     wall_start = time.monotonic() if enable_profile else None
 

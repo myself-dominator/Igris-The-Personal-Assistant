@@ -6,6 +6,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from igris.core.config import StorageConfig
 from igris.core.events import EventBus
 from igris.memory.service import (
@@ -46,6 +48,29 @@ class FakeExtractor:
 def _service(tmp_path, extractor, **kwargs):
     store = LocalFactStore(tmp_path / "facts.jsonl")
     return MemoryService(store, extractor, **kwargs)
+
+
+def test_explicit_memory_persists_without_an_extraction_model(tmp_path):
+    from igris.core.types import Message, Role
+    from igris.tools.storage.context import inject_context
+
+    extractor = FakeExtractor(raises=RuntimeError("model offline"))
+    svc = _service(tmp_path, extractor)
+    assert svc.remember_fact("My preferred project name is Cedar")
+    assert not svc.remember_fact("My preferred project name is Cedar")
+    with pytest.raises(ValueError, match="credential"):
+        svc.remember_fact("My password is fixture-only")
+
+    reopened = _service(tmp_path, extractor)
+    recalled = inject_context(
+        "What is my project called?",
+        [Message(role=Role.USER, content="What is my project called?")],
+        None,
+        facts=reopened.list_facts(),
+    )
+    assert "Cedar" in recalled[0].text
+    assert reopened.list_facts()[0].trust == "trusted"
+    assert not extractor.calls
 
 
 def test_start_stop_lifecycle(tmp_path):
@@ -425,7 +450,12 @@ def test_memory_service_syncs_clean_facts_to_memory_backend(tmp_path):
     svc.start()
     try:
         assert svc.submit("Call yourself Igris", "Got it") is True
-        assert _wait_until(lambda: "memory:facts" in backend.sources and len(backend.sources["memory:facts"]) == 1)
+        assert _wait_until(
+            lambda: (
+                "memory:facts" in backend.sources
+                and len(backend.sources["memory:facts"]) == 1
+            )
+        )
         synced = backend.sources["memory:facts"]
         assert synced[0][0] == "Assistant name is Igris"
         assert synced[0][1]["trust"] == "auto"

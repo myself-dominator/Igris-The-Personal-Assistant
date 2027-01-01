@@ -12,8 +12,6 @@ from rich.table import Table
 
 from igris.core.config import load_config
 from igris.core.registry import MemoryRegistry
-from igris.tools.storage.chunking import ChunkConfig
-from igris.tools.storage.ingest import ingest_path
 
 
 def _get_backend(backend_key: str | None = None):
@@ -73,6 +71,9 @@ def index(
     if not target.exists():
         console.print(f"[red]Path not found:[/red] {path}")
         raise SystemExit(1)
+
+    from igris.tools.storage.chunking import ChunkConfig
+    from igris.tools.storage.ingest import ingest_path
 
     t0 = time.time()
     cfg = ChunkConfig(

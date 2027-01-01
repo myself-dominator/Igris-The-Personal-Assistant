@@ -9,17 +9,31 @@ from igris.learning.routing.task_router import (
 
 
 def test_classify_windows_desktop_applications():
-    assert classify_task("Open Notepad and type hello") == ("windows", "windows", "Notepad")
+    assert classify_task("Open Notepad and type hello") == (
+        "windows",
+        "windows",
+        "Notepad",
+    )
     assert classify_task("Launch VS Code") == ("windows", "windows", "VS Code")
     assert classify_task("Open Calculator") == ("windows", "windows", "Calculator")
     assert classify_task("Take a screenshot of my screen")[:2] == ("windows", "windows")
-    assert classify_task("Windows: check the active window")[:2] == ("windows", "windows")
+    assert classify_task("Windows: check the active window")[:2] == (
+        "windows",
+        "windows",
+    )
 
 
 def test_classify_browser_web_applications():
     assert classify_task("Open https://example.com")[:2] == ("browser", "browser")
-    assert classify_task("Open YouTube and play music") == ("browser", "browser", "YouTube")
-    assert classify_task("Check my Gmail inbox in the browser")[:2] == ("browser", "browser")
+    assert classify_task("Open YouTube and play music") == (
+        "browser",
+        "browser",
+        "YouTube",
+    )
+    assert classify_task("Check my Gmail inbox in the browser")[:2] == (
+        "browser",
+        "browser",
+    )
     assert classify_task("Open github.com/igris")[:2] == ("browser", "browser")
 
 
@@ -53,13 +67,30 @@ def test_select_model_for_task_and_excludes_embeddings():
 
 def test_plan_task_route_matches_managed_agents():
     agents = [
-        {"id": "ag-win", "name": "Windows Operator", "agent_type": "orchestrator", "config": {"desktop_actions": True}},
-        {"id": "ag-brw", "name": "Browser Operator", "agent_type": "orchestrator", "config": {"browser_preview": True}},
-        {"id": "ag-res", "name": "My Assistant", "agent_type": "deep_research", "config": {}},
+        {
+            "id": "ag-win",
+            "name": "Windows Operator",
+            "agent_type": "orchestrator",
+            "config": {"desktop_actions": True},
+        },
+        {
+            "id": "ag-brw",
+            "name": "Browser Operator",
+            "agent_type": "orchestrator",
+            "config": {"browser_preview": True},
+        },
+        {
+            "id": "ag-res",
+            "name": "My Assistant",
+            "agent_type": "deep_research",
+            "config": {},
+        },
     ]
     models = ["qwen3.5:4b", "hermes3:8b"]
 
-    win_plan = plan_task_route("Open Spotify", available_models=models, managed_agents=agents)
+    win_plan = plan_task_route(
+        "Open Spotify", available_models=models, managed_agents=agents
+    )
     assert win_plan.target_agent == "windows"
     assert win_plan.target_model == "qwen3.5:4b"
     assert win_plan.application == "Spotify"

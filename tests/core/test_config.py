@@ -252,7 +252,7 @@ class TestAgentConfigNew:
         claiming to be Claude/ChatGPT/etc."""
         prompt = AgentConfig().default_system_prompt
         assert "Igris is your only assistant name" in prompt
-        assert "Igris" not in prompt
+        assert "OpenJarvis" not in prompt
         assert "not Claude" in prompt
 
 

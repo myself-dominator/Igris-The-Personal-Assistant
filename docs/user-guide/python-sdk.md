@@ -7,7 +7,7 @@ search:
 
 # Python SDK
 
-The Igris Python SDK provides a high-level interface for interacting with local inference engines, managing memory, and running agent workflows. The primary entry point is the `Igris` class.
+The Igris Python SDK provides a high-level interface for interacting with local inference engines, managing memory, and running agent workflows. The primary entry point is the `Jarvis` class.
 
 ## Installation
 
@@ -20,9 +20,9 @@ uv sync
 ## Quick Start
 
 ```python
-from igris import Igris
+from igris import Jarvis
 
-j = Igris()
+j = Jarvis()
 response = j.ask("What is the capital of France?")
 print(response)
 j.close()
@@ -35,9 +35,9 @@ j.close()
 ### Constructor
 
 ```python
-Igris(
+Jarvis(
     *,
-    config: IgrisConfig | None = None,
+    config: JarvisConfig | None = None,
     config_path: str | None = None,
     engine_key: str | None = None,
     model: str | None = None,
@@ -46,7 +46,7 @@ Igris(
 
 | Parameter     | Type             | Default | Description                                                    |
 |---------------|------------------|---------|----------------------------------------------------------------|
-| `config`      | `IgrisConfig`   | `None`  | Provide a pre-built configuration object                       |
+| `config`      | `JarvisConfig`   | `None`  | Provide a pre-built configuration object                       |
 | `config_path` | `str`            | `None`  | Path to a TOML configuration file                              |
 | `engine_key`  | `str`            | `None`  | Override the engine backend (`"ollama"`, `"vllm"`, etc.)       |
 | `model`       | `str`            | `None`  | Override the default model (e.g., `"qwen3:8b"`)               |
@@ -57,23 +57,23 @@ If no `config` or `config_path` is provided, the SDK loads configuration from th
 
 ```python
 # Default configuration — auto-detects engine
-j = Igris()
+j = Jarvis()
 
 # Override the model
-j = Igris(model="qwen3:8b")
+j = Jarvis(model="qwen3:8b")
 
 # Override the engine
-j = Igris(engine_key="ollama")
+j = Jarvis(engine_key="ollama")
 
 # Load from a specific config file
-j = Igris(config_path="/path/to/config.toml")
+j = Jarvis(config_path="/path/to/config.toml")
 ```
 
 ### Properties
 
 | Property  | Type           | Description                       |
 |-----------|----------------|-----------------------------------|
-| `config`  | `IgrisConfig` | The active configuration object   |
+| `config`  | `JarvisConfig` | The active configuration object   |
 | `version` | `str`          | The Igris version string     |
 | `memory`  | `MemoryHandle` | Proxy for memory operations       |
 
@@ -326,17 +326,17 @@ print(engines)  # ["ollama", "vllm", "llamacpp", ...]
 
 ### `close()`
 
-Release all resources held by the `Igris` instance, including the memory backend, telemetry store, and engine connection.
+Release all resources held by the `Jarvis` instance, including the memory backend, telemetry store, and engine connection.
 
 ```python
 j.close()
 ```
 
 !!! tip "Context Manager Pattern"
-    While `Igris` does not implement `__enter__`/`__exit__` directly, you should always call `close()` when done to free database connections and other resources:
+    While `Jarvis` does not implement `__enter__`/`__exit__` directly, you should always call `close()` when done to free database connections and other resources:
 
     ```python
-    j = Igris()
+    j = Jarvis()
     try:
         response = j.ask("Hello")
         print(response)
@@ -349,10 +349,10 @@ j.close()
 ## Complete Example
 
 ```python
-from igris import Igris
+from igris import Jarvis
 
 # Initialize with auto-detected engine
-j = Igris(model="qwen3:8b")
+j = Jarvis(model="qwen3:8b")
 
 # Index documents for context-augmented responses
 result = j.memory.index("./docs/")

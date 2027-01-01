@@ -7,13 +7,8 @@ import {
   Settings,
   Search,
   PanelLeftClose,
-  PanelLeft,
   Cpu,
-  Rocket,
   Bot,
-  Sun,
-  Moon,
-  Monitor,
   Loader2,
   ScrollText,
   Database,
@@ -28,6 +23,7 @@ export function Sidebar() {
 
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
   const createConversation = useAppStore((s) => s.createConversation);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const serverInfo = useAppStore((s) => s.serverInfo);
@@ -35,21 +31,22 @@ export function Sidebar() {
   const modelLoading = useAppStore((s) => s.modelLoading);
   const deepResearch = useAppStore((s) => s.deepResearch);
 
-  const settings = useAppStore((s) => s.settings);
-  const updateSettings = useAppStore((s) => s.updateSettings);
-
-  const ThemeIcon = settings.theme === 'light' ? Sun : settings.theme === 'dark' ? Moon : Monitor;
-  const nextTheme = settings.theme === 'light' ? 'dark' : settings.theme === 'dark' ? 'system' : 'light';
+  const navigateAndClose = (path: string) => {
+    navigate(path);
+    if (typeof window !== 'undefined' && window.innerWidth < 680) {
+      setSidebarOpen(false);
+    }
+  };
 
   const messages = useAppStore((s) => s.messages);
   const handleNewChat = () => {
     // Don't create a new chat if the current one is empty
     if (messages.length === 0) {
-      navigate('/');
+      navigateAndClose('/');
       return;
     }
     createConversation(selectedModel);
-    navigate('/');
+    navigateAndClose('/');
   };
 
   const navItems = [
@@ -59,72 +56,50 @@ export function Sidebar() {
     { path: '/agents', icon: Bot, label: 'Agents' },
     { path: '/logs', icon: ScrollText, label: 'Logs' },
     { path: '/settings', icon: Settings, label: 'Settings' },
-    { path: '/get-started', icon: Rocket, label: 'Get Started' },
   ];
 
   return (
-    <>
-      {/* Collapse button when sidebar is closed */}
-      {!sidebarOpen && (
-        <button
-          onClick={toggleSidebar}
-          className="fixed top-3 left-3 z-30 p-2 rounded-lg transition-colors cursor-pointer"
-          style={{ color: 'var(--color-text-secondary)', background: 'var(--color-bg-secondary)' }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
-          onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--color-bg-secondary)')}
-        >
-          <PanelLeft size={18} />
-        </button>
-      )}
-
-      <aside
-        className={`
-          flex flex-col h-full shrink-0 transition-all duration-200 ease-in-out overflow-hidden
-          fixed md:relative z-30
-          ${sidebarOpen ? 'w-[260px]' : 'w-0'}
-        `}
-        style={{
-          background: 'var(--color-sidebar)',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          borderRight: sidebarOpen ? '1px solid var(--color-border)' : 'none',
-        }}
-      >
-        <div className="flex flex-col h-full w-[260px]">
-          {/* Header */}
-          <div className="flex items-center justify-between px-3 pt-3 pb-2">
-            <button
-              onClick={toggleSidebar}
-              className="p-2 rounded-lg transition-colors cursor-pointer"
-              style={{ color: 'var(--color-text-secondary)' }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
-              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-            >
-              <PanelLeftClose size={18} />
-            </button>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => updateSettings({ theme: nextTheme })}
-                className="p-2 rounded-lg transition-colors cursor-pointer"
-                style={{ color: 'var(--color-text-secondary)' }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                title={`Theme: ${settings.theme} (click for ${nextTheme})`}
-              >
-                <ThemeIcon size={16} />
-              </button>
-              <button
-                onClick={handleNewChat}
-                className="p-2 rounded-lg transition-colors cursor-pointer"
-                style={{ color: 'var(--color-text-secondary)' }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                title="New chat"
-              >
-                <Plus size={18} />
-              </button>
-            </div>
-          </div>
+    <aside
+      className={`
+        flex flex-col h-full shrink-0 transition-all duration-200 ease-in-out overflow-hidden
+        fixed top-0 left-0 bottom-0 min-[680px]:relative z-30
+        ${sidebarOpen ? 'w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]' : 'w-0'}
+      `}
+      style={{
+        background: 'var(--color-sidebar)',
+        backdropFilter: 'blur(20px)',
+        WebkitBackdropFilter: 'blur(20px)',
+        borderRight: sidebarOpen ? '1px solid var(--color-border)' : 'none',
+      }}
+    >
+      <div className="flex flex-col h-full w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-3 pt-3 pb-2">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="Close sidebar"
+            title="Close sidebar"
+            className="p-2 rounded-lg transition-colors cursor-pointer"
+            style={{ color: 'var(--color-text-secondary)' }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            <PanelLeftClose size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={handleNewChat}
+            aria-label="New chat"
+            className="p-2 rounded-lg transition-colors cursor-pointer"
+            style={{ color: 'var(--color-text-secondary)' }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            title="New chat"
+          >
+            <Plus size={18} />
+          </button>
+        </div>
 
           {/* Model badge */}
           <button
@@ -198,7 +173,7 @@ export function Sidebar() {
               return (
                 <button
                   key={item.path}
-                  onClick={() => navigate(item.path)}
+                  onClick={() => navigateAndClose(item.path)}
                   className="relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors w-full text-left cursor-pointer"
                   style={{
                     background: isActive ? 'var(--color-accent-subtle)' : 'transparent',
@@ -229,7 +204,6 @@ export function Sidebar() {
             })}
           </nav>
         </div>
-      </aside>
-    </>
+    </aside>
   );
 }

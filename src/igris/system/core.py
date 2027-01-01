@@ -1,4 +1,4 @@
-"""IgrisSystem — the fully wired system dataclass."""
+"""JarvisSystem — the fully wired system dataclass."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from igris.core.config import IgrisConfig
+from igris.core.config import JarvisConfig
 from igris.core.events import EventBus
 from igris.core.types import Message, Role
 from igris.engine._stubs import InferenceEngine
@@ -50,10 +50,10 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class IgrisSystem:
+class JarvisSystem:
     """Fully wired system -- the single source of truth for primitive composition."""
 
-    config: IgrisConfig
+    config: JarvisConfig
     bus: EventBus
     engine: InferenceEngine
     engine_key: str
@@ -87,7 +87,7 @@ class IgrisSystem:
     _learning_orchestrator: Optional[LearningOrchestrator] = None
     _mcp_clients: List[MCPClient] = field(default_factory=list)
     # Keep newly added fields after every pre-existing positional field so
-    # older positional IgrisSystem(...) calls retain their original meaning.
+    # older positional JarvisSystem(...) calls retain their original meaning.
     mcp_tools: List[BaseTool] = field(default_factory=list)
     rate_limiter: Optional[Any] = None
 
@@ -325,14 +325,11 @@ class IgrisSystem:
             self.agent_scheduler.stop()
         self._close_mcp_clients()
 
-    def __enter__(self) -> IgrisSystem:
+    def __enter__(self) -> JarvisSystem:
         return self
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
 
-# Compatibility for callers of the earlier SDK.
-JarvisSystem = IgrisSystem
-
-__all__ = ["IgrisSystem", "JarvisSystem"]
+__all__ = ["JarvisSystem"]

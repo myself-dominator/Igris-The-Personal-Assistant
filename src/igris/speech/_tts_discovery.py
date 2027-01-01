@@ -13,18 +13,19 @@ from typing import TYPE_CHECKING, Any, Optional
 from igris.speech.elevenlabs_tts import _DEFAULT_VOICE_ID as _ELEVENLABS_VOICE_ID
 
 if TYPE_CHECKING:
-    from igris.core.config import IgrisConfig
+    from igris.core.config import JarvisConfig
 
 logger = logging.getLogger(__name__)
 
 # Priority order: local first, then cloud.
-TTS_BACKEND_ORDER = ("kokoro", "openai_tts", "cartesia", "elevenlabs")
+TTS_BACKEND_ORDER = ("kokoro", "voicestudio", "openai_tts", "cartesia", "elevenlabs")
 
 # Voice IDs are backend-specific and NOT portable. ``speech.voice_id`` applies
 # only to ``speech.tts_backend``; if synthesis falls back to another backend we
 # use that backend's own default rather than passing an unrecognized ID through.
 BACKEND_DEFAULT_VOICE = {
     "kokoro": "bm_george",  # British male
+    "voicestudio": "My Voice",  # saved local VoiceStudio profile
     "openai_tts": "onyx",  # deepest OpenAI preset
     "cartesia": "",  # no safe static default; let Cartesia choose
     "elevenlabs": _ELEVENLABS_VOICE_ID,
@@ -69,7 +70,7 @@ def get_tts_backend(
     return None
 
 
-def voice_preferences(config: "IgrisConfig") -> tuple[str, str, float]:
+def voice_preferences(config: "JarvisConfig") -> tuple[str, str, float]:
     """Resolve ``(tts_backend, voice_id, speed)`` from *config*."""
     speech = getattr(config, "speech", None)
     return (

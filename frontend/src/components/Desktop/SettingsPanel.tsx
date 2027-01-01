@@ -8,7 +8,7 @@ import type React from 'react';
 interface Settings {
   apiUrl: string;
   refreshInterval: number; // seconds
-  theme: 'dark' | 'light';
+  theme: 'dark';
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -23,7 +23,7 @@ function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), theme: 'dark' };
     }
   } catch {
     // ignore corrupt data
@@ -44,7 +44,9 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundColor: '#1e1e2e',
     color: '#cdd6f4',
     padding: 24,
+    width: '100%',
     maxWidth: 600,
+    boxSizing: 'border-box',
   },
   heading: {
     fontSize: 20,
@@ -174,26 +176,16 @@ export function SettingsPanel({ onSettingsChange }: SettingsPanelProps) {
       <div style={styles.fieldGroup}>
         <label style={styles.label}>Theme</label>
         <div style={styles.toggleRow}>
-          <button
-            type="button"
+          <span
             style={{
               ...styles.toggleButton,
-              ...(settings.theme === 'dark' ? styles.toggleActive : {}),
+              ...styles.toggleActive,
+              display: 'inline-block',
+              cursor: 'default',
             }}
-            onClick={() => setSettings((s) => ({ ...s, theme: 'dark' }))}
           >
-            Dark
-          </button>
-          <button
-            type="button"
-            style={{
-              ...styles.toggleButton,
-              ...(settings.theme === 'light' ? styles.toggleActive : {}),
-            }}
-            onClick={() => setSettings((s) => ({ ...s, theme: 'light' }))}
-          >
-            Light
-          </button>
+            Dark (always on)
+          </span>
         </div>
       </div>
 

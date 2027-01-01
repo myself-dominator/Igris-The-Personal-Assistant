@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
-import pathlib
 import threading
 import time
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import PlainTextResponse
 
 from igris.server.analytics_routes import (
     configure_analytics,
@@ -20,6 +18,8 @@ from igris.server.analytics_routes import (
     router as analytics_router,
 )
 from igris.server.api_routes import include_all_routes
+from igris.server.chat_history import router as chat_history_router
+from igris.server.companion import router as companion_router
 from igris.server.comparison import comparison_router
 from igris.server.connectors_router import create_connectors_router
 from igris.server.dashboard import dashboard_router
@@ -134,33 +134,6 @@ def _restore_sendblue_bindings(app: FastAPI) -> None:
         logger.debug("SendBlue binding restore skipped: %s", exc)
 
 
-# No-cache headers applied to static file responses
-_NO_CACHE_HEADERS = {
-    "Cache-Control": "no-cache, no-store, must-revalidate",
-    "Pragma": "no-cache",
-    "Expires": "0",
-}
-
-
-class _NoCacheStaticFiles(StaticFiles):
-    """StaticFiles subclass that adds no-cache headers to every response."""
-
-    async def __call__(self, scope, receive, send):
-        async def _send_with_headers(message):
-            if message["type"] == "http.response.start":
-                extra = [(k.encode(), v.encode()) for k, v in _NO_CACHE_HEADERS.items()]
-                # Remove etag and last-modified
-                existing = [
-                    (k, v)
-                    for k, v in message.get("headers", [])
-                    if k.lower() not in (b"etag", b"last-modified")
-                ]
-                message = {**message, "headers": existing + extra}
-            await send(message)
-
-        await super().__call__(scope, receive, _send_with_headers)
-
-
 def create_app(
     engine,
     model: str,
@@ -202,7 +175,7 @@ def create_app(
     channel_bridge:
         Optional channel bridge for multi-platform messaging.
     config:
-        Optional IgrisConfig for other settings.
+        Optional JarvisConfig for other settings.
     """
     original_engine = engine
     security_enabled = config is not None and getattr(
@@ -468,6 +441,12 @@ def create_app(
     @app.on_event("shutdown")
     async def _shutdown_analytics() -> None:
         stop_analytics(app)
+        trace_store = getattr(app.state, "trace_store", None)
+        if trace_store is not None:
+            try:
+                trace_store.close()
+            except Exception:
+                pass
 
     # Stop the background memory service cleanly when the server shuts down.
     if memory_service is not None:
@@ -492,12 +471,40 @@ def create_app(
                 except Exception:
                     pass
 
+    # Initialize persistent local script procedures & backend-owned job manager
+    # early so restart recovery marks any interrupted in-flight jobs right away.
+    try:
+        from igris.functions.job_runner import JobManager
+        from igris.functions.script_procedures import ScriptProcedureStore
+        from igris.tasks.personal_service import broadcast_task_event
+
+        app.state.procedure_store = ScriptProcedureStore()
+        app.state.job_manager = JobManager(
+            broadcast_fn=broadcast_task_event,
+            notify_fn=personal_service.publish_script_result_notification
+            if personal_service is not None
+            else None,
+        )
+
+        @app.on_event("shutdown")
+        async def _shutdown_job_manager() -> None:
+            mgr = getattr(app.state, "job_manager", None)
+            if mgr is not None:
+                try:
+                    mgr.close()
+                except Exception:
+                    pass
+    except Exception as _exc:
+        logger.debug("Job manager init skipped: %s", _exc)
+
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
     app.include_router(create_connectors_router())
     app.include_router(create_digest_router())
     app.include_router(create_tasks_router())
+    app.include_router(companion_router)
+    app.include_router(chat_history_router)
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)
@@ -564,30 +571,12 @@ def create_app(
         except Exception as exc:
             logger.debug("Webhook routes init skipped: %s", exc)
 
-    # Serve static frontend assets if the static/ directory exists
-    static_dir = pathlib.Path(__file__).parent / "static"
-    if static_dir.is_dir():
-        assets_dir = static_dir / "assets"
-        if assets_dir.is_dir():
-            app.mount(
-                "/assets",
-                _NoCacheStaticFiles(directory=assets_dir),
-                name="static-assets",
-            )
-
-        @app.get("/{full_path:path}")
-        async def spa_catch_all(full_path: str):
-            """Serve static files directly, fall back to index.html for SPA routes."""
-            if full_path:
-                candidate = (static_dir / full_path).resolve()
-                # Path traversal prevention
-                resolved_root = static_dir.resolve()
-                if candidate.is_relative_to(resolved_root) and candidate.is_file():
-                    return FileResponse(candidate, headers=_NO_CACHE_HEADERS)
-            return FileResponse(
-                static_dir / "index.html",
-                headers=_NO_CACHE_HEADERS,
-            )
+    @app.get("/", include_in_schema=False)
+    async def desktop_entry() -> PlainTextResponse:
+        return PlainTextResponse(
+            "Open Igris Desktop from your application menu.",
+            headers={"Cache-Control": "no-store"},
+        )
 
     return app
 

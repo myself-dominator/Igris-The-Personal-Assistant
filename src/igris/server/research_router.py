@@ -38,7 +38,7 @@ from igris.agents.research_loop import (
 from igris.connectors.embeddings import OllamaEmbedder
 from igris.connectors.hybrid_search import HybridSearch
 from igris.connectors.store import KnowledgeStore
-from igris.core.config import DEFAULT_CONFIG_DIR, IgrisConfig, load_config
+from igris.core.config import DEFAULT_CONFIG_DIR, JarvisConfig, load_config
 from igris.core.types import TelemetryRecord
 from igris.engine._base import InferenceEngine
 from igris.engine._discovery import get_engine
@@ -64,7 +64,7 @@ def _first_nonempty(*values: str) -> str:
 
 
 def _resolve_planner_config(
-    config: IgrisConfig,
+    config: JarvisConfig,
     *,
     active_engine_key: str = "",
     active_model: str = "",
@@ -97,7 +97,7 @@ def _resolve_planner_config(
 
 
 def _build_planner_engine(
-    config: IgrisConfig,
+    config: JarvisConfig,
     *,
     active_engine: InferenceEngine | None = None,
     active_engine_key: str = "",

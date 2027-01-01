@@ -26,6 +26,8 @@ pub mod templates;
 pub mod tools;
 pub mod traces;
 pub mod workflow;
+#[cfg(windows)]
+mod windows_audio;
 
 // Module-level functions
 
@@ -49,9 +51,40 @@ fn check_ssrf(url: &str) -> Option<String> {
     igris_security::check_ssrf(url)
 }
 
+#[cfg(windows)]
+#[pyfunction]
+fn windows_playback_is_idle(py: Python<'_>) -> bool {
+    py.detach(windows_audio::playback_is_idle)
+}
+
 #[pyfunction]
 fn is_sensitive_file(path: &str) -> bool {
     igris_security::is_sensitive_file(std::path::Path::new(path))
+}
+
+#[pyfunction]
+fn validate_script_filename(name: &str) -> bool {
+    igris_security::validate_script_filename(name)
+}
+
+#[pyfunction]
+fn validate_script_entrypoint_arg(arg: &str) -> bool {
+    igris_security::validate_script_entrypoint_arg(arg)
+}
+
+#[pyfunction]
+fn validate_script_param_value(value: &str) -> bool {
+    igris_security::validate_script_param_value(value)
+}
+
+#[pyfunction]
+fn sha256_bytes_hex(data: &[u8]) -> String {
+    igris_security::sha256_bytes_hex(data)
+}
+
+#[pyfunction]
+fn classify_igris_command(text: &str) -> &'static str {
+    igris_security::classify_igris_command(text)
 }
 
 #[pyfunction]
@@ -183,6 +216,13 @@ fn igris_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(detect_hardware, m)?)?;
     m.add_function(wrap_pyfunction!(check_ssrf, m)?)?;
     m.add_function(wrap_pyfunction!(is_sensitive_file, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_script_filename, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_script_entrypoint_arg, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_script_param_value, m)?)?;
+    m.add_function(wrap_pyfunction!(sha256_bytes_hex, m)?)?;
+    #[cfg(windows)]
+    m.add_function(wrap_pyfunction!(windows_playback_is_idle, m)?)?;
+    m.add_function(wrap_pyfunction!(classify_igris_command, m)?)?;
     m.add_function(wrap_pyfunction!(register_builtin_models, m)?)?;
     m.add_function(wrap_pyfunction!(classify_query, m)?)?;
     m.add_function(wrap_pyfunction!(skills::load_skill, m)?)?;

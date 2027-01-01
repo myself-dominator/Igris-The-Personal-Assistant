@@ -1,25 +1,22 @@
 //! SimpleAgent — single-turn generation without tools.
 //!
-//! Wraps a rig-core `Agent<M>` for single-turn completion.
+//! Uses the Igris inference engine.
 
 use crate::traits::OjAgent;
 use crate::utils::strip_think_tags;
 use igris_core::{AgentContext, AgentResult, IgrisError};
-use rig::agent::AgentBuilder;
-use rig::completion::request::{Chat, CompletionModel};
+use crate::completion::{AgentCompletion, text_history};
+use igris_engine::completion::CompletionModel;
 use std::collections::HashMap;
 
-/// Single-turn agent that delegates to rig-core's agent builder.
+/// Single-turn agent that runs one model turn.
 pub struct SimpleAgent<M: CompletionModel> {
-    agent: rig::agent::Agent<M>,
+    agent: AgentCompletion<M>,
 }
 
 impl<M: CompletionModel> SimpleAgent<M> {
     pub fn new(model: M, system_prompt: &str, temperature: f64) -> Self {
-        let agent = AgentBuilder::new(model)
-            .preamble(system_prompt)
-            .temperature(temperature)
-            .build();
+        let agent = AgentCompletion::new(model, system_prompt, temperature);
         Self { agent }
     }
 }
@@ -39,27 +36,11 @@ impl<M: CompletionModel + 'static> OjAgent for SimpleAgent<M> {
         input: &str,
         context: Option<&AgentContext>,
     ) -> Result<AgentResult, IgrisError> {
-        let history: Vec<rig::completion::message::Message> = context
-            .map(|ctx| {
-                ctx.conversation
-                    .messages
-                    .iter()
-                    .filter_map(|m| match m.role {
-                        igris_core::Role::User => {
-                            Some(rig::completion::message::Message::user(&m.content))
-                        }
-                        igris_core::Role::Assistant => {
-                            Some(rig::completion::message::Message::assistant(&m.content))
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let history = text_history(context);
 
         let response = self
             .agent
-            .chat(input, history)
+            .chat(input, &history)
             .await
             .map_err(|e| {
                 IgrisError::Agent(igris_core::error::AgentError::Execution(

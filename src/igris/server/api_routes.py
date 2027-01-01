@@ -319,7 +319,10 @@ def memory_items(request: Request, limit: int = 200):
                         "id": f"fact:{idx}:{abs(hash(text))}",
                         "content": text,
                         "source": str(getattr(fact, "source", "") or "auto"),
-                        "metadata": {"trust": getattr(fact, "trust", "auto"), "kind": "fact"},
+                        "metadata": {
+                            "trust": getattr(fact, "trust", "auto"),
+                            "kind": "fact",
+                        },
                         "created_at": float(getattr(fact, "created_at", 0.0) or 0.0),
                     }
                 )
@@ -365,10 +368,16 @@ def memory_update_item(doc_id: str, req: MemoryUpdateRequest, request: Request):
             if existing:
                 old_text = str(existing.get("content") or "").strip()
 
-    if old_text and memory_service is not None and callable(getattr(memory_service, "update_fact", None)):
+    if (
+        old_text
+        and memory_service is not None
+        and callable(getattr(memory_service, "update_fact", None))
+    ):
         if memory_service.update_fact(old_text, clean):
             # Look up the re-synced backend item when available
-            if backend is not None and callable(getattr(backend, "list_documents", None)):
+            if backend is not None and callable(
+                getattr(backend, "list_documents", None)
+            ):
                 for doc in backend.list_documents(limit=50):
                     if str(doc.get("content") or "").strip().lower() == clean.lower():
                         return {"status": "updated", "item": doc}
@@ -1194,19 +1203,34 @@ async def transcribe_speech(request: Request):
     pending = getattr(request.app.state, "speech_transcription_task", None)
     if pending is not None and not pending.done():
         raise HTTPException(
-            status_code=503, detail="Speech is still processing the previous recording. Please try again shortly.",
+            status_code=503,
+            detail=(
+                "Speech is still processing the previous recording. Please try again "
+                "shortly."
+            ),
         )
-    job = asyncio.create_task(asyncio.to_thread(
-        backend.transcribe, audio_bytes, format=ext, language=language or None, **extra,
-    ))
+    job = asyncio.create_task(
+        asyncio.to_thread(
+            backend.transcribe,
+            audio_bytes,
+            format=ext,
+            language=language or None,
+            **extra,
+        )
+    )
     request.app.state.speech_transcription_task = job
     # Native inference cannot be interrupted by cancelling its asyncio wrapper.
     # Keep tracking it so subsequent requests cannot queue behind a stuck worker.
     job.add_done_callback(lambda done: None if done.cancelled() else done.exception())
     try:
-        result = await asyncio.wait_for(asyncio.shield(job), timeout=_TRANSCRIPTION_TIMEOUT_SECONDS)
+        result = await asyncio.wait_for(
+            asyncio.shield(job), timeout=_TRANSCRIPTION_TIMEOUT_SECONDS
+        )
     except asyncio.TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="Speech transcription timed out. Try a shorter recording.") from exc
+        raise HTTPException(
+            status_code=504,
+            detail="Speech transcription timed out. Try a shorter recording.",
+        ) from exc
     except Exception as exc:
         logger.exception("Speech transcription failed")
         raise HTTPException(
@@ -1287,6 +1311,21 @@ async def _resolve_tts_backend(request: Request):
                 config = load_config()
 
             preferred, _, _ = voice_preferences(config)
+            if preferred == "voicestudio":
+                speech = getattr(config, "speech", None)
+                vs_url = getattr(speech, "voicestudio_url", "") or ""
+                vs_model = getattr(speech, "voicestudio_model", "") or ""
+                try:
+                    from igris.speech.voicestudio_tts import VoiceStudioTTSBackend
+
+                    candidate = VoiceStudioTTSBackend(base_url=vs_url, model=vs_model)
+                    if candidate.health():
+                        return candidate
+                except Exception:
+                    logger.debug(
+                        "VoiceStudio TTS unavailable; falling back", exc_info=True
+                    )
+                return get_tts_backend("kokoro", attempted={"voicestudio"})
             return get_tts_backend(preferred)
 
         task = asyncio.create_task(asyncio.to_thread(discover))
@@ -1347,14 +1386,21 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             status_code=501, detail="No text-to-speech backend available"
         )
 
-    if body.personal and getattr(backend, "backend_id", "") != "kokoro":
-        raise HTTPException(status_code=503, detail="Local Kokoro speech is unavailable.")
+    if body.personal and getattr(backend, "backend_id", "") not in {
+        "kokoro",
+        "voicestudio",
+    }:
+        raise HTTPException(
+            status_code=503,
+            detail="Local speech backend (Kokoro or VoiceStudio) is unavailable.",
+        )
     voice_id, speed = _tts_voice_and_speed(request, backend)
     if body.voice_id:
         voice_id = body.voice_id
     if body.speed is not None:
         speed = body.speed
 
+    fallback_from = ""
     try:
         result = await asyncio.to_thread(
             backend.synthesize,
@@ -1364,16 +1410,68 @@ async def synthesize_speech(request: Request, body: SpeechSynthesizeRequest):
             output_format="wav",
         )
     except Exception as exc:
-        logger.exception("Speech synthesis failed")
-        raise HTTPException(status_code=500, detail="Speech synthesis failed") from exc
+        if getattr(backend, "backend_id", "") == "voicestudio":
+            logger.warning(
+                "VoiceStudio synthesis failed; attempting local Kokoro fallback"
+            )
+            from igris.speech._tts_discovery import default_voice_for, get_tts_backend
 
+            fallback = await asyncio.to_thread(
+                get_tts_backend, "kokoro", attempted={"voicestudio"}
+            )
+            if fallback is not None and getattr(fallback, "backend_id", "") == "kokoro":
+                fallback_voice = default_voice_for("kokoro")
+                try:
+                    result = await asyncio.to_thread(
+                        fallback.synthesize,
+                        text,
+                        voice_id=fallback_voice,
+                        speed=speed,
+                        output_format="wav",
+                    )
+                    voice_id = fallback_voice
+                    fallback_from = "voicestudio"
+                except Exception as fb_exc:
+                    logger.exception("Kokoro fallback synthesis failed")
+                    if body.personal:
+                        raise HTTPException(
+                            status_code=503,
+                            detail=(
+                                "Local speech backend (Kokoro or VoiceStudio) is "
+                                "unavailable."
+                            ),
+                        ) from fb_exc
+                    raise HTTPException(
+                        status_code=500, detail="Speech synthesis failed"
+                    ) from fb_exc
+            elif body.personal:
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        "Local speech backend (Kokoro or VoiceStudio) is unavailable."
+                    ),
+                ) from exc
+            else:
+                logger.exception("Speech synthesis failed")
+                raise HTTPException(
+                    status_code=500, detail="Speech synthesis failed"
+                ) from exc
+        else:
+            logger.exception("Speech synthesis failed")
+            raise HTTPException(
+                status_code=500, detail="Speech synthesis failed"
+            ) from exc
+
+    headers = {
+        "X-Voice-Id": result.voice_id or voice_id,
+        "X-Sample-Rate": str(result.sample_rate),
+    }
+    if fallback_from:
+        headers["X-Fallback-From"] = fallback_from
     return Response(
         content=result.audio,
         media_type="audio/wav",
-        headers={
-            "X-Voice-Id": result.voice_id or voice_id,
-            "X-Sample-Rate": str(result.sample_rate),
-        },
+        headers=headers,
     )
 
 
@@ -1385,12 +1483,20 @@ async def tts_health(request: Request):
         return {"available": False, "reason": "No text-to-speech backend available"}
 
     voice_id, speed = _tts_voice_and_speed(request, backend)
+    backend_id = getattr(backend, "backend_id", "")
+    voices: list[str] = []
+    if backend_id in {"kokoro", "voicestudio"}:
+        try:
+            voices = await asyncio.to_thread(backend.available_voices)
+        except Exception:
+            logger.debug("Could not list voices for %s", backend_id, exc_info=True)
+            voices = []
     return {
         "available": True,
-        "backend": getattr(backend, "backend_id", ""),
+        "backend": backend_id,
         "voice_id": voice_id,
         "speed": speed,
-        "voices": backend.available_voices() if getattr(backend, "backend_id", "") == "kokoro" else [],
+        "voices": voices,
     }
 
 

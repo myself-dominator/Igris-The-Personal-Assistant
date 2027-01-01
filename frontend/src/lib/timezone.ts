@@ -33,14 +33,7 @@ export function resolveTimeZone(setting: string | undefined): string {
 
 /** The header to send with chat and agent requests. */
 export function timeZoneHeaders(): Record<string, string> {
-  let setting = '';
-  try {
-    const raw = localStorage.getItem('igris-settings');
-    if (raw) setting = String(JSON.parse(raw).timeZone || '');
-  } catch {
-    setting = '';
-  }
-  return { [TIMEZONE_HEADER]: resolveTimeZone(setting) };
+  return { [TIMEZONE_HEADER]: deviceTimeZone() };
 }
 
 /** Zone names for the Settings picker, always including the device's zone. */

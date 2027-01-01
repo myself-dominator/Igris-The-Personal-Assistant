@@ -5,12 +5,19 @@ from igris.tools.windows_desktop import WindowsDesktopTool, _powershell_error
 
 
 def test_clixml_error_extracts_error_and_ignores_progress():
-    error = b'#< CLIXML\r\n<Objs xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="progress">Preparing modules</S><S S="Error">Window changed._x000D__x000A_</S></Objs>'
+    error = (
+        b'#< CLIXML\r\n<Objs xmlns="http://schemas.microsoft.com/powershell/2004/04">'
+        b'<S S="progress">Preparing modules</S>'
+        b'<S S="Error">Window changed._x000D__x000A_</S></Objs>'
+    )
     assert _powershell_error(error) == "Window changed."
 
 
 def test_malformed_clixml_has_readable_fallback():
-    assert _powershell_error(b"#< CLIXML\n<Objs") == "Windows helper returned an unreadable error."
+    assert (
+        _powershell_error(b"#< CLIXML\n<Objs")
+        == "Windows helper returned an unreadable error."
+    )
 
 
 def test_waiting_action_is_killed_after_stop():

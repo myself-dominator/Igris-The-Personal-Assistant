@@ -159,6 +159,58 @@ async def test_sse_file_tools_keep_application_directory_policy(tmp_path, monkey
     assert "OUTSIDE_DIRECTORY_SENTINEL" not in engine.observed_tool_result
 
 
+@pytest.mark.asyncio
+async def test_sse_legacy_file_agent_can_edit_only_the_requested_lines(
+    tmp_path, monkeypatch
+):
+    from igris.core.config import JarvisConfig
+    from igris.server.agent_manager_routes import _stream_managed_agent
+    from igris.tools.apply_patch import ApplyPatchTool
+
+    note = tmp_path / "note.txt"
+    note.write_text("keep-before\nold\nkeep-after\n", encoding="utf-8")
+    cfg = JarvisConfig()
+    cfg.security.allowed_dirs = [str(tmp_path)]
+    cfg.tools.storage.enabled = False
+    monkeypatch.setattr("igris.core.config.load_config", lambda: cfg)
+    ToolRegistry.register_value("apply_patch", ApplyPatchTool)
+    engine = _ToolCallingEngine(
+        "apply_patch",
+        {
+            "path": str(note),
+            "patch": (
+                "--- a/note.txt\n+++ b/note.txt\n@@ -1,3 +1,3 @@\n keep-before\n-old\n"
+                "+new\n keep-after\n"
+            ),
+        },
+    )
+    manager = MagicMock()
+    manager.list_messages.return_value = []
+    response = await _stream_managed_agent(
+        manager=manager,
+        agent_record={
+            "id": "legacy-files",
+            "name": "Files & Share Agent",
+            "agent_type": "orchestrator",
+            "config": {
+                "model": "test-model",
+                "max_turns": 3,
+                "tools": ["file_explore", "file_read", "file_write"],
+                "mcp_tools": False,
+            },
+        },
+        user_content="Replace old with new in note.txt",
+        message_id="message-edit",
+        engine=engine,
+        bus=None,
+        app_state=SimpleNamespace(config=cfg, memory_backend=None),
+    )
+    async for _ in response.body_iterator:
+        pass
+    assert "Patch applied successfully" in engine.observed_tool_result
+    assert note.read_text(encoding="utf-8") == "keep-before\nnew\nkeep-after\n"
+
+
 class _SyntheticHttpSink(BaseTool):
     """HTTP-shaped sink that records calls without performing network IO."""
 

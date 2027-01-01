@@ -527,7 +527,7 @@ def serve(
             channel_backend=channel_bridge,
         )
 
-        from igris.system import IgrisSystem
+        from igris.system import JarvisSystem
 
         channel_agent = config.channel.default_agent or agent_key or "simple"
 
@@ -551,7 +551,7 @@ def serve(
             except Exception as exc:
                 logger.warning("Channel tools failed to load: %s", exc)
 
-        _wire_system = IgrisSystem(
+        _wire_system = JarvisSystem(
             config=config,
             bus=bus,
             engine=engine,
@@ -645,7 +645,7 @@ def serve(
             # session_store/channel_backend from the system (see
             # AgentExecutor), all of which are wired here.
             from igris.sessions.session import SessionStore
-            from igris.system import IgrisSystem
+            from igris.system import JarvisSystem
             from igris.tools._stubs import ToolExecutor
 
             _sched_session_store = None
@@ -675,7 +675,7 @@ def serve(
                 else None
             )
 
-            system = IgrisSystem(
+            system = JarvisSystem(
                 config=config,
                 bus=bus,
                 engine=engine,
@@ -784,7 +784,14 @@ def serve(
         personal_service = PersonalService(
             bus=bus,
             windows_voice=True,
-            default_voice=config.speech.voice_id if config.speech.tts_backend == "kokoro" else "",
+            default_voice=(
+                config.speech.voice_id
+                if config.speech.tts_backend in {"kokoro", "voicestudio"}
+                else ""
+            ),
+            tts_backend=config.speech.tts_backend,
+            voicestudio_url=getattr(config.speech, "voicestudio_url", ""),
+            voicestudio_model=getattr(config.speech, "voicestudio_model", ""),
         )
         personal_service.start()
         console.print("  Personal Briefings: [cyan]1:00 PM & 9:00 PM IST[/cyan]")

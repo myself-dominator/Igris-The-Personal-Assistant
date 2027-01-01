@@ -264,7 +264,7 @@ def _find_manifest(operator_id: str):
 
 
 def _build_system_with_operators():
-    """Build a IgrisSystem with operators wired up."""
+    """Build a JarvisSystem with operators wired up."""
     from igris.operators.manager import OperatorManager
     from igris.system import SystemBuilder
 

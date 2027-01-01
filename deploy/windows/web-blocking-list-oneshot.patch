@@ -1,0 +1,65 @@
+--- a/WEB Blocking.ps1
++++ b/WEB Blocking.ps1
+@@ -3,6 +3,31 @@
+ $ErrorActionPreference = 'Stop'
+ $hostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+ $markerPrefix = 'Web Handler by IGRIS'
++
++# IGRIS-OPTION: id=show_blocked_urls | label=Show blocked URLs | arg=--igris-list-blocked | side_effect=safe
++function Get-BlockedDomains([string[]] $Lines) {
++    $domains = @()
++    foreach ($line in $Lines) {
++        if ($line -match '#\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\s*([a-z0-9.-]+)\s*$') { $domains += $Matches[1].ToLowerInvariant() }
++    }
++    return @($domains | Sort-Object -Unique)
++}
++function Show-BlockedWebsites {
++    $domains = Get-BlockedDomains @(Get-Content -LiteralPath $hostsPath)
++    Write-Host ''
++    Write-Host 'Blocked URLs' -ForegroundColor Cyan
++    if ($domains.Count -eq 0) { Write-Host 'No websites are currently blocked by this script.' -ForegroundColor Yellow; return }
++    foreach ($domain in $domains) {
++        Write-Host "  https://$domain"
++        Write-Host "  https://www.$domain"
++    }
++}
++if ($args.Count -gt 0 -and $args[0] -eq '--igris-list-blocked') {
++    if ($args.Count -ge 3 -and $args[1] -eq '--hosts-file') { $hostsPath = $args[2] }
++    if (-not (Test-Path -LiteralPath $hostsPath -PathType Leaf)) { exit 2 }
++    Show-BlockedWebsites
++    exit 0
++}
+ $scriptBackupDirectory = Join-Path $PSScriptRoot 'WEB Blocking-backups'
+ New-Item -ItemType Directory -Path $scriptBackupDirectory -Force | Out-Null
+ $scriptBackupStamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+@@ -41,13 +66,6 @@
+     Set-Content -LiteralPath $hostsPath -Value $Lines -Encoding Ascii
+     Clear-DnsClientCache
+ }
+-function Get-BlockedDomains([string[]] $Lines) {
+-    $domains = @()
+-    foreach ($line in $Lines) {
+-        if ($line -match '#\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\s*([a-z0-9.-]+)\s*$') { $domains += $Matches[1].ToLowerInvariant() }
+-    }
+-    return @($domains | Sort-Object -Unique)
+-}
+ function Remove-BlockedDomain([string] $Domain, [string[]] $Lines) {
+     $markerPattern = '#\s*(?:Web Handler by IGRIS|CodexSiteBlocker):\s*' + [regex]::Escape($Domain) + '\s*$'
+     return @($Lines | Where-Object { $_ -notmatch $markerPattern })
+@@ -71,16 +89,6 @@
+     Save-HostsFile ($lines + $additions)
+     Write-Host "Blocked $Domain and www.$Domain" -ForegroundColor Green
+ }
+-function Show-BlockedWebsites {
+-    $domains = Get-BlockedDomains @(Get-Content -LiteralPath $hostsPath)
+-    Write-Host ''
+-    Write-Host 'Blocked URLs' -ForegroundColor Cyan
+-    if ($domains.Count -eq 0) { Write-Host 'No websites are currently blocked by this script.' -ForegroundColor Yellow; return }
+-    foreach ($domain in $domains) {
+-        Write-Host "  https://$domain"
+-        Write-Host "  https://www.$domain"
+-    }
+-}
+ while ($true) {
+     Clear-Host
+     Write-Host '============================================================' -ForegroundColor DarkCyan

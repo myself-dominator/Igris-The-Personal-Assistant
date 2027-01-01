@@ -38,7 +38,7 @@ export function XRayFooter({ usage, telemetry, isResearch = false }: Props) {
   const summary = parts.length > 0 ? parts.join(' - ') : `${usage!.total_tokens} tokens`;
 
   // Build expanded rows
-  const rows: Array<{ label: string; value: string; color?: string }> = [];
+  const rows: Array<{ label: string; value: string; description?: string }> = [];
   if (isResearch) {
     rows.push({ label: 'Mode', value: 'Deep Research' });
   } else if (telemetry?.engine) {
@@ -46,19 +46,12 @@ export function XRayFooter({ usage, telemetry, isResearch = false }: Props) {
     rows.push({ label: 'Engine', value: `${telemetry.engine}${modelDetail ? ` (${modelDetail})` : ''}` });
   }
   if (usage) {
-    const tokenParts = [`${usage.completion_tokens} generated`, `${usage.prompt_tokens} prompt`];
-    // Estimate thinking tokens: if total generated >> visible output, the
-    // difference is internal reasoning (e.g. Qwen3.5 thinking mode).
-    if (telemetry?.tokens_per_sec && telemetry.total_ms && usage.completion_tokens > 50) {
-      const visibleEstimate = Math.ceil(
-        (telemetry.total_ms / 1000) * telemetry.tokens_per_sec,
-      );
-      if (usage.completion_tokens > visibleEstimate * 1.5) {
-        const thinking = usage.completion_tokens - visibleEstimate;
-        tokenParts.push(`~${thinking} thinking`);
-      }
-    }
-    rows.push({ label: 'Tokens', value: tokenParts.join(' \u00B7 ') });
+    rows.push({
+      label: 'Input tokens',
+      value: usage.prompt_tokens.toLocaleString(),
+      description: 'Text sent to the model, including your message, chat history, and instructions.',
+    });
+    rows.push({ label: 'Output tokens', value: usage.completion_tokens.toLocaleString() });
   }
   if (telemetry?.complexity_tier) {
     rows.push({
@@ -67,10 +60,14 @@ export function XRayFooter({ usage, telemetry, isResearch = false }: Props) {
     });
   }
   if (telemetry?.suggested_max_tokens) {
-    rows.push({ label: 'Token budget', value: `${telemetry.suggested_max_tokens}` });
+    rows.push({ label: 'Suggested reply limit', value: telemetry.suggested_max_tokens.toLocaleString() });
   }
   if (telemetry?.tokens_per_sec) {
-    rows.push({ label: 'Speed', value: `${Math.round(telemetry.tokens_per_sec)} tok/s` });
+    rows.push({
+      label: 'Generation speed',
+      value: `${telemetry.tokens_per_sec.toFixed(1)} tokens/s`,
+      description: 'Model output divided by generation time after the first response token.',
+    });
   }
   if (telemetry?.ttft_ms != null || telemetry?.total_ms != null) {
     const latencyParts: string[] = [];
@@ -113,12 +110,12 @@ export function XRayFooter({ usage, telemetry, isResearch = false }: Props) {
           <div className="grid gap-y-0.5" style={{ gridTemplateColumns: 'auto 1fr', columnGap: '1rem' }}>
             {rows.map((row) => (
               <div key={row.label} className="contents">
-                <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)', fontFamily: 'monospace' }}>
+                <span className="text-[11px]" title={row.description} style={{ color: 'var(--color-text-tertiary)', fontFamily: 'monospace' }}>
                   {row.label}
                 </span>
                 <span
                   className="text-[11px]"
-                  style={{ color: row.color || 'var(--color-text-secondary)', fontFamily: 'monospace' }}
+                  style={{ color: 'var(--color-text-secondary)', fontFamily: 'monospace' }}
                 >
                   {row.value}
                 </span>

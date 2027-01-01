@@ -61,7 +61,9 @@ def test_transcribe_endpoint(client, mock_speech_backend):
     assert data["duration_seconds"] == 1.5
 
 
-def test_transcribe_endpoint_requests_fast_mode_only_for_supported_backends(client, mock_speech_backend):
+def test_transcribe_endpoint_requests_fast_mode_only_for_supported_backends(
+    client, mock_speech_backend
+):
     files = {"file": ("test.webm", b"synthetic audio", "audio/webm")}
     mock_speech_backend.supports_fast_transcription = True
     assert client.post("/v1/speech/transcribe", files=files).status_code == 200
@@ -72,7 +74,9 @@ def test_transcribe_endpoint_requests_fast_mode_only_for_supported_backends(clie
 
 
 @pytest.mark.asyncio
-async def test_transcription_timeout_keeps_health_responsive_and_does_not_queue_jobs(app_with_speech, mock_speech_backend):
+async def test_transcription_timeout_keeps_health_responsive_and_does_not_queue_jobs(
+    app_with_speech, mock_speech_backend
+):
     from igris.server import api_routes
 
     release = threading.Event()
@@ -85,7 +89,9 @@ async def test_transcription_timeout_keeps_health_responsive_and_does_not_queue_
     mock_speech_backend.transcribe.side_effect = slow_transcribe
     files = {"file": ("test.wav", b"fake audio data", "audio/wav")}
     with patch.object(api_routes, "_TRANSCRIPTION_TIMEOUT_SECONDS", 0.1):
-        async with AsyncClient(transport=ASGITransport(app=app_with_speech), base_url="http://test") as http:
+        async with AsyncClient(
+            transport=ASGITransport(app=app_with_speech), base_url="http://test"
+        ) as http:
             try:
                 response = await http.post("/v1/speech/transcribe", files=files)
                 assert response.status_code == 504
@@ -419,9 +425,7 @@ async def test_concurrent_unavailable_probes_share_attempt_then_retry(mock_tts_b
         time.sleep(0.05)
         return None if attempts == 1 else mock_tts_backend
 
-    with patch(
-        "igris.speech._tts_discovery.get_tts_backend", side_effect=discover
-    ):
+    with patch("igris.speech._tts_discovery.get_tts_backend", side_effect=discover):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://testserver"
         ) as client:

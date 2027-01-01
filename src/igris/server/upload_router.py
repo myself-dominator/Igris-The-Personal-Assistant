@@ -56,32 +56,18 @@ def _chunk_text(text: str, max_chars: int = 1000) -> List[str]:
 
 
 def _extract_text_from_pdf(data: bytes) -> str:
-    """Extract text from a PDF using pdfplumber or PyPDF2."""
-    # Try pdfplumber first
+    """Extract text from a PDF using pypdf."""
     try:
-        import pdfplumber  # type: ignore[import-untyped]
-
-        with pdfplumber.open(io.BytesIO(data)) as pdf:
-            pages = [p.extract_text() or "" for p in pdf.pages]
-        return "\n\n".join(pages)
-    except ImportError:
-        pass
-
-    # Fall back to PyPDF2
-    try:
-        from PyPDF2 import PdfReader  # type: ignore[import-untyped]
-
-        reader = PdfReader(io.BytesIO(data))
-        pages = [p.extract_text() or "" for p in reader.pages]
-        return "\n\n".join(pages)
+        from pypdf import PdfReader
     except ImportError:
         raise HTTPException(
             status_code=500,
-            detail=(
-                "PDF parsing requires pdfplumber or PyPDF2. "
-                "Install one with: pip install pdfplumber"
-            ),
-        )
+            detail=("PDF parsing requires pypdf. Install with: pip install pypdf"),
+        ) from None
+
+    reader = PdfReader(io.BytesIO(data))
+    pages = [p.extract_text() or "" for p in reader.pages]
+    return "\n\n".join(pages)
 
 
 def _extract_text_from_docx(data: bytes) -> str:

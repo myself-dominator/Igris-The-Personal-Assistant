@@ -77,10 +77,22 @@ def test_yes_skips_confirmation_and_runs():
     assert args[0] == ["pip", "install", "--upgrade", "igris"]
 
 
+def _branch_responses(branch: str, shallow: str) -> list[CompletedProcess]:
+    return [
+        CompletedProcess([], 0, stdout=f"{branch}\n", stderr=""),
+        CompletedProcess([], 0, stdout=f"{shallow}\n", stderr=""),
+        CompletedProcess([], 0, stdout="", stderr=""),
+        CompletedProcess([], 0, stdout="", stderr=""),
+        CompletedProcess([], 0, stdout="", stderr=""),
+    ]
+
+
+@pytest.mark.parametrize("branch", ["Master", "Test"])
 @pytest.mark.parametrize("shallow", ["true", "false"])
-def test_editable_git_repairs_history_and_rebuilds_active_venv(monkeypatch, shallow):
-    """Recover tags before rebuilding even when Git has no new commits."""
-    mock_proc = CompletedProcess([], 0, stdout=shallow + "\n", stderr="")
+def test_editable_git_repairs_history_and_rebuilds_active_venv(
+    monkeypatch, branch, shallow
+):
+    """Recover tags and update along the checkout's own supported branch."""
     monkeypatch.setattr("igris.cli.self_update_cmd.sys.prefix", "/managed venv")
     monkeypatch.setattr(
         "igris.cli.self_update_cmd.sys.executable", "/managed venv/bin/python"
@@ -92,18 +104,19 @@ def test_editable_git_repairs_history_and_rebuilds_active_venv(monkeypatch, shal
         ),
         patch(
             "igris.cli.self_update_cmd.subprocess.run",
-            return_value=mock_proc,
+            side_effect=_branch_responses(branch, shallow),
         ) as mock_run,
     ):
         result = CliRunner().invoke(self_update, ["-y"])
     assert result.exit_code == 0, result.output
     commands = [call.args[0] for call in mock_run.call_args_list]
-    assert commands[0] == ["git", "rev-parse", "--is-shallow-repository"]
-    assert commands[1] == ["git", "fetch", "--tags"] + (
+    assert commands[0] == ["git", "symbolic-ref", "--quiet", "--short", "HEAD"]
+    assert commands[1] == ["git", "rev-parse", "--is-shallow-repository"]
+    assert commands[2] == ["git", "fetch", "--tags"] + (
         ["--unshallow"] if shallow == "true" else []
     ) + [PROJECT_REPOSITORY]
-    assert commands[2] == ["git", "pull", "--ff-only", PROJECT_REPOSITORY, PROJECT_BRANCH]
-    assert commands[3] == [
+    assert commands[3] == ["git", "pull", "--ff-only", PROJECT_REPOSITORY, branch]
+    assert commands[4] == [
         "uv",
         "sync",
         "--python",
@@ -118,12 +131,41 @@ def test_editable_git_repairs_history_and_rebuilds_active_venv(monkeypatch, shal
     assert mock_run.call_args.kwargs["env"]["UV_PROJECT_ENVIRONMENT"] == "/managed venv"
 
 
+def test_editable_git_rejects_detached_head_and_unknown_branch():
+    detached = CompletedProcess([], 1, stdout="", stderr="")
+    with (
+        patch(
+            "igris.cli.self_update_cmd.detect_install",
+            return_value=_mock_info("editable-git"),
+        ),
+        patch(
+            "igris.cli.self_update_cmd.subprocess.run", return_value=detached
+        ) as mock_run,
+    ):
+        result = CliRunner().invoke(self_update, ["-y"])
+    assert result.exit_code != 0
+    assert "Detached HEAD" in result.output
+    assert mock_run.call_count == 1
+
+    unknown = CompletedProcess([], 0, stdout="feature/custom\n", stderr="")
+    with (
+        patch(
+            "igris.cli.self_update_cmd.detect_install",
+            return_value=_mock_info("editable-git"),
+        ),
+        patch(
+            "igris.cli.self_update_cmd.subprocess.run", return_value=unknown
+        ) as mock_run,
+    ):
+        result = CliRunner().invoke(self_update, ["-y"])
+    assert result.exit_code != 0
+    assert "Unsupported branch 'feature/custom'" in result.output
+    assert mock_run.call_count == 1
+
+
 def test_editable_global_install_rebuilds_running_interpreter(monkeypatch):
-    mock_proc = CompletedProcess([], 0, stdout="false\n", stderr="")
     monkeypatch.setattr("igris.cli.self_update_cmd.sys.prefix", "/global python")
-    monkeypatch.setattr(
-        "igris.cli.self_update_cmd.sys.base_prefix", "/global python"
-    )
+    monkeypatch.setattr("igris.cli.self_update_cmd.sys.base_prefix", "/global python")
     monkeypatch.setattr(
         "igris.cli.self_update_cmd.sys.executable", "/global python/python"
     )
@@ -134,7 +176,7 @@ def test_editable_global_install_rebuilds_running_interpreter(monkeypatch):
         ),
         patch(
             "igris.cli.self_update_cmd.subprocess.run",
-            return_value=mock_proc,
+            side_effect=_branch_responses(PROJECT_BRANCH, "false"),
         ) as mock_run,
     ):
         result = CliRunner().invoke(self_update, ["-y"])
@@ -153,19 +195,24 @@ def test_editable_global_install_rebuilds_running_interpreter(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("failed_step", [0, 1, 2, 3])
+@pytest.mark.parametrize("failed_step", [0, 1, 2, 3, 4])
 def test_editable_upgrade_stops_on_failure(monkeypatch, failed_step):
     monkeypatch.setattr("igris.cli.self_update_cmd.sys.prefix", "/managed venv")
-    responses = [CompletedProcess([], 0, stdout="true\n", stderr="")] * failed_step
-    responses.append(CompletedProcess([], 7, stdout="", stderr="failed"))
+    ok_steps = [
+        CompletedProcess([], 0, stdout="Master\n", stderr=""),
+        CompletedProcess([], 0, stdout="true\n", stderr=""),
+        CompletedProcess([], 0, stdout="", stderr=""),
+        CompletedProcess([], 0, stdout="", stderr=""),
+    ]
+    responses = ok_steps[:failed_step] + [
+        CompletedProcess([], 7, stdout="", stderr="failed")
+    ]
     with (
         patch(
             "igris.cli.self_update_cmd.detect_install",
             return_value=_mock_info("editable-git"),
         ),
-        patch(
-            "igris.cli.self_update_cmd.subprocess.run", side_effect=responses
-        ) as run,
+        patch("igris.cli.self_update_cmd.subprocess.run", side_effect=responses) as run,
     ):
         result = CliRunner().invoke(self_update, ["-y"])
     assert result.exit_code == 7

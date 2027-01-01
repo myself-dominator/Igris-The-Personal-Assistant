@@ -2,6 +2,7 @@ import type { ResearchEvent, SSEEvent } from '../types';
 import { getBase, authHeaders } from './api';
 import { extractHttpError } from './error-guide';
 import { timeZoneHeaders } from './timezone';
+import { getMemoryContextPreferences } from './memory-preferences';
 
 export interface ChatRequest {
   model: string;
@@ -19,7 +20,7 @@ export async function* streamChat(
   const response = await fetch(`${base}/v1/chat/completions`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json', ...timeZoneHeaders() }),
-    body: JSON.stringify(request),
+    body: JSON.stringify({ ...request, igris_memory: getMemoryContextPreferences() }),
     signal,
   });
 

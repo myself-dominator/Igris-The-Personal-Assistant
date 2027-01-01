@@ -1,4 +1,4 @@
-"""File and folder exploration tool for browsing, searching, and reading laptop files."""
+"File and folder exploration tool for browsing, searching, and reading laptop files."
 
 from __future__ import annotations
 
@@ -120,7 +120,14 @@ class FileExploreTool(BaseTool):
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["locations", "list", "find", "search_content", "read", "info"],
+                        "enum": [
+                            "locations",
+                            "list",
+                            "find",
+                            "search_content",
+                            "read",
+                            "info",
+                        ],
                         "description": (
                             "'locations' shows Desktop/Documents/Downloads/drives; "
                             "'list' shows files & subfolders in a folder; "
@@ -132,19 +139,29 @@ class FileExploreTool(BaseTool):
                     },
                     "path": {
                         "type": "string",
-                        "description": "Folder or file path (supports ~ like ~/Desktop).",
+                        "description": (
+                            "Folder or file path (supports ~ like ~/Desktop)."
+                        ),
                     },
                     "pattern": {
                         "type": "string",
-                        "description": "Filename glob or substring for 'find' (e.g. '*.pdf', 'notes').",
+                        "description": (
+                            "Filename glob or substring for 'find' (e.g. '*.pdf', "
+                            "'notes')."
+                        ),
                     },
                     "query": {
                         "type": "string",
-                        "description": "Keyword or phrase to search inside files for 'search_content'.",
+                        "description": (
+                            "Keyword or phrase to search inside files for "
+                            "'search_content'."
+                        ),
                     },
                     "depth": {
                         "type": "integer",
-                        "description": "Folder listing depth for 'list' (1 to 3, default 1).",
+                        "description": (
+                            "Folder listing depth for 'list' (1 to 3, default 1)."
+                        ),
                     },
                     "max_entries": {
                         "type": "integer",
@@ -152,7 +169,10 @@ class FileExploreTool(BaseTool):
                     },
                     "offset": {
                         "type": "integer",
-                        "description": "For list, start after this many entries. Use next_offset from the previous page.",
+                        "description": (
+                            "For list, start after this many entries. Use next_offset "
+                            "from the previous page."
+                        ),
                     },
                     "max_lines": {
                         "type": "integer",
@@ -160,7 +180,9 @@ class FileExploreTool(BaseTool):
                     },
                     "include_hidden": {
                         "type": "boolean",
-                        "description": "Include dotfiles/hidden entries (default false).",
+                        "description": (
+                            "Include dotfiles/hidden entries (default false)."
+                        ),
                     },
                 },
                 "required": ["action"],
@@ -172,7 +194,9 @@ class FileExploreTool(BaseTool):
         if not self._allowed_dirs:
             return True
         resolved = path.resolve()
-        return any(resolved == d or resolved.is_relative_to(d) for d in self._allowed_dirs)
+        return any(
+            resolved == d or resolved.is_relative_to(d) for d in self._allowed_dirs
+        )
 
     def _resolve_path(self, raw_path: str | None) -> Path:
         if not raw_path:
@@ -198,16 +222,26 @@ class FileExploreTool(BaseTool):
                 curr_path = Path(current)
                 rel_depth = len(curr_path.relative_to(root).parts)
                 visible_dirs = [
-                    name for name in sorted(dirnames, key=str.lower)
+                    name
+                    for name in sorted(dirnames, key=str.lower)
                     if (include_hidden or not name.startswith("."))
-                    and (explicit_skip_override or name.lower() not in _DEFAULT_SKIP_DIRS)
+                    and (
+                        explicit_skip_override or name.lower() not in _DEFAULT_SKIP_DIRS
+                    )
                     and self._is_path_allowed(curr_path / name)
                 ]
-                dirnames[:] = [
-                    name for name in visible_dirs
-                    if not (curr_path / name).is_symlink()
-                    and not getattr(curr_path / name, "is_junction", lambda: False)()
-                ] if rel_depth < max_depth - 1 else []
+                dirnames[:] = (
+                    [
+                        name
+                        for name in visible_dirs
+                        if not (curr_path / name).is_symlink()
+                        and not getattr(
+                            curr_path / name, "is_junction", lambda: False
+                        )()
+                    ]
+                    if rel_depth < max_depth - 1
+                    else []
+                )
                 yield curr_path, visible_dirs, sorted(filenames, key=str.lower)
 
     def execute(self, **params: Any) -> ToolResult:
@@ -269,10 +303,14 @@ class FileExploreTool(BaseTool):
             shown = 0
             errors: list[OSError] = []
             for curr, dirs, files in self._iter_safe(
-                [target], include_hidden=include_hidden, max_depth=depth, on_error=errors.append,
+                [target],
+                include_hidden=include_hidden,
+                max_depth=depth,
+                on_error=errors.append,
             ):
                 files = [
-                    name for name in files
+                    name
+                    for name in files
                     if (include_hidden or not name.startswith("."))
                     and self._is_path_allowed(curr / name)
                     and not is_sensitive_file(curr / name)
@@ -280,10 +318,24 @@ class FileExploreTool(BaseTool):
                 start = total_dirs + total_files
                 total_dirs += len(dirs)
                 total_files += len(files)
-                members = [("[DIR]", name) for name in dirs] + [("[FILE]", name) for name in files]
-                page = members[max(0, offset - start):max(0, offset + max_entries - start)]
+                members = [("[DIR]", name) for name in dirs] + [
+                    ("[FILE]", name) for name in files
+                ]
+                page = members[
+                    max(0, offset - start) : max(0, offset + max_entries - start)
+                ]
                 if page or (curr == target and not members and offset == 0):
-                    groups.append(f"Folder {curr} ({len(dirs)} direct folders, {len(files)} direct files)")
+                    groups.append(
+                        (
+                            "Folder "
+                            f"{curr}"
+                            " ("
+                            f"{len(dirs)}"
+                            " direct folders, "
+                            f"{len(files)}"
+                            " direct files)"
+                        )
+                    )
                     if not page:
                         groups.append("  (empty folder)")
                     for kind, name in page:
@@ -299,17 +351,30 @@ class FileExploreTool(BaseTool):
             total = total_dirs + total_files
             next_offset = offset + shown if offset + shown < total else None
             header = (
-                f"Contents of {target} (depth {depth}, {total_dirs} folders, {total_files} files)"
+                "Contents of "
+                f"{target}"
+                " (depth "
+                f"{depth}"
+                ", "
+                f"{total_dirs}"
+                " folders, "
+                f"{total_files}"
+                " files)"
             )
             if total and (offset or next_offset is not None):
                 header += f" — showing {shown} of {total} entries, offset {offset}."
             if next_offset is not None:
                 header += f" Next offset: {next_offset}."
             if errors:
-                header += f" Partial listing: {len(errors)} folder(s) could not be read."
+                header += (
+                    f" Partial listing: {len(errors)} folder(s) could not be read."
+                )
             return ToolResult(
                 tool_name="file_explore",
-                content=header + ("\n" + "\n".join(groups) if groups else "\nNo entries on this page."),
+                content=header
+                + (
+                    "\n" + "\n".join(groups) if groups else "\nNo entries on this page."
+                ),
                 success=bool(groups) or not errors,
                 metadata={
                     "action": "list",
@@ -356,12 +421,18 @@ class FileExploreTool(BaseTool):
             matches: list[str] = []
             seen: set[Path] = set()
             pat_lower = pattern.lower()
-            for curr, dirs, files in self._iter_safe(roots, include_hidden=include_hidden, max_depth=6):
+            for curr, dirs, files in self._iter_safe(
+                roots, include_hidden=include_hidden, max_depth=6
+            ):
                 for d in dirs:
                     dp = (curr / d).resolve()
                     if dp in seen:
                         continue
-                    if (fnmatch.fnmatch(d.lower(), pat_lower) if has_glob else pat_lower in d.lower()):
+                    if (
+                        fnmatch.fnmatch(d.lower(), pat_lower)
+                        if has_glob
+                        else pat_lower in d.lower()
+                    ):
                         seen.add(dp)
                         matches.append(f"[DIR]  {dp}")
                     if len(matches) >= max_entries:
@@ -370,7 +441,11 @@ class FileExploreTool(BaseTool):
                     fp = (curr / f).resolve()
                     if fp in seen or is_sensitive_file(fp):
                         continue
-                    if (fnmatch.fnmatch(f.lower(), pat_lower) if has_glob else pat_lower in f.lower()):
+                    if (
+                        fnmatch.fnmatch(f.lower(), pat_lower)
+                        if has_glob
+                        else pat_lower in f.lower()
+                    ):
                         seen.add(fp)
                         try:
                             sz = _format_size(fp.stat().st_size)
@@ -423,7 +498,9 @@ class FileExploreTool(BaseTool):
             q_lower = query.lower()
             hits: list[str] = []
             seen_files: set[Path] = set()
-            for curr, _dirs, files in self._iter_safe(roots, include_hidden=include_hidden, max_depth=5):
+            for curr, _dirs, files in self._iter_safe(
+                roots, include_hidden=include_hidden, max_depth=5
+            ):
                 for f in files:
                     fp = (curr / f).resolve()
                     if fp in seen_files or is_sensitive_file(fp):
@@ -448,9 +525,15 @@ class FileExploreTool(BaseTool):
                     break
             return ToolResult(
                 tool_name="file_explore",
-                content="\n".join(hits) if hits else f"No matching content found for {query!r}.",
+                content="\n".join(hits)
+                if hits
+                else f"No matching content found for {query!r}.",
                 success=True,
-                metadata={"action": "search_content", "query": query, "count": len(hits)},
+                metadata={
+                    "action": "search_content",
+                    "query": query,
+                    "count": len(hits),
+                },
             )
 
         if action == "info":
@@ -471,9 +554,22 @@ class FileExploreTool(BaseTool):
             kind = "directory" if target.is_dir() else "file"
             return ToolResult(
                 tool_name="file_explore",
-                content=f"Path: {target.resolve()}\nType: {kind}\nSize: {_format_size(st.st_size)}\nModified: {mtime}",
+                content=(
+                    "Path: "
+                    f"{target.resolve()}"
+                    "\nType: "
+                    f"{kind}"
+                    "\nSize: "
+                    f"{_format_size(st.st_size)}"
+                    "\nModified: "
+                    f"{mtime}"
+                ),
                 success=True,
-                metadata={"action": "info", "path": str(target.resolve()), "type": kind},
+                metadata={
+                    "action": "info",
+                    "path": str(target.resolve()),
+                    "type": kind,
+                },
             )
 
         if action == "read":
@@ -523,9 +619,18 @@ class FileExploreTool(BaseTool):
             if b"\x00" in raw_bytes[:2048]:
                 return ToolResult(
                     tool_name="file_explore",
-                    content=f"{target} appears to be a binary file ({_format_size(len(raw_bytes))}). You can attach/send it with send_message.",
+                    content=(
+                        f"{target}"
+                        " appears to be a binary file ("
+                        f"{_format_size(len(raw_bytes))}"
+                        "). You can attach/send it with send_message."
+                    ),
                     success=True,
-                    metadata={"action": "read", "path": str(target.resolve()), "binary": True},
+                    metadata={
+                        "action": "read",
+                        "path": str(target.resolve()),
+                        "binary": True,
+                    },
                 )
             text = raw_bytes[:_MAX_READ_BYTES].decode("utf-8", errors="replace")
             max_lines = params.get("max_lines")
@@ -543,7 +648,10 @@ class FileExploreTool(BaseTool):
 
         return ToolResult(
             tool_name="file_explore",
-            content="Unknown file_explore action. Use locations, list, find, search_content, read, or info.",
+            content=(
+                "Unknown file_explore action. Use locations, list, find, "
+                "search_content, read, or info."
+            ),
             success=False,
         )
 

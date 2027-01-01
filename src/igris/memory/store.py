@@ -422,7 +422,11 @@ class LocalFactStore(FactStore):
         with self._lock, _cross_process_lock(self._lock_path()):
             self._sync_from_disk_locked()
             idx = next(
-                (i for i, f in enumerate(self._facts) if f.text.strip().lower() == old_key),
+                (
+                    i
+                    for i, f in enumerate(self._facts)
+                    if f.text.strip().lower() == old_key
+                ),
                 None,
             )
             if idx is None:

@@ -940,7 +940,7 @@ def _run_agentic(
         from igris.telemetry.session import TelemetrySession
 
         # The eval config carries only a telemetry on/off flag, so the
-        # estimate opt-in has to come from the user's IgrisConfig.
+        # estimate opt-in has to come from the user's JarvisConfig.
         allow_estimates = load_config().telemetry.allow_energy_estimates
         monitor = create_energy_monitor(allow_estimates=allow_estimates)
         if monitor is not None:

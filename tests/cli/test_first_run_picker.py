@@ -29,12 +29,10 @@ def test_check_and_route_enables_picker_on_tty(config_path) -> None:
     ctx.invoke.assert_called_once_with(chat_cmd, pick_model=True)
 
 
-@pytest.mark.parametrize("variable", ["IGRIS_SKIP_MODEL_PICK", "JARVIS_SKIP_MODEL_PICK"])
 def test_check_and_route_skips_picker_with_env(
-    config_path, monkeypatch: pytest.MonkeyPatch, variable: str
+    config_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("IGRIS_SKIP_MODEL_PICK", raising=False)
-    monkeypatch.setenv(variable, "1")
+    monkeypatch.setenv("JARVIS_SKIP_MODEL_PICK", "1")
     ctx = MagicMock()
     ctx.invoked_subcommand = None
     ctx.obj = {}

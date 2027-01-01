@@ -9,7 +9,6 @@ import {
   Volume2,
   Mic,
   Square,
-  X,
   ChevronRight,
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
@@ -25,7 +24,6 @@ interface EnergyData {
   energy_per_token_j?: number;
   avg_power_w?: number;
   cpu_temp_c?: number | null;
-  gpu_temp_c?: number | null;
 }
 
 interface TelemetryStats {
@@ -142,11 +140,26 @@ export function deriveLiveRunningAgents(
   return running;
 }
 
+export function shouldUpdateSavings(
+  current: { total_tokens?: number; total_calls?: number } | null | undefined,
+  fetched: { total_tokens?: number; total_calls?: number } | null | undefined,
+): boolean {
+  if (fetched == null) return false;
+  if (current == null) return true;
+  const currentTokens = current.total_tokens ?? 0;
+  const currentCalls = current.total_calls ?? 0;
+  const fetchedTokens = fetched.total_tokens ?? 0;
+  const fetchedCalls = fetched.total_calls ?? 0;
+  return (
+    fetchedTokens > currentTokens ||
+    (fetchedTokens === currentTokens && fetchedCalls > currentCalls)
+  );
+}
+
 export function SystemPanel() {
   const navigate = useNavigate();
   const savings = useAppStore((s) => s.savings);
   const setSavings = useAppStore((s) => s.setSavings);
-  const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
   const setSelectedAgentId = useAppStore((s) => s.setSelectedAgentId);
   const liveEnergy = useAppStore((s) => s.liveEnergy);
   const streamState = useAppStore((s) => s.streamState);
@@ -177,7 +190,11 @@ export function SystemPanel() {
     return () => clearInterval(id);
   }, []);
 
+  const fetchInFlightRef = useRef(false);
+
   const fetchData = useCallback(async () => {
+    if (fetchInFlightRef.current) return;
+    fetchInFlightRef.current = true;
     try {
       const base = getBase();
       const [energyRes, telRes, savingsRes, agentsRes] = await Promise.allSettled([
@@ -191,9 +208,8 @@ export function SystemPanel() {
       if (energyOk) setEnergy(energyRes.value as EnergyData);
       if (telOk) setTelemetry(telRes.value as TelemetryStats);
       if (savingsRes.status === 'fulfilled' && savingsRes.value != null && setSavings) {
-        const fetchedSavings = savingsRes.value as { total_tokens?: number };
-        const currentSavingsTokens = useAppStore.getState().savings?.total_tokens ?? 0;
-        if ((fetchedSavings.total_tokens ?? 0) >= currentSavingsTokens) {
+        const fetchedSavings = savingsRes.value as { total_tokens?: number; total_calls?: number };
+        if (shouldUpdateSavings(useAppStore.getState().savings, fetchedSavings)) {
           setSavings(savingsRes.value);
         }
       }
@@ -203,19 +219,36 @@ export function SystemPanel() {
       setApiOnline(energyOk || telOk);
     } catch {
       setApiOnline(false);
+    } finally {
+      fetchInFlightRef.current = false;
     }
-  }, []);
+  }, [setSavings]);
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 2000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void fetchData();
+    }, 5000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) void fetchData();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [fetchData]);
 
-  // Re-fetch when streaming state or savings changes
+  // Re-fetch when streaming starts or finishes (do not depend on `savings`,
+  // which caused a tight loop whenever identical JSON objects were stored).
   useEffect(() => {
-    fetchData();
-  }, [isStreaming, savings, fetchData]);
+    void fetchData();
+  }, [isStreaming, fetchData]);
 
   const runningAgents = deriveLiveRunningAgents(managedAgents, streamState);
 
@@ -254,10 +287,8 @@ export function SystemPanel() {
 
   return (
     <div
-      className="flex flex-col h-full overflow-y-auto"
+      className="flex flex-col h-full w-full overflow-y-auto"
       style={{
-        width: 280,
-        minWidth: 280,
         background: 'var(--color-bg)',
         borderLeft: '1px solid var(--color-border)',
       }}
@@ -287,14 +318,6 @@ export function SystemPanel() {
             {statusText}
           </span>
         </div>
-        <button
-          onClick={toggleSystemPanel}
-          className="p-1 rounded-md transition-colors cursor-pointer"
-          style={{ color: 'var(--color-text-tertiary)' }}
-          title="Close panel"
-        >
-          <X size={14} />
-        </button>
       </div>
 
       <div className="flex flex-col flex-1 gap-4 p-4">
@@ -332,9 +355,6 @@ export function SystemPanel() {
           <div className="grid grid-cols-2 gap-2">
             {energy?.cpu_temp_c != null && (
               <MiniStat icon={Thermometer} label="CPU Temp" value={String(Math.round(energy.cpu_temp_c))} unit="°C" />
-            )}
-            {energy?.gpu_temp_c != null && (
-              <MiniStat icon={Thermometer} label="GPU Temp" value={String(Math.round(energy.gpu_temp_c))} unit="°C" />
             )}
             <MiniStat
               icon={Zap}
@@ -428,7 +448,7 @@ export function SystemPanel() {
         </section>
 
         {/* Analog Clock */}
-        <div className="mt-auto flex justify-center pt-2">
+        <div className="mt-auto flex justify-center pb-8 pt-2">
           <AnalogClock />
         </div>
       </div>

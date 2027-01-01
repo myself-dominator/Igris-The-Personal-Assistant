@@ -1105,19 +1105,19 @@ The `default_tools` name still works via a backward-compatible property.
 You can configure Igris entirely from Python without a TOML file:
 
 ```python
-from igris import Igris
+from igris import Jarvis
 from igris.core.config import (
     AgentConfig,
     EngineConfig,
     IntelligenceConfig,
-    IgrisConfig,
+    JarvisConfig,
     LearningConfig,
     OllamaEngineConfig,
     StorageConfig,
     ToolsConfig,
 )
 
-config = IgrisConfig(
+config = JarvisConfig(
     engine=EngineConfig(
         default="ollama",
         ollama=OllamaEngineConfig(host="http://my-server:11434"),
@@ -1140,7 +1140,7 @@ config = IgrisConfig(
     ),
 )
 
-j = Igris(config=config)
+j = Jarvis(config=config)
 response = j.ask("Hello")
 j.close()
 ```
@@ -1148,7 +1148,7 @@ j.close()
 Or load from a custom path:
 
 ```python
-j = Igris(config_path="/path/to/my-config.toml")
+j = Jarvis(config_path="/path/to/my-config.toml")
 ```
 
 ---

@@ -10,17 +10,28 @@ const LEVEL_COLORS: Record<string, string> = {
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
-  return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
 }
 
 export function LogsPage() {
   const logEntries = useAppStore((s) => s.logEntries);
   const clearLogs = useAppStore((s) => s.clearLogs);
+  const retention = useAppStore((s) => s.logRetention);
+  const setRetention = useAppStore((s) => s.setLogRetention);
+  const pruneLogs = useAppStore((s) => s.pruneLogs);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logEntries.length]);
+
+  useEffect(() => {
+    pruneLogs();
+    const timer = window.setInterval(pruneLogs, 60_000);
+    return () => window.clearInterval(timer);
+  }, [pruneLogs]);
 
   const handleCopy = async () => {
     const text = logEntries
@@ -30,14 +41,25 @@ export function LogsPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden px-6 py-10">
-      <div className="max-w-4xl mx-auto w-full flex flex-col flex-1 overflow-hidden">
+    <div className="flex-1 flex flex-col overflow-hidden px-4 sm:px-6 py-6 sm:py-10">
+      <div className="max-w-4xl mx-auto w-full min-w-0 flex flex-col flex-1 overflow-hidden">
         <header className="mb-6 shrink-0">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
               Logs
             </h1>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 text-xs">
+                Keep logs
+                <select
+                  value={retention}
+                  onChange={(event) => setRetention(event.target.value === '30' ? 30 : 7)}
+                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-2 py-1"
+                >
+                  <option value={7}>7D</option>
+                  <option value={30}>30D</option>
+                </select>
+              </label>
               <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
                 {logEntries.length} entries
               </span>
@@ -58,7 +80,7 @@ export function LogsPage() {
             </div>
           </div>
           <p className="text-sm mt-2 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-            Recent activity — chat events, model switches, tool calls, and system messages from this session.
+            Desktop activity stays on this device for up to {retention} days, with a maximum of 5,000 entries.
           </p>
         </header>
 

@@ -49,7 +49,7 @@ def test_agent_tools_remains_a_backward_compatible_fallback():
 def test_serve_defaults_tools_when_no_selection_is_configured():
     allowed, explicit = _resolve_allowed_tools(JarvisConfig())
 
-    assert allowed == {"think", "calculator", "web_search"}
+    assert allowed == {"think", "calculator", "task_manage", "web_search"}
     assert explicit is False
 
 
@@ -84,9 +84,7 @@ def _repopulate_cli_registries() -> None:
 
     if not AgentRegistry.keys():
         for mod_name in list(sys.modules):
-            if mod_name.startswith("igris.agents.") and not mod_name.endswith(
-                "_stubs"
-            ):
+            if mod_name.startswith("igris.agents.") and not mod_name.endswith("_stubs"):
                 try:
                     importlib.reload(sys.modules[mod_name])
                 except Exception:
@@ -106,9 +104,9 @@ def _repopulate_cli_registries() -> None:
 
     if not MemoryRegistry.keys():
         for mod_name in list(sys.modules):
-            if mod_name.startswith(
-                "igris.tools.storage."
-            ) and not mod_name.endswith("_stubs"):
+            if mod_name.startswith("igris.tools.storage.") and not mod_name.endswith(
+                "_stubs"
+            ):
                 try:
                     importlib.reload(sys.modules[mod_name])
                 except Exception:

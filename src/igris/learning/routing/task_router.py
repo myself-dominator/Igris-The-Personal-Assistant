@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, Sequence
 
 from igris.learning.routing.complexity import score_complexity
 
@@ -57,15 +57,28 @@ _WINDOWS_APPS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(?:calculator|calc)\b", re.I), "Calculator"),
     (re.compile(r"\b(?:file\s+explorer|explorer)\b", re.I), "File Explorer"),
     (re.compile(r"\b(?:vs\s*code|vscode|visual\s+studio)\b", re.I), "VS Code"),
-    (re.compile(r"\b(?:windows\s+terminal|terminal|powershell|cmd|command\s+prompt)\b", re.I), "Terminal"),
+    (
+        re.compile(
+            r"\b(?:windows\s+terminal|terminal|powershell|cmd|command\s+prompt)\b", re.I
+        ),
+        "Terminal",
+    ),
     (re.compile(r"\bspotify\b", re.I), "Spotify"),
     (re.compile(r"\bdiscord\b", re.I), "Discord"),
     (re.compile(r"\bslack\b", re.I), "Slack"),
     (re.compile(r"\b(?:ms\s+paint|paint)\b", re.I), "Paint"),
     (re.compile(r"\bsnipping\s+tool\b", re.I), "Snipping Tool"),
     (re.compile(r"\btask\s+manager\b", re.I), "Task Manager"),
-    (re.compile(r"\b(?:control\s+panel|windows\s+settings)\b", re.I), "Windows Settings"),
-    (re.compile(r"\b(?:microsoft\s+word|word|excel|powerpoint|outlook|onenote)\b", re.I), "Office"),
+    (
+        re.compile(r"\b(?:control\s+panel|windows\s+settings)\b", re.I),
+        "Windows Settings",
+    ),
+    (
+        re.compile(
+            r"\b(?:microsoft\s+word|word|excel|powerpoint|outlook|onenote)\b", re.I
+        ),
+        "Office",
+    ),
     (re.compile(r"\b(?:vlc|obs|steam)\b", re.I), "Desktop App"),
     (re.compile(r"\b(?:chrome|microsoft\s+edge|edge|firefox)\b", re.I), "Browser App"),
 )
@@ -180,7 +193,7 @@ def _score_model_for_task(
     task_kind: str,
     default_model: str,
 ) -> tuple[float, float]:
-    """Return a sortable `(score, size)` tuple favoring the best model for *task_kind*."""
+    "Return a sortable `(score, size)` tuple favoring the best model for *task_kind*."
     lower = model_id.lower()
     size = _model_param_size(model_id)
     score = 0.0
@@ -193,7 +206,8 @@ def _score_model_for_task(
         tag in lower for tag in ("qwen3.5", "qwen3", "qwq", "r1", "o1-", "o3-", "o4-")
     )
     is_tool_tuned = any(
-        tag in lower for tag in ("hermes", "instruct", "qwen3", "llama3", "gpt-", "claude-")
+        tag in lower
+        for tag in ("hermes", "instruct", "qwen3", "llama3", "gpt-", "claude-")
     )
 
     if task_kind in ("windows", "browser"):
@@ -244,7 +258,8 @@ def select_model_for_task(
 ) -> str:
     """Pick the best non-embedding model from *available_models* for *task_kind*."""
     candidates = [
-        m for m in dict.fromkeys(m.strip() for m in available_models if m and m.strip())
+        m
+        for m in dict.fromkeys(m.strip() for m in available_models if m and m.strip())
         if not is_embedding_model(m)
     ]
     if not candidates:
@@ -261,7 +276,9 @@ def select_model_for_task(
         )
         return best
 
-    return max(candidates, key=lambda m: _score_model_for_task(m, task_kind, default_model))
+    return max(
+        candidates, key=lambda m: _score_model_for_task(m, task_kind, default_model)
+    )
 
 
 def classify_task(query: str) -> tuple[str, str, str]:
@@ -282,14 +299,28 @@ def classify_task(query: str) -> tuple[str, str, str]:
 
     is_question = bool(_QUESTION_LEAD.search(text))
 
-    # 2. Implicit application/task detection (skip questions like "How do I open Notepad?")
+    # 2. Implicit application/task detection (skip questions like "How do I open
+    # Notepad?")
     if not is_question:
+        # Never route website block/unblock or video-download requests to Browser
+        # Operator.
+        if re.match(
+            r"^(?:(?:use\s+(?:my\s+)?(?:web\s*blocker(?:\.ps1)?|web\s+blocking(?:\.ps1)?|hosts(?:\s+file)?)\s+(?:to\s+)?)?(?:block|unblock)\b|download\s+(?:this\s+|the\s+)?(?:youtube|yt)\s+video\b)",
+            text,
+            re.IGNORECASE,
+        ):
+            return ("quick_chat", "chat", "Local Scripts")
+
         has_url = bool(_URL_OR_DOMAIN.search(text))
         web_app = _detect_app_label(text, _WEB_APPS)
         win_app = _detect_app_label(text, _WINDOWS_APPS)
         has_verb = bool(_ACTION_VERB.search(text))
 
-        if has_url or (web_app and (has_verb or _BROWSER_PAGE_CUES.search(text))) or _BROWSER_PAGE_CUES.search(text):
+        if (
+            has_url
+            or (web_app and (has_verb or _BROWSER_PAGE_CUES.search(text)))
+            or _BROWSER_PAGE_CUES.search(text)
+        ):
             return ("browser", "browser", web_app or "Web Browser")
 
         if _WINDOWS_WINDOW_OPS.search(text) or (win_app and has_verb):
@@ -299,7 +330,11 @@ def classify_task(query: str) -> tuple[str, str, str]:
     cr = score_complexity(text)
     if cr.signals.get("has_code") or _CODING_CUES.search(text):
         return ("coding", "chat", "Code")
-    if cr.signals.get("has_reasoning") or cr.signals.get("has_math") or cr.score >= 0.55:
+    if (
+        cr.signals.get("has_reasoning")
+        or cr.signals.get("has_math")
+        or cr.score >= 0.55
+    ):
         return ("reasoning", "chat", "Reasoning")
     if cr.score <= 0.20 and len(text.split()) <= 10:
         return ("quick_chat", "chat", "Quick Chat")

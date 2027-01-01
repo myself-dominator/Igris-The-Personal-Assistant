@@ -1,4 +1,4 @@
-"""Bundle dataclasses that group cohesive subsystems of IgrisSystem."""
+"""Bundle dataclasses that group cohesive subsystems of JarvisSystem."""
 
 from __future__ import annotations
 

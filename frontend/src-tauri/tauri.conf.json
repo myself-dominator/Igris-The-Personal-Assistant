@@ -15,12 +15,14 @@
         "title": "Igris",
         "width": 1280,
         "height": 800,
-        "minWidth": 900,
-        "minHeight": 600,
+        "minWidth": 360,
+        "minHeight": 400,
         "resizable": true,
         "fullscreen": false,
         "decorations": true,
-        "transparent": false
+        "transparent": false,
+        "theme": "Dark",
+        "backgroundColor": "#101014"
       }
     ],
     "security": {
@@ -31,7 +33,7 @@
     "active": true,
     "targets": "all",
     "createUpdaterArtifacts": false,
-    "resources": {"../../LICENSE": "legal/LICENSE"},
+    "resources": {"../../LICENSE": "legal/LICENSE", "../../NOTICE": "legal/NOTICE"},
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -41,8 +43,8 @@
       "icons/icon.png"
     ],
     "category": "Utility",
-    "shortDescription": "On-device AI assistant with energy monitoring and trace debugging",
-    "longDescription": "Igris Desktop is a native local AI assistant with real-time energy monitoring, trace debugging, learning curve visualization, and memory browsing.",
+    "shortDescription": "Local AI assistant for chat, voice, and automation",
+    "longDescription": "Igris Desktop connects local model chat, saved memory, reminders, notifications, and reviewed automation in one window.",
     "macOS": {
       "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "10.15",

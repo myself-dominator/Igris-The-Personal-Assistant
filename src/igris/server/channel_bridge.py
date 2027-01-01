@@ -80,6 +80,12 @@ class ChannelBridge:
             result.extend(ch.list_channels())
         return result
 
+    def platform_status(self) -> dict[str, str]:
+        return {
+            platform: channel.status().value
+            for platform, channel in self._channels.items()
+        }
+
     def status(self) -> ChannelStatus:
         statuses = [ch.status() for ch in self._channels.values()]
         if not statuses:
@@ -130,7 +136,7 @@ class ChannelBridge:
             if result is not None:
                 return result
 
-        # Regular chat — route to IgrisSystem.ask()
+        # Regular chat — route to JarvisSystem.ask()
         return self._handle_chat(sender_id, stripped, channel_type, max_length)
 
     # --------------------------------------------------------------
@@ -268,7 +274,7 @@ class ChannelBridge:
                 result = self._system.ask(query)
                 response_text = result.get("content", str(result))
             except Exception:
-                logger.exception("Error in IgrisSystem.ask()")
+                logger.exception("Error in JarvisSystem.ask()")
                 error_msg = (
                     "Sorry, I couldn't process that right now. Try again in a moment."
                 )

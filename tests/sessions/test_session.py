@@ -138,9 +138,7 @@ class TestSessionStore:
 
         base = time.time() - 100.0
         ts = iter([base + i for i in range(30)])
-        with patch(
-            "igris.sessions.session.time.time", side_effect=lambda: next(ts)
-        ):
+        with patch("igris.sessions.session.time.time", side_effect=lambda: next(ts)):
             store = self._make_store(tmp_path, consolidation_threshold=4)
             session = store.get_or_create("user1")
             for i in range(5):

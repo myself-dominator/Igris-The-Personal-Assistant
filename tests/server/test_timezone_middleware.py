@@ -33,10 +33,13 @@ def _app() -> FastAPI:
 
 def test_header_sets_zone_for_the_request() -> None:
     client = TestClient(_app())
-    r = client.get("/tz", headers={
-        "X-OpenJarvis-Timezone": "Asia/Tokyo",
-        "X-Igris-Timezone": "Africa/Cairo",
-    })
+    r = client.get(
+        "/tz",
+        headers={
+            "X-OpenJarvis-Timezone": "Asia/Tokyo",
+            "X-Igris-Timezone": "Africa/Cairo",
+        },
+    )
     assert r.json() == {"zone": "Africa/Cairo"}
 
 

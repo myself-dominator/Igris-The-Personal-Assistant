@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, Iterator, List, Union
 
+_SESSION_SUFFIXES = (".session", ".session-journal", ".session-shm", ".session-wal")
+
 DEFAULT_SENSITIVE_PATTERNS: frozenset[str] = frozenset(
     {
         ".env",
@@ -38,7 +40,7 @@ DEFAULT_SENSITIVE_PATTERNS: frozenset[str] = frozenset(
         "password.txt",
         "passwords.txt",
     }
-)
+) | frozenset(f"*{suffix}" for suffix in _SESSION_SUFFIXES)
 
 
 def is_sensitive_file(path: Union[str, Path]) -> bool:
@@ -57,7 +59,16 @@ def is_sensitive_file(path: Union[str, Path]) -> bool:
     except ImportError:
         check = _is_sensitive_file_py
 
-    return any(check(str(candidate)) for candidate in _paths_for_policy(Path(path)))
+    # Also enforce the session suffixes for installations with an older native
+    # extension.
+    return any(
+        candidate.name.lower()
+        .partition(":")[0]
+        .rstrip(" .")
+        .endswith(_SESSION_SUFFIXES)
+        or check(str(candidate))
+        for candidate in _paths_for_policy(Path(path))
+    )
 
 
 def _paths_for_policy(path: Path) -> Iterator[Path]:

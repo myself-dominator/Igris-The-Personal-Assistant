@@ -38,7 +38,7 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     help="Igris — local AI assistant",
     invoke_without_command=True,
 )
-@click.version_option(version=igris.__version__, prog_name="igris")
+@click.version_option(version=igris.__build_version__, prog_name="igris")
 @click.option("--verbose", is_flag=True, default=False, help="Enable debug logging")
 @click.option("--quiet", is_flag=True, default=False, help="Suppress non-error output")
 @click.option(
@@ -48,7 +48,7 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     default=False,
     help=(
         "Bare ``igris``: force interactive model list "
-        "(overrides IGRIS_SKIP_MODEL_PICK)."
+        "(overrides JARVIS_SKIP_MODEL_PICK)."
     ),
 )
 @click.pass_context
@@ -114,7 +114,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from igris.cli.eval_cmd import eval_group
     from igris.cli.feedback_cmd import feedback_group
     from igris.cli.gateway_cmd import gateway
-    from igris.cli.gui_cmd import gui
+    from igris.cli.gui_cmd import desktop
     from igris.cli.host_cmd import host
     from igris.cli.init_cmd import init
     from igris.cli.memory_cmd import memory
@@ -165,7 +165,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(feedback_group, "feedback")
     cli.add_command(compose, "compose")
     cli.add_command(gateway, "gateway")
-    cli.add_command(gui, "gui")
+    cli.add_command(desktop, "gui")
     cli.add_command(tool, "tool")
     cli.add_command(registry, "registry")
     cli.add_command(config, "config")

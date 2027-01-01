@@ -57,7 +57,7 @@ vi.mock('../../hooks/useSpeech', () => ({
     }),
 }));
 
-import { SystemPanel, deriveLiveRunningAgents, formatSessionUptime } from './SystemPanel';
+import { SystemPanel, deriveLiveRunningAgents, formatSessionUptime, shouldUpdateSavings } from './SystemPanel';
 
 describe('SystemPanel', () => {
   it('renders total tokens used, session uptime, live running agents, energy, and clock without output tokens, throughput tok/s, latency, cost comparison, or leaderboard', () => {
@@ -145,5 +145,14 @@ describe('SystemPanel', () => {
     expect(recordingHtml).toContain('Listening…');
     expect(recordingHtml).toContain('siri-aura-halo--recording');
     expect(recordingHtml).toContain('jarvis-star-logo--recording');
+  });
+
+  it('ignores unchanged savings snapshots to avoid fetch-store loops', () => {
+    expect(shouldUpdateSavings(null, { total_tokens: 0, total_calls: 0 })).toBe(true);
+    expect(shouldUpdateSavings({ total_tokens: 1600, total_calls: 4 }, { total_tokens: 1600, total_calls: 4 })).toBe(false);
+    expect(shouldUpdateSavings({ total_tokens: 1600, total_calls: 4 }, { total_tokens: 1500, total_calls: 4 })).toBe(false);
+    expect(shouldUpdateSavings({ total_tokens: 1600, total_calls: 4 }, { total_tokens: 1600, total_calls: 5 })).toBe(true);
+    expect(shouldUpdateSavings({ total_tokens: 1600, total_calls: 4 }, { total_tokens: 1700, total_calls: 4 })).toBe(true);
+    expect(shouldUpdateSavings({ total_tokens: 1600, total_calls: 4 }, null)).toBe(false);
   });
 });

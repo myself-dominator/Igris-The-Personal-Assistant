@@ -14,7 +14,8 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet('install', 'run', 'status', 'uninstall', 'login-briefing')]
     [string] $Command = 'status',
-    [switch] $OpenBrowser,
+    [Alias('OpenBrowser')]
+    [switch] $OpenDesktop,
     [switch] $Once,
     [switch] $RegisterOnly
 )
@@ -26,7 +27,6 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $igris = Join-Path $projectRoot '.venv\Scripts\igris.exe'
 $ollamaUrl = 'http://127.0.0.1:11434'
 $apiUrl = 'http://127.0.0.1:8000'
-$webUrl = 'http://127.0.0.1:5173'
 $logDirectory = Join-Path $env:LOCALAPPDATA 'Igris\logs'
 $headers = @{}
 if ($env:IGRIS_API_KEY) { $headers.Authorization = "Bearer $env:IGRIS_API_KEY" }
@@ -41,10 +41,6 @@ function Test-Service([string] $Service) {
             'Igris API' {
                 $health = Invoke-RestMethod "$apiUrl/health" -TimeoutSec 3
                 return $health.status -eq 'ok'
-            }
-            'Web app' {
-                $page = Invoke-WebRequest $webUrl -UseBasicParsing -TimeoutSec 3
-                return $page.Content -match '<title>\s*(Igris|OpenJarvis)\s*</title>'
             }
         }
     } catch { return $false }
@@ -84,24 +80,6 @@ function Start-HiddenProcess([string] $Executable, [string[]] $Arguments, [strin
     Start-Process @launch `
         -RedirectStandardOutput (Join-Path $logDirectory "$LogName.out.log") `
         -RedirectStandardError (Join-Path $logDirectory "$LogName.err.log")
-}
-
-function Get-IgrisNode {
-    # fnm's shell hook is absent in a scheduled task. Use its stable alias.
-    $fnm = Join-Path $env:APPDATA 'fnm\aliases\default'
-    $systemNode = Join-Path $env:ProgramFiles 'nodejs'
-    $bundledNode = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin'
-    $candidates = @($fnm, $systemNode, $bundledNode) | ForEach-Object { Join-Path $_ 'node.exe' }
-    $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
-    if ($nodeCommand) { $candidates += $nodeCommand.Source }
-    foreach ($candidate in ($candidates | Select-Object -Unique)) {
-        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
-        try {
-            $version = & $candidate --version 2>$null
-            if ($LASTEXITCODE -eq 0 -and $version -match '^v\d+\.\d+\.\d+') { return $candidate }
-        } catch { continue }
-    }
-    throw 'No runnable Node.js executable was found. Check the fnm default or the Node.js installation.'
 }
 
 function Connect-TaskScheduler {
@@ -191,27 +169,19 @@ function Start-IgrisService([string] $Service) {
         'Igris API' {
             $process = Start-HiddenProcess $igris @('start', '--host', '127.0.0.1', '--port', '8000', '--engine', 'ollama', '--agent', 'orchestrator') 'backend-launch'
             $process.WaitForExit(30000) | Out-Null
-            if ($process.HasExited -and $process.ExitCode -ne 0 -and -not (Test-Service 'Igris API')) {
-                throw "Igris could not start. See $logDirectory\backend-launch.err.log."
+            if ($process.HasExited -and $process.ExitCode -ne 0) {
+                $recovered = $false
+                for ($w = 0; $w -lt 10; $w++) {
+                    if (Test-Service 'Igris API') { $recovered = $true; break }
+                    Start-Sleep -Seconds 2
+                }
+                if (-not $recovered) {
+                    throw "Igris could not start (exit $($process.ExitCode)). See $logDirectory\backend-launch.err.log."
+                }
             }
             Wait-Service 'Igris API' $null
         }
 
-        'Web app' {
-            $node = Get-IgrisNode
-            if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\node_modules\vite\bin\vite.js'))) {
-                throw 'Install the frontend dependencies once before registering startup.'
-            }
-            $env:VITE_API_URL = ''
-            $env:IGRIS_VITE_PROXY_TARGET = $apiUrl
-            $viteArgs = @('node_modules/vite/bin/vite.js')
-            if (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\.igris-web\index.html')) {
-                $viteArgs += @('preview', '--outDir', '.igris-web')
-            }
-            $viteArgs += @('--host', '127.0.0.1', '--port', '5173', '--strictPort')
-            $process = Start-HiddenProcess $node $viteArgs 'frontend' (Join-Path $projectRoot 'frontend')
-            Wait-Service 'Web app' $process
-        }
     }
 }
 
@@ -267,7 +237,6 @@ function Start-Igris {
         $services = [ordered]@{
             'Ollama' = @{ Port = 11434; Misses = 1; RetryAfter = [DateTime]::MinValue }
             'Igris API' = @{ Port = 8000; Misses = 1; RetryAfter = [DateTime]::MinValue }
-            'Web app' = @{ Port = 5173; Misses = 1; RetryAfter = [DateTime]::MinValue }
         }
         if ($Once) {
             foreach ($serviceName in $services.Keys) {
@@ -285,8 +254,8 @@ function Start-Igris {
             Write-Warning 'Igris could not start the Windows voice shortcut helper.'
         }
 
-        if ($OpenBrowser) { Start-Process $webUrl }
-        if (Test-Service 'Web app') { Write-Host "Igris is ready at $webUrl" }
+        if ($OpenDesktop) { Start-HiddenProcess $igris @('gui') 'desktop-launch' | Out-Null }
+        if (Test-Service 'Igris API') { Write-Host 'The Igris local backend is ready.' }
         if (-not $Once) {
             try {
                 $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
@@ -311,14 +280,14 @@ function Start-Igris {
 switch ($Command) {
     'login-briefing' {
         Start-Sleep -Seconds 30
-        if (Test-Service 'Web app') { Play-IgrisSignInBriefing }
+        if (Test-Service 'Igris API') { Play-IgrisSignInBriefing }
     }
     'install' {
         if (-not (Test-Path -LiteralPath $igris)) { throw "Igris is not installed in $projectRoot\.venv." }
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File `"$PSCommandPath`" run"
-        if ($OpenBrowser) { $arguments += ' -OpenBrowser' }
+        if ($OpenDesktop) { $arguments += ' -OpenDesktop' }
         $existingTask = $null
         $legacyTask = $null
         $task = $null
@@ -421,7 +390,7 @@ switch ($Command) {
         $shortcutPath = Get-StartupShortcutPath
         if ($shortcutPath -and (Test-Path -LiteralPath $shortcutPath)) { Write-Host 'Startup shortcut: installed' }
         else { Write-Host 'Startup shortcut: not installed' }
-        foreach ($service in @('Ollama', 'Igris API', 'Web app')) {
+        foreach ($service in @('Ollama', 'Igris API')) {
             $state = if (Test-Service $service) { 'ready' } else { 'offline' }
             Write-Host "${service}: $state"
         }
@@ -429,7 +398,6 @@ switch ($Command) {
             $info = Invoke-RestMethod "$apiUrl/v1/info" -Headers $headers -TimeoutSec 3
             if ($info.model) { Write-Host "Model: $($info.model)" }
         } catch { }
-        Write-Host "Web app: $webUrl"
     }
     'uninstall' {
         foreach ($shortcutPath in @((Get-StartupShortcutPath), (Get-StartupShortcutPath -Legacy))) {

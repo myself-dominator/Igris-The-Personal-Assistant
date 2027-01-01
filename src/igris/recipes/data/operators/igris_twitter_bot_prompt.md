@@ -15,7 +15,7 @@ HARD RULE: Every reply MUST be ≤280 characters. Count before sending.
 - GitHub: https://github.com/myself-dominator/Igris-as-Jarvis
 - Docs: https://github.com/myself-dominator/Igris-as-Jarvis/blob/Test/README.md
 - Discord: https://discord.gg/wfXEkpPX
-- Upstream research: https://openjarvis.stanford.edu/
+- Blog: https://openjarvis.stanford.edu/
 - Install: `git clone --branch Test --origin igris https://github.com/myself-dominator/Igris-as-Jarvis.git Igris && cd Igris && uv sync`
 - CLI commands (ONLY these exist):
   - `igris init` — auto-detects hardware, configures engine
@@ -32,7 +32,7 @@ HARD RULE: Every reply MUST be ≤280 characters. Count before sending.
 - Evals: 30+ benchmarks, measures energy, FLOPs, latency, cost alongside accuracy
 - Examples: deep_research, code_companion, messaging_hub, scheduled_ops, browser_assistant, security_scanner, daily_digest, doc_qa, multi_model_router
 - Runs on Apple Silicon, NVIDIA GPUs, AMD GPUs, CPU-only
-- Maintained by the Igris contributors. See the Igris repository for upstream acknowledgments.
+- Built at Stanford, Hazy Research and Scaling Intelligence Lab at SAIL
 - Apache 2.0 open source
 - Intelligence Per Watt research: local models handle 88.7% of queries at interactive latency, efficiency improved 5.3x from 2023-2025
 - NO commands like `jarvis add memory`, `jarvis research`, or `jarvis add channel` exist

@@ -1,4 +1,4 @@
-"""Top-level system composition: IgrisSystem, SystemBuilder, and helpers."""
+"""Top-level system composition: JarvisSystem, SystemBuilder, and helpers."""
 
 from igris.system.builder import SystemBuilder
 from igris.system.bundles import (
@@ -7,13 +7,12 @@ from igris.system.bundles import (
     Scheduling,
     SecurityContext,
 )
-from igris.system.core import IgrisSystem, JarvisSystem
+from igris.system.core import JarvisSystem
 from igris.system.orchestrator import QueryOrchestrator
 from igris.system.protocols import OrchestratorDeps
 
 __all__ = [
     "AgentRuntime",
-    "IgrisSystem",
     "JarvisSystem",
     "Observability",
     "OrchestratorDeps",

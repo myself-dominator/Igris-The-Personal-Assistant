@@ -76,7 +76,8 @@ class BrowserAXTreeTool(BaseTool):
             if not hasattr(page, "accessibility"):
                 lines = page.locator("body").aria_snapshot().splitlines()
                 text = "\n".join(
-                    line for line in lines
+                    line
+                    for line in lines
                     if len(line) - len(line.lstrip()) < 2 * max_depth
                 )[:15000]
                 return ToolResult(
