@@ -27,7 +27,8 @@ Update `questions_and_answers.md` in the same task whenever you encounter an Igr
 
 - A docked sidebar could cover chat when the window became narrow. The header and offline banner could also block its close button. Resizing now collapses the panels at their compact breakpoints. At 390 pixels wide the sidebar opened and closed, the composer stayed accessible and Background showed Prepare briefing. The preview used the offline state. Windows and Linux show Ctrl K for the model picker.
 - Sources flags a connected scheduled source as out of date after two missed checks. A separate table in sync_state.db keeps the source ID, failure count and retry deadline, including pauses that need review. Successful sync or disconnect clears that retry record. If SQLite is unavailable the running service keeps its in-memory state. There is one active account per connector. No additional message text goes into the retry table.
-- TypeScript, 237 frontend tests and 17 focused workflow and sync tests passed. The prior GitHub security scan reported two findings. The detailed artifact was unreachable locally. Retry jitter now uses the operating system random source. Check the new scan in PR #50 before release.
+- TypeScript, 237 frontend tests and 17 focused workflow and sync tests passed. The prior GitHub security scan reported two findings. The detailed artifact was unreachable locally. Retry jitter now uses the operating system random source. Two findings remained after this change, so the random source did not explain them.
+- **Report blocking security rule IDs and locations in CI** adds a diagnostic step to the security workflow. For failed scans, check the GitHub job log for the rule ID, path and line. The same scan and exit status remain mandatory. Source snippets stay out of this log.
 
 ### What does the 1.27.33.11 redesign change?
 
