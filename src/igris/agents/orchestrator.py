@@ -433,6 +433,8 @@ class OrchestratorAgent(ToolUsingAgent):
         gen_kwargs: dict[str, Any] = {"max_tokens": max_tokens}
         if openai_tools:
             gen_kwargs["tools"] = openai_tools
+            if getattr(self._engine, "engine_id", "") == "ollama":
+                gen_kwargs["strict_tools"] = True
 
         all_tool_results: list[ToolResult] = []
         turns = 0

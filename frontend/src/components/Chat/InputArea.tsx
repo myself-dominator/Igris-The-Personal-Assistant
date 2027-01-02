@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Search, Pause, Play, Clock, Pencil, X } from 'lucide-react';
+import { ArrowUp, Send, Timer, ListPlus, NotebookPen, Square, Search, Pause, Play, Clock, Pencil, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId, type QueuedChatMessage } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
@@ -18,7 +18,7 @@ import { useSpeech } from '../../hooks/useSpeech';
 import { useVoiceCommand } from '../../hooks/useVoiceCommand';
 import { finishIgrisReply, IGRIS_REPLY_STYLE } from '../../lib/igris-reply';
 import { isAssistantRename, renameAssistant } from '../../lib/chat-history';
-import { recentChatContext, scopeChatTopic } from '../../lib/chat-topic';
+import { recentChatContext, scopeChatTopic, withoutLocalNotes } from '../../lib/chat-topic';
 import { useTtsStore } from '../../lib/tts';
 import type {
   ChatMessage,
@@ -46,7 +46,10 @@ function useResearchCorpusSync(enabled: boolean): {
     }
     let cancelled = false;
 
+    let inFlight = false;
     const poll = async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
       try {
         const list = await listConnectors();
         const connected = list.filter((c) => c.connected);
@@ -73,6 +76,8 @@ function useResearchCorpusSync(enabled: boolean): {
         if (!cancelled) setState({ syncing, itemsSynced });
       } catch {
         // Network blip — leave previous state intact.
+      } finally {
+        inFlight = false;
       }
     };
 
@@ -87,7 +92,9 @@ function useResearchCorpusSync(enabled: boolean): {
   return state;
 }
 
-export function InputArea() {
+const quickCommand = /^(?:(?:hey\s+)?igris[,:!]?\s+)?(?:please\s+)?(?:(?:set|start)(?: a)? timer|add(?: a)? task|(?:save|open) note|(?:show|list)(?: my)? tasks|reschedule task)(?:\s|:|$)/i;
+
+export function InputArea({ home = false }: { home?: boolean }) {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -116,6 +123,7 @@ export function InputArea() {
   const streamingConversationId = useAppStore((s) => s.streamState.conversationId);
   const queuedMessages = useAppStore((s) => s.queuedMessages);
   const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
+  const pauseMs = useAppStore((s) => s.settings.voicePauseMs ?? 450);
   const voiceState = useTtsStore((s) => s.state);
   const maxTokens = useAppStore((s) => s.settings.maxTokens);
   const ultraShortReplies = useAppStore((s) => s.settings.ultraShortReplies);
@@ -249,7 +257,8 @@ export function InputArea() {
       return;
     }
     const igrisStatusRequest = isIgrisUpdateStatusRequest(content);
-    if (!currentSelectedModel && !igrisStatusRequest) {
+    const quick = quickCommand.test(content);
+    if (!currentSelectedModel && !igrisStatusRequest && !quick) {
       toast.error(formatErrorText('Pick a model first (⌘K)', { area: 'chat' }), { duration: 8000 });
       return;
     }
@@ -258,7 +267,7 @@ export function InputArea() {
     const history = initialApp.conversations.find((conversation) => conversation.id === conversationId)?.messages
       ?? (conversationId !== null && conversationId === initialApp.activeId ? initialApp.messages : []);
     const userMsg: ChatMessage = { id: generateId(), role: 'user', content, timestamp: Date.now() };
-    const conversation = [...history, userMsg];
+    const conversation = [...withoutLocalNotes(history), userMsg];
     const topic = scopeChatTopic(conversation);
     const previousRequest = topic.messages.slice(0, -1).reverse().find((message) => message.role === 'user')?.content;
     const routedContent = igrisStatusRequest ? content : connectorFollowup(topic.latestRequest ?? content, previousRequest);
@@ -316,7 +325,7 @@ export function InputArea() {
     const startTime = Date.now();
     const timer = setInterval(() => {
       setStreamState({ elapsedMs: Date.now() - startTime });
-    }, 100);
+    }, 250);
     timerRef.current = timer;
 
     const controller = new AbortController();
@@ -362,10 +371,10 @@ export function InputArea() {
     });
 
     const driveInventory = payload.actionMode === 'auto' ? driveInventoryRequest(content) : null;
-    const directAppUpdate = payload.actionMode !== 'windows' && isAppUpdateRequest(content);
-    const directScript = igrisStatusRequest || (payload.actionMode !== 'windows' && !directAppUpdate && isLocalScriptCommand(content));
-    const mailTrash = /^(?:please\s+)?(?:delete|trash)\s+(?:(?:all|my|the|this|an?)\s+)*(?:g\s?mail\s+)?(?:e-?mails?|messages?)\b(.*)$/i.exec(content.trim());
-    const directWatch = payload.actionMode === 'auto' && !directAppUpdate && !directScript && !mailTrash && isDirectWatchCommand(content);
+    const directAppUpdate = !quick && payload.actionMode !== 'windows' && isAppUpdateRequest(content);
+    const directScript = quick || igrisStatusRequest || (payload.actionMode !== 'windows' && !directAppUpdate && isLocalScriptCommand(content));
+    const mailTrash = !quick && /^(?:please\s+)?(?:delete|trash)\s+(?:(?:all|my|the|this|an?)\s+)*(?:g\s?mail\s+)?(?:e-?mails?|messages?)\b(.*)$/i.exec(content.trim());
+    const directWatch = !quick && payload.actionMode === 'auto' && !directAppUpdate && !directScript && !mailTrash && isDirectWatchCommand(content);
     try {
       let watchHandled = false;
       if (mailTrash) {
@@ -408,17 +417,20 @@ export function InputArea() {
         }
       }
       if (!watchHandled && directScript) {
-        setStreamState({ phase: igrisStatusRequest ? 'Checking the running Igris build...' : 'Checking local scripts & jobs...' });
+        setStreamState({ phase: quick ? 'Checking local tasks and notes…' : igrisStatusRequest ? 'Checking the running Igris build...' : 'Checking local scripts & jobs...' });
         const resp = await apiFetch('/v1/tasks/scripts/command', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Igris-Client': 'web' },
-          body: JSON.stringify({ text: content }),
+          headers: { 'Content-Type': 'application/json', 'X-Igris-Client': isTauri() ? 'desktop' : 'web' },
+          body: JSON.stringify({ text: content, request_id: userMsg.id }),
           signal: controller.signal,
         });
         if (resp.ok) {
           const data = await resp.json() as { handled?: boolean; reply?: string };
           if (data.handled && data.reply) {
             accumulatedContent = data.reply;
+            watchHandled = true;
+          } else if (quick && (!currentSelectedModel || /(?:save|open) note/i.test(content))) {
+            accumulatedContent = 'This command needs more details or a newer local backend.';
             watchHandled = true;
           } else if (igrisStatusRequest) {
             accumulatedContent = 'The running Igris backend could not report its build. Check Settings / About.';
@@ -436,7 +448,7 @@ export function InputArea() {
         setStreamState({ phase: 'Starting Multifunction.bat option 2...' });
         const resp = await apiFetch('/v1/tasks/app-updates/run', {
           method: 'POST',
-          headers: { 'X-Igris-Client': 'web' },
+          headers: { 'X-Igris-Client': isTauri() ? 'desktop' : 'web' },
           signal: controller.signal,
         });
         const data = await resp.json().catch(() => ({})) as { message?: string; status?: string };
@@ -776,7 +788,7 @@ export function InputArea() {
           area: action ? 'agent' : runResearch ? 'research' : 'chat',
           model: activeModel,
         });
-      } else if (!controller.signal.aborted && !wasAborted && !hadStreamError) {
+      } else if (!quick && !controller.signal.aborted && !wasAborted && !hadStreamError) {
         accumulatedContent = finishIgrisReply(accumulatedContent, content, routePlan, Boolean(driveInventory));
       }
       const totalMs = Date.now() - startTime;
@@ -829,7 +841,7 @@ export function InputArea() {
       // `done` event's usage payload — re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
-      if (!runResearch && !action) {
+      if (!quick && !runResearch && !action) {
         fetchSavings()
           .then((data) => useAppStore.getState().setSavings(data))
           .catch(() => {});
@@ -863,7 +875,7 @@ export function InputArea() {
     const content = raw.trim();
     if (!content || modelLoading) return;
     const appState = useAppStore.getState();
-    if (!appState.selectedModel && !isAssistantRename(content) && !isIgrisUpdateStatusRequest(content)) {
+    if (!appState.selectedModel && !quickCommand.test(content) && !isAssistantRename(content) && !isIgrisUpdateStatusRequest(content)) {
       toast.error(formatErrorText('Pick a model first (⌘K)', { area: 'chat' }), { duration: 8000 });
       return;
     }
@@ -895,8 +907,9 @@ export function InputArea() {
   }, [modelLoading, deepResearch, enqueueMessage, dispatchMessage]);
 
   const sendMessage = () => submitMessage(input, true);
-  const needsModel = !selectedModel && !isAssistantRename(input.trim()) && !isIgrisUpdateStatusRequest(input);
+  const needsModel = !selectedModel && !quickCommand.test(input.trim()) && !isAssistantRename(input.trim()) && !isIgrisUpdateStatusRequest(input);
   const voiceCommand = useVoiceCommand({
+    pauseMs,
     unavailable: !speechEnabled ? 'Enable Speech-to-Text in Settings first.'
       : modelLoading || isStreaming || speechState !== 'idle' ? 'Igris is busy.'
       : null,
@@ -946,9 +959,19 @@ export function InputArea() {
   };
 
   return (
-    <div className="px-3 sm:px-4 pb-3 sm:pb-4 pt-2 min-w-0" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
+    <div className="igris-composer px-3 sm:px-4 pb-3 sm:pb-4 pt-2 min-w-0" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {home && !input && [
+            { label: 'Add task', prefix: 'Add task ', Icon: ListPlus },
+            { label: 'Timer', prefix: 'Set timer for ', Icon: Timer },
+            { label: 'Note', prefix: 'Save note ', Icon: NotebookPen },
+          ].map(({ label, prefix, Icon }) => (
+            <button type="button" key={label} className="igris-quick"
+              onClick={() => { setInput(prefix); textareaRef.current?.focus(); }}>
+              <Icon size={14} />{label}
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => setDeepResearch(!deepResearch)}
@@ -979,6 +1002,7 @@ export function InputArea() {
           </div>
         )}
       </div>
+      {home && input.startsWith('Save note ') && <p className="note-hint">Use “Save note Title: text” or “Open note Title”.</p>}
       {visibleQueuedMessages.length > 0 && (
         <div
           className="mb-2 flex flex-col gap-1.5"
@@ -1049,7 +1073,7 @@ export function InputArea() {
         </div>
       )}
       <div
-        className="flex items-center gap-1 sm:gap-2 rounded-2xl px-2 sm:px-4 py-1.5 sm:py-2 transition-shadow min-w-0"
+        className="igris-input flex items-center gap-1 sm:gap-2 rounded-2xl px-2 sm:px-4 py-1.5 sm:py-2 transition-shadow min-w-0"
         style={{
           background: 'var(--color-input-bg)',
           border: '1px solid var(--color-input-border)',
@@ -1063,7 +1087,7 @@ export function InputArea() {
           onKeyDown={handleKeyDown}
           placeholder={
             !selectedModel
-              ? 'Pick a model first (⌘K)...'
+              ? 'Add a task, set a timer or choose a model…'
               : isStreaming
                 ? 'Type next message to queue (sends when output finishes)...'
                 : `Message ${assistantName}...`
@@ -1127,7 +1151,7 @@ export function InputArea() {
                 color: input.trim() ? 'white' : 'var(--color-text-tertiary)',
               }}
             >
-              <Send size={16} />
+              <ArrowUp size={18} />
             </button>
           )}
           {isCurrentChatStreaming && (

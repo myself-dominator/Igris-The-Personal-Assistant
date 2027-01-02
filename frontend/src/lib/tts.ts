@@ -185,7 +185,7 @@ export function takeSpeechChunk(text: string, offset: number, finished: boolean)
   // Keep synthesis requests short even when the entire reply arrives at once.
   // Only split at real whitespace outside masked reasoning/code blocks.
   const leading = boundaryText.length - boundaryText.trimStart().length;
-  const limit = leading + (offset === 0 ? 48 : 120);
+  const limit = leading + (offset === 0 ? 38 : 120);
   const earlyClause = /[,;:][""')\]]*(?=\s)/.exec(boundaryText);
   if (earlyClause && earlyClause.index >= leading + 24 && earlyClause.index < limit
     && (!boundary || earlyClause.index < boundary.index)) {

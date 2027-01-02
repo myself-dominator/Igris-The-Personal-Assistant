@@ -264,6 +264,9 @@ export function PersonalNotifications() {
               if (line.startsWith('event:')) eventName = line.slice(6).trim();
               else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
             }
+            if (eventName === 'tasks_updated' || eventName === 'job_updated') {
+              window.dispatchEvent(new Event('igris-activity'));
+            }
             if (eventName === 'tasks_updated') {
               void loadAll();
             } else if (eventName === 'history_updated') {

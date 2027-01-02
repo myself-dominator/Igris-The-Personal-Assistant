@@ -12,7 +12,7 @@ from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from igris.functions.command_router import handle_direct_command
 from igris.functions.dry_run import (
@@ -160,6 +160,7 @@ class BridgeHeartbeatRequest(BaseModel):
 
 class ScriptCommandRequest(BaseModel):
     text: str
+    request_id: str = Field(default="", max_length=128)
     params: Optional[Dict[str, str]] = None
     approval_id: str = ""
 
@@ -1425,10 +1426,12 @@ def create_tasks_router() -> APIRouter:
                 allow_mut = True
             except HTTPException:
                 allow_mut = False
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             handle_direct_command,
             body.text,
             procedure_store=_get_procedure_store(request),
+            task_store=_get_task_store(request),
+            request_id=body.request_id,
             job_manager=_get_job_manager(request),
             approval_store=_get_approval_store(request),
             allowed_dirs=_get_allowed_dirs(request),
@@ -1443,6 +1446,10 @@ def create_tasks_router() -> APIRouter:
             allow_mutation=allow_mut,
             async_jobs=True,
         )
+
+        if result.get("intent") == "quick_action":
+            broadcast_task_event("tasks_updated", {"reason": "quick_action"})
+        return result
 
     @router.post("/v1/tasks/scripts/run")
     async def run_reviewed_script(
@@ -1504,6 +1511,30 @@ def create_tasks_router() -> APIRouter:
             "job_id": job["id"],
             "job": job,
         }
+
+    @router.post("/v1/tasks/briefing/run", status_code=202)
+    def queue_briefing(request: Request) -> Dict[str, Any]:
+        require_local_app_update_client(request)
+        svc = getattr(request.app.state, "personal_service", None)
+        if svc is None:
+            raise HTTPException(status_code=503, detail="Briefing service is offline.")
+
+        def prepare(cancel: Any) -> Dict[str, Any]:
+            if cancel.is_set():
+                return {"status": "cancelled"}
+            svc.run_briefing(send_email=False, cancel=cancel)
+            return {
+                "status": "completed",
+                "message": "Open Notifications for the briefing.",
+            }
+
+        job = _get_job_manager(request).submit_job(
+            kind="briefing",
+            title="Personal briefing",
+            work_fn=prepare,
+            notify_on_complete=False,
+        )
+        return {"job": job}
 
     @router.get("/v1/tasks/jobs")
     async def list_background_jobs(request: Request, limit: int = 25) -> Dict[str, Any]:

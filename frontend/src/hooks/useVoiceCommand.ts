@@ -9,6 +9,7 @@ const MAX_RECORDING_MS = 30000;
 
 interface Options {
   unavailable: string | null;
+  pauseMs?: number;
   start: () => Promise<boolean>;
   stop: (discard?: boolean) => Promise<string>;
   submit: (text: string) => Promise<void>;
@@ -65,10 +66,10 @@ export function useVoiceCommand(options: Options) {
       if (sampleVoiceLevel() >= 0.02) lastVoice = now;
       if (lastVoice === undefined && now - began >= WAIT_FOR_VOICE_MS) {
         void finish('draft');
-      } else if (now - began >= MAX_RECORDING_MS || (lastVoice !== undefined && now - lastVoice >= SILENCE_MS)) {
+      } else if (now - began >= MAX_RECORDING_MS || (lastVoice !== undefined && now - lastVoice >= (latest.current.pauseMs ?? SILENCE_MS))) {
         void finish();
       }
-    }, 100);
+    }, 50);
   }, [finish]);
 
   useEffect(() => {

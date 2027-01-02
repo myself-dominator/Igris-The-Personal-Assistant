@@ -186,7 +186,7 @@ export function SystemPanel() {
       setUptimeMs(Math.max(0, Date.now() - start));
     };
     tick();
-    const id = setInterval(tick, 1000);
+    const id = setInterval(() => { if (!document.hidden) tick(); }, 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -229,7 +229,7 @@ export function SystemPanel() {
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void fetchData();
-    }, 5000);
+    }, 15000);
     const onVisibilityChange = () => {
       if (!document.hidden) void fetchData();
     };

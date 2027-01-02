@@ -132,7 +132,7 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
 
   return (
     <div className="flex flex-col h-full w-full overflow-hidden relative">
-      <div className="hud-backdrop" aria-hidden="true" />
+
       <SystemPulse apiReachable={apiReachable} />
 
       {/* Health check banner */}
@@ -171,7 +171,7 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
         )}
         <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
           <header
-            className="relative z-30 flex items-center justify-between gap-2 px-2 sm:px-3 h-11 shrink-0"
+            className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 h-14 shrink-0"
             style={{
               background: 'color-mix(in srgb, var(--color-bg) 88%, transparent)',
               backdropFilter: 'blur(12px)',
@@ -192,7 +192,11 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
                   <PanelLeft size={18} />
                 </button>
               )}
-              <img src="/igris-mark.svg" alt="Igris" className="h-6 w-6 shrink-0" />
+              {!sidebarOpen && <img src="/igris-mark.svg" alt="Igris" className="h-7 w-7 shrink-0" />}
+              <span className="igris-connection" role="status">
+                <i data-state={apiReachable === null ? 'checking' : apiReachable ? 'online' : 'offline'} />
+                {apiReachable === null ? 'Connecting' : apiReachable ? 'Connected' : 'Offline'}
+              </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {isTauri() && (

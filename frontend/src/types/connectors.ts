@@ -55,6 +55,7 @@ export interface SyncStatus {
    *  before anything is indexed. */
   oldest_item_date?: string | null;
   last_sync: string | null;
+  retry_at?: string | null;
   error: string | null;
 }
 

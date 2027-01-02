@@ -1,14 +1,11 @@
-import { memo, useRef, useEffect, useState, useCallback } from 'react';
+import { memo, useRef, useEffect, useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useNavigate } from 'react-router';
 import { MessageBubble } from './MessageBubble';
 import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, takeSpeechChunk, useTtsStore } from '../../lib/tts';
-import { RefreshCw } from 'lucide-react';
-import { listConnectors } from '../../lib/connectors-api';
-import type { ConnectorInfo } from '../../types/connectors';
+import { ActivityShelf } from './ActivityShelf';
 
 const ChatMessageRow = memo(MessageBubble);
 const ChatComposer = memo(InputArea);
@@ -29,7 +26,6 @@ export function ChatArea() {
     content: s.streamState.content,
     phase: s.streamState.phase,
   })));
-  const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
   const shouldAutoScroll = useRef(true);
   const wasStreaming = useRef(false);
@@ -96,22 +92,7 @@ export function ChatArea() {
   }, [activeId, messages, streamState.content, streamState.isStreaming, isCurrentChatStreaming, voiceOutputEnabled, voiceAutoplay]);
   const currentStreamContent = isCurrentChatStreaming ? streamState.content : '';
 
-  const [reconnect, setReconnect] = useState<ConnectorInfo[]>([]);
 
-  useEffect(() => {
-    let stopped = false;
-    const refresh = () => void listConnectors().then((list) => {
-      if (!stopped) {
-        setReconnect(list.filter(c => !c.connected && c.oauth_setup?.has_credentials));
-      }
-    }).catch(() => {});
-    refresh();
-    window.addEventListener('focus', refresh);
-    return () => {
-      stopped = true;
-      window.removeEventListener('focus', refresh);
-    };
-  }, []);
 
   useEffect(() => {
     // Sending a message always pins the view to the bottom, even if the
@@ -150,40 +131,20 @@ export function ChatArea() {
     : undefined;
 
   return (
-    <div className="flex flex-col h-full min-w-0">
+    <div className={isEmpty ? 'igris-home' : 'flex flex-col h-full min-w-0'}>
       <div
         ref={listRef}
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto"
       >
         {isEmpty ? (
-          <div className="flex flex-col items-center justify-center min-h-full px-4 py-4">
-            <div className="my-auto flex flex-col items-center max-w-full">
-              <img src="/igris-mark.svg" alt="" className="h-10 w-10 sm:h-12 sm:w-12 mb-3 sm:mb-4 shrink-0" />
-              <h2 className="text-lg sm:text-xl font-semibold mb-1.5 sm:mb-2 text-center" style={{ color: 'var(--color-text)' }}>
-                {getGreeting()}
-              </h2>
-              <p className="text-xs sm:text-sm text-center max-w-sm mb-4 sm:mb-6" style={{ color: 'var(--color-text-secondary)' }}>
-                Ask anything. Your AI runs locally — private, fast, and always available.
-              </p>
-
-              {reconnect.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-2">
-                  {reconnect.map(connector => (
-                    <button
-                      key={connector.connector_id}
-                      type="button"
-                      onClick={() => navigate('/data-sources')}
-                      className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-secondary)] px-3 py-2 text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
-                    >
-                      <RefreshCw size={14} aria-hidden="true" />
-                      Reconnect {connector.display_name}
-                    </button>
-                  ))}
-                </div>
-              )}
+          <section className="igris-welcome">
+            <div className="igris-signal" aria-hidden="true">
+              <img src="/igris-mark.svg" alt="" width="58" height="58" />
             </div>
-          </div>
+            <h1>{getGreeting()}</h1>
+            <p>What can I help you with?</p>
+          </section>
         ) : (
           <div className="max-w-[var(--chat-max-width)] mx-auto px-4 py-6">
             {messages.map((msg, i) => {
@@ -213,7 +174,8 @@ export function ChatArea() {
           </div>
         )}
       </div>
-      <ChatComposer />
+      <ChatComposer home={isEmpty} />
+      {isEmpty && <ActivityShelf />}
     </div>
   );
 }

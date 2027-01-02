@@ -4,15 +4,15 @@ Igris is a local-first personal assistant for chat, voice, notifications, and de
 
 ## Chat and voice
 
-Igris streams supported replies, saves conversations, and can recall saved facts. It can transcribe microphone recordings, read replies aloud, and use a global voice shortcut while the desktop app is running. The chat interface can keep a request queued while a reply or task is in progress.
+Igris streams supported replies, saves conversations, and can recall saved facts. It can transcribe microphone recordings, read replies aloud, and use a global voice shortcut while the desktop app is running. The chat interface can keep a request queued while a reply or task is in progress. The home screen shows active tasks, background jobs and connected source status. Voice users can adjust the command pause and local transcription model.
 
 ## Desktop tasks and reminders
 
-Igris can manage reminders and briefings, work with permitted files, run reviewed local scripts, and carry out supported Windows desktop and browser actions. Actions that need permission appear in the approval queue. The Windows app can stay active in the system tray and can start its local backend when opened.
+Igris can manage tasks, timers, local notes, reminders and background briefings, work with permitted files, run reviewed local scripts, and carry out supported Windows desktop and browser actions. Actions that need permission appear in the approval queue. The Windows app can stay active in the system tray and can start its local backend when opened.
 
 ## Connected sources and notifications
 
-Igris can index or monitor supported sources such as Gmail, Google Calendar, Google Drive, YouTube, and Telegram. Its notification center brings together alerts, approvals, and background task results. Support and setup vary by connector and operating system.
+Igris can index or monitor supported sources such as Gmail, Google Calendar, Google Drive, YouTube, and Telegram. It periodically checks connected Gmail, Google Calendar and Google Tasks sources. Its notification center brings together alerts, approvals, and background task results. Support and setup vary by connector and operating system.
 
 ## Architecture
 

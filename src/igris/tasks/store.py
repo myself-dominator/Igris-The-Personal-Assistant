@@ -249,6 +249,20 @@ class TaskStore:
                 self._conn.execute(
                     "ALTER TABLE personal_tasks ADD COLUMN remind_daily_at TEXT"
                 )
+            if "request_id" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE personal_tasks ADD COLUMN request_id TEXT"
+                )
+            self._conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS task_request "
+                "ON personal_tasks(request_id) WHERE request_id IS NOT NULL"
+            )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS local_notes "
+                "(title_key TEXT PRIMARY KEY, title TEXT NOT NULL, "
+                "content TEXT NOT NULL)"
+            )
+            self.reminders_changed = threading.Event()
             watch_columns = {
                 row["name"]
                 for row in self._conn.execute(
@@ -280,6 +294,7 @@ class TaskStore:
     @staticmethod
     def _row_to_task(row: sqlite3.Row) -> Dict[str, Any]:
         d = dict(row)
+        d.pop("request_id", None)
         d["due_at_ist"] = format_ist_datetime(d.get("due_at"))
         d["remind_at_ist"] = format_ist_datetime(d.get("remind_at"))
         return d
@@ -664,10 +679,38 @@ class TaskStore:
                 (json.dumps(channels), notification["id"]),
             )
 
+    def create_note(self, title: str, content: str) -> bool:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO local_notes VALUES (?, ?, ?)",
+                (title.casefold(), title, content),
+            )
+            return cursor.rowcount == 1
+
+    def read_note(self, title: str) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT content FROM local_notes WHERE title_key = ?",
+                (title.casefold(),),
+            ).fetchone()
+            return row[0] if row else None
+
+    def next_reminder_delay(self, limit: float) -> float:
+        with self._lock:
+            due = self._conn.execute(
+                "SELECT MIN(remind_at) FROM personal_tasks WHERE status='active' "
+                "AND deleted_at IS NULL AND reminded_at IS NULL"
+            ).fetchone()[0]
+        if not due:
+            return limit
+        seconds = (datetime.fromisoformat(due) - _now_utc()).total_seconds()
+        return min(limit, max(0.05, seconds))
+
     def add_task(
         self,
         title: str,
         *,
+        request_id: str = "",
         notes: str = "",
         due_at: Optional[str] = None,
         remind_at: Optional[str] = None,
@@ -690,14 +733,23 @@ class TaskStore:
         )
         task_id = uuid.uuid4().hex[:12]
 
-        with self._lock:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if request_id:
+                prior = self._conn.execute(
+                    "SELECT * FROM personal_tasks WHERE request_id = ?", (request_id,)
+                ).fetchone()
+                if prior:
+                    if prior["title"] != clean_title:
+                        raise ValueError("This request ID belongs to a different task.")
+                    return self._row_to_task(prior)
             self._conn.execute(
                 """
                 INSERT INTO personal_tasks
                     (id, title, notes, due_at, remind_at, reminded_at,
                      status, completed_at, deleted_at, created_at, updated_at,
-                         remind_daily_at)
-                VALUES (?, ?, ?, ?, ?, NULL, 'active', NULL, NULL, ?, ?, ?)
+                         remind_daily_at, request_id)
+                VALUES (?, ?, ?, ?, ?, NULL, 'active', NULL, NULL, ?, ?, ?, ?)
                 """,
                 (
                     task_id,
@@ -708,9 +760,11 @@ class TaskStore:
                     now_iso,
                     now_iso,
                     daily,
+                    request_id or None,
                 ),
             )
             self._conn.commit()
+            self.reminders_changed.set()
             row = self._conn.execute(
                 "SELECT * FROM personal_tasks WHERE id = ?", (task_id,)
             ).fetchone()
@@ -770,6 +824,7 @@ class TaskStore:
             ).fetchone()
             if row is None:
                 return None
+            self.reminders_changed.set()
             current = dict(row)
             if remind_at and remind_daily_at:
                 raise ValueError("Choose either a daily or a one-time reminder.")

@@ -1,6 +1,6 @@
 # Igris questions and answers
 
-Project history through **30 December 2026 (IST)**. This file records why we built each part of Igris, what went wrong, the steps we took, and what the results proved. It uses the available project notes, Git history, and test and cutover reports. A **synthetic test** uses sample data or substitutes for a real service. A **live check** uses an actual process, device, or authorized account. A successful check covers the specific behavior it exercised.
+Project history through **2 January 2027 (IST)**. This file records why we built each part of Igris, what went wrong, the steps we took, and what the results proved. It uses the available project notes, Git history, and test and cutover reports. A **synthetic test** uses sample data or substitutes for a real service. A **live check** uses an actual process, device, or authorized account. A successful check covers the specific behavior it exercised.
 
 ## Maintenance rule
 
@@ -21,6 +21,20 @@ Update `questions_and_answers.md` in the same task whenever you encounter an Igr
 
 ## Current operations and troubleshooting
 
+### What does the 1.27.33.11 redesign change?
+
+**Redesign the Igris workspace and bound local task and tool execution** · 2 January 2027
+
+- The home view groups the composer, quick actions, open tasks, background work and source status. Open Background and choose Prepare briefing for an asynchronous inbox, calendar and task summary in Notifications. This action disables email delivery. The existing schedule controls remain available.
+- Try `add task Lab`, `show my tasks`, `reschedule task Lab to tomorrow 9 am`, `set timer for 10 minutes`, `save note Lab: bring the multimeter` and `open note Lab`. Commands use the installed Rust classifier or the Python fallback and the local task database. Give one command at a time. Note titles are unique and case-insensitive. Notes are local text in tasks.db and also appear in chat history. The desktop filters note turns out of later chat prompts. This storage is not encrypted by the new code.
+- Requests to add a task or timer reuse a receipt when the same request ID is replayed. The reminder scheduler wakes on changes and checks the nearest deadline. Leave Igris in the tray for scheduled work. Full exit and sleep delay local delivery. Background jobs now share four execution slots. Interrupted work with uncertain side effects still requires review after a restart.
+- Connected Gmail, Google Calendar and Google Tasks accounts use the existing incremental readers on a two-minute schedule after a successful run. Manual checks share the same per-source guard. Transient failures back off and respect Retry-After. A permission failure needs a reconnect or manual retry. Sources shows the last sync and pending retry information. Retry deadlines are currently in memory. Polling does not guarantee immediate delivery or a complete mirror of deletions.
+- Under Settings → Speech, Command pause ranges from 0.3 to 1 second and defaults to 0.45 seconds for shortcut capture. The first speech chunk can start sooner. Manual recording remains user-controlled. Model history uses a smaller budget for ordinary turns and retains a longer window for explicit recall.
+- Ollama orchestration requests one schema-constrained action or answer per step. Validation checks names, required fields, types and declared limits. A malformed plan gets one repair request before a clarification. Native streamed tool calls also receive argument checks. Existing permission and approval checks still apply.
+- Local checks passed TypeScript, the production frontend build, 237 frontend tests, 71 Rust security tests and 61 focused Python tests. A mock Ollama transport exercised malformed output, repair and a valid tool call. Some local server tests require socket access unavailable in this session.
+- With the project environment activated, run `python scripts/benchmark_local.py --runs 100` for synthetic SQLite timing. The measured median was 1.569 ms and p95 was 1.820 ms for a local insert including command parsing, excluding UI and networking. Add `--port 11434 --model qwen3.5:4b` to measure a compatible local stream. A second --port can compare another separately configured server. The local socket check failed with Windows error 10013.
+- Open work includes live installed-app and provider checks, hands-free audio latency, target-verified speculative decoding, encrypted storage migration, offline conflict reconciliation, provider-specific write approvals across multiple tools, crash recovery for resumable jobs and stable signed release verification. See [issue #49](https://github.com/myself-dominator/Igris-The-Personal-Assistant/issues/49).
+
 ### How do I install, run, or recover Igris?
 
 See the [Windows setup guide](deploy/windows/README.md), [Linux service guide](docs/deployment/systemd.md), and [desktop update guide](docs/desktop-auto-update.md). On Windows, open **Igris** from Start and let it manage the backend. The tray's **Quit Igris** command exits the desktop app. The `desktop` mode of the Windows startup script disables the older sign-in tasks and backs up a startup shortcut when one exists. A standalone sign-in backend remains an explicit setup option.
@@ -33,9 +47,9 @@ The local backend normally uses `~/.igris`. Its configuration, connector credent
 
 | Version | What it controls |
 | --- | --- |
-| `1.27.33.10` | Igris build number in `src/igris/VERSION`, shown by Settings and the CLI. |
+| `1.27.33.11` | Igris build number in `src/igris/VERSION`, shown by Settings and the CLI. |
 | `1.27.33` | The first three numbers identify the current build series. The repository documents no separate purpose for each of these numbers. |
-| `10` | The update counter for this build series. It increases for user-facing updates. |
+| `11` | The update counter for this build series. It increases for user-facing updates. |
 | `1.0.1` | The separate desktop package version in the local Tauri config. Tagged stable releases use semantic versioning, with major, minor, and patch numbers. The updater compares desktop package versions. |
 
 A GitHub build number, a Git commit, and a signed desktop package version identify different things. See [desktop updates](docs/desktop-auto-update.md).

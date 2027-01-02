@@ -1557,6 +1557,7 @@ class PersonalService:
         now: Optional[datetime] = None,
         slot_key: Optional[str] = None,
         send_email: bool = True,
+        cancel: Optional[threading.Event] = None,
     ) -> Dict[str, Any]:
         """Collect emails, calendar, and active tasks, then deliver the briefing."""
         summary = collect_briefing_summary(
@@ -1565,6 +1566,8 @@ class PersonalService:
             email_fetcher=self._email_fetcher,
             calendar_fetcher=self._calendar_fetcher,
         )
+        if cancel is not None and cancel.is_set():
+            return {}
         notif = self.deliver(
             kind="briefing",
             title=summary["title"],
@@ -1623,6 +1626,7 @@ class PersonalService:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop_event.set()
+        self._store.reminders_changed.set()
         self._voice_wake.set()
         activity_stopped = self._activity_watches.stop(timeout)
         if self._thread is not None:
@@ -1648,11 +1652,15 @@ class PersonalService:
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():
+            self._store.reminders_changed.clear()
             try:
                 self.tick()
+                delay = self._store.next_reminder_delay(self._poll_interval)
             except Exception:
                 logger.exception("Personal scheduler tick failed")
-            self._stop_event.wait(self._poll_interval)
+                delay = self._poll_interval
+            if not self._stop_event.is_set():
+                self._store.reminders_changed.wait(delay)
 
     def _play_windows_item(self, text: str, voice_id: Optional[str]) -> bool:
         from igris.speech.kokoro_tts import KokoroTTSBackend

@@ -24,6 +24,12 @@ from igris.engine._http_async import (
     AsyncHTTPEngineMixin,
 )
 from igris.engine._stubs import StreamChunk
+from igris.engine.tool_contracts import (
+    apply_format,
+    checked_arguments,
+    parse_plan,
+    plan_schema,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -210,21 +216,36 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             payload["think"] = kwargs["think"]
         # Pass tools if provided
         tools = kwargs.get("tools")
-        if tools:
+        strict = bool(tools and kwargs.get("strict_tools"))
+        if strict:
+            payload["format"] = plan_schema(tools)
+            descriptions = {
+                item["function"]["name"]: item["function"].get("description", "")
+                for item in tools
+            }
+            msg_dicts = list(msg_dicts)
+            msg_dicts.insert(
+                0,
+                {
+                    "role": "system",
+                    "content": (
+                        'Respond with {"tool": name, "args": object} for one action '
+                        'or {"answer": text} when done. Use only the available tools. '
+                        "Report success only from a verified tool result. "
+                        + json.dumps(descriptions, ensure_ascii=False)
+                    ),
+                },
+            )
+            payload["messages"] = msg_dicts
+            payload["options"]["temperature"] = 0
+        elif tools:
             payload["tools"] = tools
 
-        # Apply structured output / JSON mode
-        response_format = kwargs.get("response_format")
-        if response_format is not None:
-            from igris.engine._stubs import ResponseFormat
-
-            if isinstance(response_format, ResponseFormat):
-                payload["format"] = "json"
-            elif isinstance(response_format, dict):
-                payload["format"] = "json"
+        if not strict:
+            apply_format(payload, kwargs.get("response_format"))
         try:
             resp = self._client.post("/api/chat", json=payload)
-            if resp.status_code == 400 and tools:
+            if resp.status_code == 400 and tools and "format" not in payload:
                 # Model may not support function calling -- retry without tools
                 payload.pop("tools", None)
                 resp = self._client.post("/api/chat", json=payload)
@@ -239,6 +260,30 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 f"Ollama returned {exc.response.status_code}: {body}"
             ) from exc
         data = resp.json()
+        if strict:
+            for attempt in range(2):
+                try:
+                    data["message"] = parse_plan(
+                        data.get("message", {}).get("content", ""), tools
+                    )
+                    break
+                except (ValueError, TypeError, RecursionError):
+                    if attempt:
+                        data["message"] = {
+                            "content": "I couldn’t validate the next action. "
+                            "Please specify the tool and target."
+                        }
+                        break
+                    # Repair is safe here. No tool call has left this adapter.
+                    msg_dicts.append(
+                        {
+                            "role": "user",
+                            "content": "Return a valid action or clarify.",
+                        }
+                    )
+                    retry = self._client.post("/api/chat", json=payload)
+                    retry.raise_for_status()
+                    data = retry.json()
         # prompt_eval_count = tokens actually evaluated (KV-cache-aware).
         # estimate_prompt_tokens = full prompt size (for cost comparison).
         # We report both so downstream can use the right one:
@@ -284,19 +329,16 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 raw_args = fn.get("arguments", "{}")
                 if _is_control_token_only_args(raw_args):
                     logger.warning(
-                        "Dropping Qwen3 control-token tool call %s(%r)",
+                        "Dropping control-token arguments for %s",
                         fn.get("name", ""),
-                        raw_args,
                     )
                     continue
                 tool_calls.append(
                     {
                         "id": tc.get("id", f"call_{i}"),
                         "name": fn.get("name", ""),
-                        "arguments": (
-                            json.dumps(raw_args)
-                            if isinstance(raw_args, dict)
-                            else raw_args
+                        "arguments": checked_arguments(
+                            fn.get("name", ""), raw_args, tools
                         ),
                     }
                 )
@@ -323,6 +365,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 kwargs=kwargs,
             ),
         }
+        apply_format(payload, kwargs.get("response_format"))
         # Mirror generate()'s default: disable extended thinking unless the
         # caller opted in. Qwen3/etc. with thinking on can stall the visible
         # stream for 60+ seconds before any tokens reach the client, which
@@ -423,8 +466,11 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         if tools:
             payload["tools"] = tools
 
+        apply_format(payload, kwargs.get("response_format"))
         async for chunk in self._run_stream(
-            payload, messages, retry_without_tools=bool(tools)
+            payload,
+            messages,
+            retry_without_tools=bool(tools) and "format" not in payload,
         ):
             yield chunk
 
@@ -491,15 +537,12 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                             raw_args = fn.get("arguments", "{}")
                             if _is_control_token_only_args(raw_args):
                                 logger.warning(
-                                    "Dropping Qwen3 control-token tool call %s(%r)",
+                                    "Dropping control-token arguments for %s",
                                     fn.get("name", ""),
-                                    raw_args,
                                 )
                                 continue
-                            args_str = (
-                                json.dumps(raw_args)
-                                if isinstance(raw_args, dict)
-                                else str(raw_args)
+                            args_str = checked_arguments(
+                                fn.get("name", ""), raw_args, payload.get("tools")
                             )
                             i = next_tool_index
                             next_tool_index += 1
