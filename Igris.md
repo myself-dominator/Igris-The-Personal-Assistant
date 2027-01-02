@@ -12,7 +12,7 @@ Igris can manage tasks, timers, local notes, reminders and background briefings,
 
 ## Connected sources and notifications
 
-Igris can index or monitor supported sources such as Gmail, Google Calendar, Google Drive, YouTube, and Telegram. It periodically checks connected Gmail, Google Calendar and Google Tasks sources. Its notification center brings together alerts, approvals, and background task results. Support and setup vary by connector and operating system.
+Igris can index or monitor supported sources such as Gmail, Google Calendar, Google Drive, YouTube, and Telegram. It periodically checks connected Gmail, Google Calendar and Google Tasks sources. It flags stale results and saves retry deadlines across restarts. Its notification center brings together alerts, approvals, and background task results. Support and setup vary by connector and operating system.
 
 ## Architecture
 

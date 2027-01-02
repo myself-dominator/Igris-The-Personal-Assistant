@@ -56,6 +56,8 @@ export interface SyncStatus {
   oldest_item_date?: string | null;
   last_sync: string | null;
   retry_at?: string | null;
+  poll_seconds?: number | null;
+  needs_review?: boolean;
   error: string | null;
 }
 

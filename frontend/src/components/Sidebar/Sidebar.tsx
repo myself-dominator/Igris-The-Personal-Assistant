@@ -59,10 +59,10 @@ export function Sidebar() {
   ];
 
   return (
-    <aside
+    <aside inert={!sidebarOpen}
       className={`
         flex flex-col h-full shrink-0 transition-all duration-200 ease-in-out overflow-hidden
-        fixed top-0 left-0 bottom-0 min-[680px]:relative z-30
+        absolute top-0 left-0 bottom-0 min-[680px]:relative z-50 min-[680px]:z-30
         ${sidebarOpen ? 'w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]' : 'w-0'}
       `}
       style={{
@@ -136,7 +136,7 @@ export function Sidebar() {
                 className="text-[10px] px-1.5 py-0.5 rounded font-mono"
                 style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-tertiary)' }}
               >
-                ⌘K
+                {navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}
               </kbd>
             )}
           </button>

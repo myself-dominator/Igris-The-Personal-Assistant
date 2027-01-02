@@ -21,6 +21,14 @@ Update `questions_and_answers.md` in the same task whenever you encounter an Igr
 
 ## Current operations and troubleshooting
 
+### Why did the navigation cover part of the home screen?
+
+**Fix compact navigation and preserve sync retry deadlines** · 1.27.33.12 · 2 January 2027
+
+- A docked sidebar could cover chat when the window became narrow. The header and offline banner could also block its close button. Resizing now collapses the panels at their compact breakpoints. At 390 pixels wide the sidebar opened and closed, the composer stayed accessible and Background showed Prepare briefing. The preview used the offline state. Windows and Linux show Ctrl K for the model picker.
+- Sources flags a connected scheduled source as out of date after two missed checks. A separate table in sync_state.db keeps the source ID, failure count and retry deadline, including pauses that need review. Successful sync or disconnect clears that retry record. If SQLite is unavailable the running service keeps its in-memory state. There is one active account per connector. No additional message text goes into the retry table.
+- TypeScript, 237 frontend tests and 17 focused workflow and sync tests passed. The prior GitHub security scan reported two findings. The detailed artifact was unreachable locally. Retry jitter now uses the operating system random source. Check the new scan in PR #50 before release.
+
 ### What does the 1.27.33.11 redesign change?
 
 **Redesign the Igris workspace and bound local task and tool execution** · 2 January 2027
@@ -28,7 +36,7 @@ Update `questions_and_answers.md` in the same task whenever you encounter an Igr
 - The home view groups the composer, quick actions, open tasks, background work and source status. Open Background and choose Prepare briefing for an asynchronous inbox, calendar and task summary in Notifications. This action disables email delivery. The existing schedule controls remain available.
 - Try `add task Lab`, `show my tasks`, `reschedule task Lab to tomorrow 9 am`, `set timer for 10 minutes`, `save note Lab: bring the multimeter` and `open note Lab`. Commands use the installed Rust classifier or the Python fallback and the local task database. Give one command at a time. Note titles are unique and case-insensitive. Notes are local text in tasks.db and also appear in chat history. The desktop filters note turns out of later chat prompts. This storage is not encrypted by the new code.
 - Requests to add a task or timer reuse a receipt when the same request ID is replayed. The reminder scheduler wakes on changes and checks the nearest deadline. Leave Igris in the tray for scheduled work. Full exit and sleep delay local delivery. Background jobs now share four execution slots. Interrupted work with uncertain side effects still requires review after a restart.
-- Connected Gmail, Google Calendar and Google Tasks accounts use the existing incremental readers on a two-minute schedule after a successful run. Manual checks share the same per-source guard. Transient failures back off and respect Retry-After. A permission failure needs a reconnect or manual retry. Sources shows the last sync and pending retry information. Retry deadlines are currently in memory. Polling does not guarantee immediate delivery or a complete mirror of deletions.
+- Connected Gmail, Google Calendar and Google Tasks accounts use the existing incremental readers on a two-minute schedule after a successful run. Manual checks share the same per-source guard. Transient failures back off and respect Retry-After. A permission failure needs a reconnect or manual retry. Sources shows the last sync and pending retry information. In this build retry deadlines were held in memory. See the 1.27.33.12 update above. Polling does not guarantee immediate delivery or a complete mirror of deletions.
 - Under Settings → Speech, Command pause ranges from 0.3 to 1 second and defaults to 0.45 seconds for shortcut capture. The first speech chunk can start sooner. Manual recording remains user-controlled. Model history uses a smaller budget for ordinary turns and retains a longer window for explicit recall.
 - Ollama orchestration requests one schema-constrained action or answer per step. Validation checks names, required fields, types and declared limits. A malformed plan gets one repair request before a clarification. Native streamed tool calls also receive argument checks. Existing permission and approval checks still apply.
 - Local checks passed TypeScript, the production frontend build, 237 frontend tests, 71 Rust security tests and 61 focused Python tests. A mock Ollama transport exercised malformed output, repair and a valid tool call. Some local server tests require socket access unavailable in this session.

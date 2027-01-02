@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
-from igris.connectors.retry import sync_delay
+from igris.connectors.retry import retry_state, sync_delay
 
 # ``Request`` must be importable at *module* scope so that FastAPI can resolve
 # the stringized ``request: Request`` annotations on the OAuth endpoints below.
@@ -318,6 +318,8 @@ def create_connectors_router():
             if _sync_generations.get(connector_id, 0) != generation:
                 return False
             _sync_state[connector_id] = state
+            if connector_id in _poll_ids and state.get("state") != "cancelled":
+                retry_state(connector_id, state)
             return True
 
     def _translate_sync_error(raw: str) -> str:
@@ -330,7 +332,7 @@ def create_connectors_router():
             return "Permission denied — check API scopes."
         if "timeout" in raw.lower():
             return "Connection timed out."
-        return raw
+        return "Sync failed. Check the source and retry."
 
     @_serialized_sync
     def _start_sync(connector_id: str, instance: Any) -> str:
@@ -557,6 +559,11 @@ def create_connectors_router():
         nonlocal _poll_thread
         if _poll_thread is not None and _poll_thread.is_alive():
             return
+        for source in _poll_ids:
+            previous = retry_state(source)
+            if previous:
+                with _sync_lock:
+                    _sync_state.setdefault(source, previous)
         _sync_stop.clear()
         _poll_thread = threading.Thread(
             target=_poll_sources, name="igris-incremental-sync", daemon=True
@@ -900,6 +907,8 @@ def create_connectors_router():
             _sync_cancel_events.pop(connector_id, None)
             _sync_threads.pop(connector_id, None)
             _sync_state.pop(connector_id, None)
+            if connector_id in _poll_ids:
+                retry_state(connector_id, {})
 
         return {
             "connector_id": connector_id,
@@ -1177,6 +1186,8 @@ def create_connectors_router():
             "items_total": items_total,
             "new_items_synced": new_items_synced,
             "last_sync": last_sync_str,
+            "poll_seconds": 120 if connector_id in _poll_ids else None,
+            "needs_review": bg.get("next_poll") == float("inf"),
             "retry_at": (
                 datetime.fromtimestamp(bg["retry_after"], timezone.utc).isoformat()
                 if bg.get("retry_after", 0) > time.time()

@@ -24,7 +24,11 @@ async function loadRows(section: Section): Promise<Row[]> {
       if (!source.connected) return { id, title, detail: 'Reconnect account', action: 'Connect' };
       const sync = await getSyncStatus(id).catch(() => null);
       if (!sync) return { id, title, detail: 'Status unavailable' };
-      const last = sync.last_sync ? 'Last sync ' + localTime(sync.last_sync) : 'First sync pending';
+      const stale = sync.poll_seconds && sync.last_sync &&
+        Date.now() - Date.parse(sync.last_sync) >= 2000 * sync.poll_seconds;
+      const last = sync.last_sync
+        ? (stale ? 'Out of date · Last sync ' : 'Last sync ') + localTime(sync.last_sync) : 'First sync pending';
+      if (sync.needs_review) return { id, title, detail: 'Check account · ' + last, action: 'Connect' };
       const detail = sync.retry_at ? 'Retry ' + localTime(sync.retry_at) + ' · ' + last
         : sync.state === 'idle' ? last : sync.state + ' · ' + last;
       return { id, title, detail, action: sync.retry_at || ['syncing', 'stopping'].includes(sync.state) ? undefined : 'Sync' };

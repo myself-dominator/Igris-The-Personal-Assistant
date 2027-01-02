@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from igris.connectors.retry import sync_delay
+from igris.connectors.retry import retry_state, sync_delay
 from igris.engine.tool_contracts import apply_format, parse_plan, plan_schema
 from igris.functions.job_runner import JobManager
 from igris.functions.quick_actions import quick_action
@@ -76,6 +76,19 @@ def test_sync_respects_provider_retry_window():
     assert sync_delay(exc, 1) == 180
     assert sync_delay(RuntimeError("invalid_grant"), 1) is None
     assert sync_delay(TimeoutError(), 5) >= 60
+
+
+def test_retry_survives_restart_without_retaining_error_text(tmp_path):
+    path = tmp_path / "sync_state.db"
+    state = {"failures": 2, "retry_after": 2000000000, "error": "private details"}
+    retry_state("gmail", state, path=path)
+    assert retry_state("gmail", path=path)["next_poll"] == 2000000000
+    assert retry_state("gcalendar", path=path) == {}
+    assert b"private details" not in path.read_bytes()
+    retry_state("gmail", {"failures": 3}, path=path)
+    assert retry_state("gmail", path=path)["next_poll"] == float("inf")
+    retry_state("gmail", {}, path=path)
+    assert retry_state("gmail", path=path) == {}
 
 
 def test_jobs_have_a_concurrency_cap_and_cancel_queued_work(tmp_path):

@@ -14,6 +14,24 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const systemPanelOpen = useAppStore((s) => s.systemPanelOpen);
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
+  useEffect(() => {
+    // A docked panel must never turn into an open drawer over the composer.
+    const drawer = window.matchMedia('(max-width: 679px)');
+    const compact = window.matchMedia('(max-width: 1199px)');
+    const collapse = () => {
+      const state = useAppStore.getState();
+      if (drawer.matches && state.sidebarOpen) state.setSidebarOpen(false);
+      if (compact.matches && state.systemPanelOpen) state.setSystemPanelOpen(false);
+    };
+    collapse();
+    drawer.addEventListener('change', collapse);
+    compact.addEventListener('change', collapse);
+    return () => {
+      drawer.removeEventListener('change', collapse);
+      compact.removeEventListener('change', collapse);
+    };
+  }, []);
+
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -164,12 +182,12 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
         <Sidebar />
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-20 bg-black/50 min-[680px]:hidden"
+            className="absolute inset-0 z-40 bg-black/50 min-[680px]:hidden"
             onClick={() => useAppStore.getState().setSidebarOpen(false)}
             aria-hidden="true"
           />
         )}
-        <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
+        <main className="isolate flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
           <header
             className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 h-14 shrink-0"
             style={{
