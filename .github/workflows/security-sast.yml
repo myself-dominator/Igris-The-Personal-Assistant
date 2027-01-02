@@ -138,6 +138,19 @@ jobs:
           semgrep scan --config=p/python --config=p/security-audit --error --strict --timeout 60 \
             --metrics=off --disable-version-check --skip-unknown-extensions \
             --json --output semgrep.json "${args[@]}" src/igris scripts/security
+      - name: Identify blocking rules without printing matched code
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = Path("semgrep.json")
+          if report.is_file():
+              for hit in json.loads(report.read_text(encoding="utf-8"))["results"]:
+                  print("Finding:", ascii(hit["check_id"]), ascii(hit["path"]), hit["start"]["line"])
+          PY
       - name: Upload static security report
         if: always()
         uses: actions/upload-artifact@v7

@@ -155,6 +155,7 @@ interface Settings {
   maxTokens: number;
   speechEnabled: boolean;
   transcriptionModel: string;
+  voicePauseMs: number;
   voiceShortcut?: string;
   voiceOutputEnabled: boolean;
   voiceAutoplay: boolean;
@@ -163,7 +164,7 @@ interface Settings {
   timeZone: string;
 }
 
-function loadSettings(): Settings {
+export function loadSettings(): Settings {
   const defaults: Settings = {
     theme: 'dark',
     apiUrl: '',
@@ -175,6 +176,7 @@ function loadSettings(): Settings {
     maxTokens: 4096,
     speechEnabled: false,
     transcriptionModel: '',
+    voicePauseMs: 450,
     voiceOutputEnabled: false,
     voiceAutoplay: false,
     ultraShortReplies: true,

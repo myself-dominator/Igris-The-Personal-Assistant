@@ -123,7 +123,8 @@ export function useSpeech() {
         try {
           const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
           const result = await transcribeAudio(blob, `recording.${extension}`, { model, signal: controller.signal });
-          resolve(result.text);
+          // Preserve line breaks, punctuation, spacing inside paths and numeric values.
+          resolve(result.text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim());
         } catch (err) {
           const cause = controller.signal.aborted ? controller.signal.reason : err;
           if (cause instanceof DOMException && cause.name === 'AbortError') resolve('');

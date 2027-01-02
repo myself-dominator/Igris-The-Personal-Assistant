@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw } from 'lucide-react';
 import { PersonalNotifications } from './PersonalNotifications';
+import { OpenSessions } from './OpenSessions';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
 import { useAppStore } from '../lib/store';
@@ -14,6 +15,24 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const systemPanelOpen = useAppStore((s) => s.systemPanelOpen);
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
+  useEffect(() => {
+    // A docked panel must never turn into an open drawer over the composer.
+    const drawer = window.matchMedia('(max-width: 679px)');
+    const compact = window.matchMedia('(max-width: 1199px)');
+    const collapse = () => {
+      const state = useAppStore.getState();
+      if (drawer.matches && state.sidebarOpen) state.setSidebarOpen(false);
+      if (compact.matches && state.systemPanelOpen) state.setSystemPanelOpen(false);
+    };
+    collapse();
+    drawer.addEventListener('change', collapse);
+    compact.addEventListener('change', collapse);
+    return () => {
+      drawer.removeEventListener('change', collapse);
+      compact.removeEventListener('change', collapse);
+    };
+  }, []);
+
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -132,7 +151,7 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
 
   return (
     <div className="flex flex-col h-full w-full overflow-hidden relative">
-      <div className="hud-backdrop" aria-hidden="true" />
+
       <SystemPulse apiReachable={apiReachable} />
 
       {/* Health check banner */}
@@ -164,14 +183,14 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
         <Sidebar />
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-20 bg-black/50 min-[680px]:hidden"
+            className="absolute inset-0 z-40 bg-black/50 min-[680px]:hidden"
             onClick={() => useAppStore.getState().setSidebarOpen(false)}
             aria-hidden="true"
           />
         )}
-        <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
+        <main className="isolate flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'transparent' }}>
           <header
-            className="relative z-30 flex items-center justify-between gap-2 px-2 sm:px-3 h-11 shrink-0"
+            className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 h-14 shrink-0"
             style={{
               background: 'color-mix(in srgb, var(--color-bg) 88%, transparent)',
               backdropFilter: 'blur(12px)',
@@ -192,15 +211,18 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
                   <PanelLeft size={18} />
                 </button>
               )}
-              <img src="/igris-mark.svg" alt="Igris" className="h-6 w-6 shrink-0" />
+              {!sidebarOpen && <img src="/igris-mark.svg" alt="Igris" className="h-7 w-7 shrink-0" />}
+              <span className="igris-connection" role="status">
+                <i data-state={apiReachable === null ? 'checking' : apiReachable ? 'online' : 'offline'} />
+                {apiReachable === null ? 'Connecting' : apiReachable ? 'Connected' : 'Offline'}
+              </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              {isTauri() && (
-                <button type="button" onClick={onRefresh} aria-label="Refresh view" title="Refresh view (F5)"
-                  className="p-2 rounded-lg cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
-                  <RefreshCw size={16} aria-hidden="true" />
-                </button>
-              )}
+              <OpenSessions refreshCount={refreshCount} />
+              <button type="button" onClick={onRefresh} aria-label="Refresh view" title={isTauri() ? 'Refresh view (F5)' : 'Refresh view'}
+                className="p-2 rounded-lg cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
+                <RefreshCw key={refreshCount} className={refreshCount ? 'refresh-turn' : ''} size={16} aria-hidden="true" />
+              </button>
               <PersonalNotifications />
               {pathname === '/' && (
                 <button

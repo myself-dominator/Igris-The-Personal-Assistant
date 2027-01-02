@@ -879,6 +879,7 @@ class PersonalService:
         self._media_controller = media_controller
         self._lock = threading.RLock()
         self._tick_lock = threading.Lock()
+        self._briefing_thread: Optional[threading.Thread] = None
         self._voice_claim: Optional[Dict[str, Any]] = None
         self._check_in_lock = threading.Lock()
         self._voice_floor: Optional[datetime] = None
@@ -1333,6 +1334,7 @@ class PersonalService:
         source_app: str = "Igris",
         important: bool = False,
         outcome: Optional[Dict[str, Any]] = None,
+        briefing_slot: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Deliver a reminder or briefing across all enabled channels safely."""
         voice_payload = speak_text or f"{title}. {body}"
@@ -1361,11 +1363,14 @@ class PersonalService:
             speak_text=voice_payload,
             task_id=task_id,
             channels=channels,
+            briefing_slot=briefing_slot,
             followup_minutes=_UNACKNOWLEDGED_FOLLOWUP_MINUTES
             if important or kind in {"reminder", "briefing"}
             else None,
             now=now,
         )
+        if not notif:
+            return {}
         self._publish_notification(notif)
         if kind in {"reminder", "briefing"}:
             broadcast_task_event("tasks_updated", {"reason": kind, "task_id": task_id})
@@ -1557,6 +1562,7 @@ class PersonalService:
         now: Optional[datetime] = None,
         slot_key: Optional[str] = None,
         send_email: bool = True,
+        cancel: Optional[threading.Event] = None,
     ) -> Dict[str, Any]:
         """Collect emails, calendar, and active tasks, then deliver the briefing."""
         summary = collect_briefing_summary(
@@ -1565,8 +1571,11 @@ class PersonalService:
             email_fetcher=self._email_fetcher,
             calendar_fetcher=self._calendar_fetcher,
         )
+        if cancel is not None and cancel.is_set():
+            return {}
         notif = self.deliver(
             kind="briefing",
+            briefing_slot=slot_key,
             title=summary["title"],
             body=summary["body"],
             speak_text=summary["speak_text"],
@@ -1574,11 +1583,27 @@ class PersonalService:
             send_email=send_email,
             speech_items=summary["speech_items"],
         )
-        if slot_key:
-            self._store.set_state("last_briefing_slot", slot_key)
         return notif
 
-    def tick(self, *, now: Optional[datetime] = None) -> Dict[str, Any]:
+    def _start_briefing(self, slot: str, now: Optional[datetime]) -> None:
+        """Called under the tick lock. Keep slow providers off the reminder path."""
+        if self._briefing_thread and self._briefing_thread.is_alive():
+            return
+
+        def collect() -> None:
+            try:
+                self.run_briefing(now=now, slot_key=slot, cancel=self._stop_event)
+            except Exception:
+                logger.warning("Scheduled briefing failed. Check Notifications.")
+
+        self._briefing_thread = threading.Thread(
+            target=collect, name="igris-scheduled-briefing", daemon=True
+        )
+        self._briefing_thread.start()
+
+    def tick(
+        self, *, now: Optional[datetime] = None, background: bool = False
+    ) -> Dict[str, Any]:
         """Run one poll cycle: due reminders + configured IST briefing slots."""
         with self._tick_lock:
             reminders = self.run_due_reminders(now=now)
@@ -1592,8 +1617,11 @@ class PersonalService:
             )
             if slot is not None:
                 slot_key = slot.isoformat()
-                if self._store.get_state("last_briefing_slot") != slot_key:
-                    briefing = self.run_briefing(now=now, slot_key=slot_key)
+                if (self._store.get_state("last_briefing_slot") or "") < slot_key:
+                    if background:
+                        self._start_briefing(slot_key, now)
+                    else:
+                        briefing = self.run_briefing(now=now, slot_key=slot_key)
             return {
                 "reminders_fired": len(reminders),
                 "followups_fired": followups,
@@ -1623,6 +1651,7 @@ class PersonalService:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop_event.set()
+        self._store.reminders_changed.set()
         self._voice_wake.set()
         activity_stopped = self._activity_watches.stop(timeout)
         if self._thread is not None:
@@ -1633,6 +1662,11 @@ class PersonalService:
             if self._voice_thread.is_alive():
                 return
             self._voice_thread = None
+        if self._briefing_thread is not None:
+            self._briefing_thread.join(timeout=timeout)
+            if self._briefing_thread.is_alive():
+                return
+            self._briefing_thread = None
         if not activity_stopped:
             return
         if self._owns_store:
@@ -1648,11 +1682,15 @@ class PersonalService:
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():
+            self._store.reminders_changed.clear()
             try:
-                self.tick()
+                self.tick(background=True)
+                delay = self._store.next_reminder_delay(self._poll_interval)
             except Exception:
                 logger.exception("Personal scheduler tick failed")
-            self._stop_event.wait(self._poll_interval)
+                delay = self._poll_interval
+            if not self._stop_event.is_set():
+                self._store.reminders_changed.wait(delay)
 
     def _play_windows_item(self, text: str, voice_id: Optional[str]) -> bool:
         from igris.speech.kokoro_tts import KokoroTTSBackend

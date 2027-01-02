@@ -1,6 +1,15 @@
 const element = (id) => document.getElementById(id);
 let state = null;
 let codeExpiry;
+const windowId = crypto.randomUUID();
+const platform = /Android/.test(navigator.userAgent) ? 'Android'
+  : /iPhone|iPad/.test(navigator.userAgent) ? 'iOS'
+  : /Windows/.test(navigator.userAgent) ? 'Windows'
+  : /Mac/.test(navigator.userAgent) ? 'macOS'
+  : /Linux/.test(navigator.userAgent) ? 'Linux' : 'Other';
+function pulse() {
+  return request('presence', { window: windowId, platform, visible: !document.hidden });
+}
 
 function ownerHeaders() {
   if (!state?.pc) return {};
@@ -54,7 +63,11 @@ async function refresh() {
   element('phone').hidden = state.pc || state.paired || !state.https;
   element('activity').hidden = !state.pc && !state.paired;
   if (state.pc || state.paired) {
-    const activity = await request('activity');
+    const [activity, presence] = await Promise.all([request('activity'), pulse()]);
+    populate('sessions', presence.sessions.map(row => ({
+      title: row.platform + ' · ' + row.kind + (row.current ? ' (this window)' : ''),
+      status: row.busy ? 'Working' : row.visible ? 'Active' : 'Background',
+    })));
     for (const id of ['tasks', 'jobs', 'notifications']) populate(id, activity[id]);
     showStatus(state.pc ? 'Connected to the local Igris backend.' : 'This device is paired.');
   } else {
@@ -95,8 +108,20 @@ element('redeem').addEventListener('submit', (event) => {
   });
 });
 
-element('refresh').addEventListener('click', () => void handle(refresh));
+element('refresh').addEventListener('click', () => {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const transform = reduced ? ['rotate(0deg)', 'rotate(20deg)', 'rotate(0deg)'] : ['rotate(0deg)', 'rotate(360deg)'];
+  element('refresh').firstElementChild.animate({ transform }, reduced ? 280 : 550);
+  void handle(refresh);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void handle(refresh);
+  else if (state?.pc || state?.paired) void pulse().catch(() => {});
+});
 setInterval(() => {
   if (document.visibilityState === 'visible' && (state?.pc || state?.paired)) void handle(refresh);
-}, 15000);
+}, 5000);
+setInterval(() => {
+  if (document.hidden && (state?.pc || state?.paired)) void pulse().catch(() => {});
+}, 25000);
 void handle(refresh);

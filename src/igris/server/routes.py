@@ -330,6 +330,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     handle_direct_command,
                     last_user_text,
                     procedure_store=proc_store,
+                    task_store=getattr(svc, "store", None)
+                    or getattr(request.app.state, "task_store", None),
                     job_manager=job_mgr,
                     approval_store=approvals,
                     allowed_dirs=cfg_allowed or None,

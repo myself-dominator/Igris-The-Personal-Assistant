@@ -186,7 +186,7 @@ export function SystemPanel() {
       setUptimeMs(Math.max(0, Date.now() - start));
     };
     tick();
-    const id = setInterval(tick, 1000);
+    const id = setInterval(() => { if (!document.hidden) tick(); }, 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -226,10 +226,11 @@ export function SystemPanel() {
 
   useEffect(() => {
     fetchData();
+    window.addEventListener('igris-shared-change', fetchData);
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void fetchData();
-    }, 5000);
+    }, 15000);
     const onVisibilityChange = () => {
       if (!document.hidden) void fetchData();
     };
@@ -237,6 +238,7 @@ export function SystemPanel() {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
     return () => {
+      window.removeEventListener('igris-shared-change', fetchData);
       clearInterval(interval);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -251,6 +253,12 @@ export function SystemPanel() {
   }, [isStreaming, fetchData]);
 
   const runningAgents = deriveLiveRunningAgents(managedAgents, streamState);
+  const [agentIndex, setAgentIndex] = useState(0);
+  const activeIndex = agentIndex % Math.max(1, runningAgents.length);
+  const busy = runningAgents.length > 0;
+  const clock = new Date().toLocaleTimeString([], {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
 
   const openAgentPreview = useCallback(
     (agent: LiveRunningAgent) => {
@@ -287,7 +295,7 @@ export function SystemPanel() {
 
   return (
     <div
-      className="flex flex-col h-full w-full overflow-y-auto"
+      className="system-panel flex flex-col h-full w-full overflow-clip" data-busy={busy}
       style={{
         background: 'var(--color-bg)',
         borderLeft: '1px solid var(--color-border)',
@@ -320,7 +328,7 @@ export function SystemPanel() {
         </div>
       </div>
 
-      <div className="flex flex-col flex-1 gap-4 p-4">
+      <div className="system-body">
         {/* Voice Activity Star & Aura (always visible above Session) */}
         <VoiceActivityCard
           speechState={speechState}
@@ -333,7 +341,7 @@ export function SystemPanel() {
         />
 
         {/* Session Stats */}
-        <section>
+        <section className="system-session">
           <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
             Session
           </h4>
@@ -348,7 +356,7 @@ export function SystemPanel() {
         </section>
 
         {/* Device */}
-        <section>
+        <section className="system-device">
           <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
             Device
           </h4>
@@ -374,7 +382,7 @@ export function SystemPanel() {
         </section>
 
         {/* Running Live Agents */}
-        <section aria-label="Running agents">
+        {busy && <section aria-label="Running agents">
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--color-text-tertiary)' }}>
               Running Live
@@ -386,25 +394,13 @@ export function SystemPanel() {
               {runningAgents.length} active
             </span>
           </div>
-          {runningAgents.length === 0 ? (
-            <div
-              className="rounded-lg px-2.5 py-2 text-[11px]"
-              style={{
-                background: 'var(--color-bg-secondary)',
-                border: '1px solid var(--color-border)',
-                color: 'var(--color-text-tertiary)',
-              }}
-            >
-              No agents running live
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {runningAgents.map((agent) => (
+          <div className="flex items-center gap-1">
+              {runningAgents.slice(activeIndex, activeIndex + 1).map((agent) => (
                 <button
                   key={agent.id}
                   type="button"
                   onClick={() => openAgentPreview(agent)}
-                  className="w-full text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer"
+                  className="w-full min-w-0 text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer"
                   style={{
                     background: 'var(--color-bg-secondary)',
                     border: '1px solid color-mix(in srgb, var(--color-success) 35%, var(--color-border))',
@@ -443,14 +439,17 @@ export function SystemPanel() {
                   </div>
                 </button>
               ))}
-            </div>
-          )}
-        </section>
+              {runningAgents.length > 1 && (
+                <button type="button" className="agent-next" aria-label="Show next running agent"
+                  onClick={() => setAgentIndex((activeIndex + 1) % runningAgents.length)}>
+                  {activeIndex + 1}/{runningAgents.length}<ChevronRight size={12}/>
+                </button>
+              )}
+          </div>
+        </section>}
 
-        {/* Analog Clock */}
-        <div className="mt-auto flex justify-center pb-8 pt-2">
-          <AnalogClock />
-        </div>
+        {!busy && <div className="system-dial"><AnalogClock /></div>}
+        <time className="system-time" aria-label={'Digital clock showing ' + clock}>{clock}</time>
       </div>
     </div>
   );

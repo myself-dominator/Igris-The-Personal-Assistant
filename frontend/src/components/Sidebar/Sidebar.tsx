@@ -38,10 +38,10 @@ export function Sidebar() {
     }
   };
 
-  const messages = useAppStore((s) => s.messages);
+  const hasMessages = useAppStore((s) => s.messages.length > 0);
   const handleNewChat = () => {
     // Don't create a new chat if the current one is empty
-    if (messages.length === 0) {
+    if (!hasMessages) {
       navigateAndClose('/');
       return;
     }
@@ -59,10 +59,10 @@ export function Sidebar() {
   ];
 
   return (
-    <aside
+    <aside inert={!sidebarOpen}
       className={`
         flex flex-col h-full shrink-0 transition-all duration-200 ease-in-out overflow-hidden
-        fixed top-0 left-0 bottom-0 min-[680px]:relative z-30
+        absolute top-0 left-0 bottom-0 min-[680px]:relative z-50 min-[680px]:z-30
         ${sidebarOpen ? 'w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]' : 'w-0'}
       `}
       style={{
@@ -75,6 +75,7 @@ export function Sidebar() {
       <div className="flex flex-col h-full w-[min(16.25rem,85vw)] min-[680px]:w-[clamp(9.5rem,23vw,16.25rem)]">
         {/* Header */}
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
+          <div className="igris-wordmark"><img src="/igris-mark.svg" alt="" width="30" height="30" />Igris</div>
           <button
             type="button"
             onClick={toggleSidebar}
@@ -87,19 +88,16 @@ export function Sidebar() {
           >
             <PanelLeftClose size={18} />
           </button>
+        </div>
           <button
             type="button"
             onClick={handleNewChat}
             aria-label="New chat"
-            className="p-2 rounded-lg transition-colors cursor-pointer"
-            style={{ color: 'var(--color-text-secondary)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
-            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            className="igris-new-chat"
             title="New chat"
           >
-            <Plus size={18} />
+            <Plus size={17} /> New chat
           </button>
-        </div>
 
           {/* Model badge */}
           <button
@@ -138,7 +136,7 @@ export function Sidebar() {
                 className="text-[10px] px-1.5 py-0.5 rounded font-mono"
                 style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-tertiary)' }}
               >
-                ⌘K
+                {navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}
               </kbd>
             )}
           </button>

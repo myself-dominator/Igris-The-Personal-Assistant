@@ -28,6 +28,11 @@ static POLITE_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)^(?:please|kindly|(?:can|could|would)\s+you)\s+").expect("valid polite regex")
 });
 
+static QUICK_ACTION_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)^(?:(?:set|start)(?: a)? timer|add(?: a)? task|(?:save|open) note|(?:show|list)(?: my)? tasks|reschedule task)(?:\s|:|$)")
+        .expect("valid quick action regex")
+});
+
 static LIST_SCRIPTS_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r"(?i)^(?:(?:list|show|discover|scan|what(?:\s+are)?)\s+(?:all\s+)?(?:my\s+)?(?:local\s+)?scripts?(?:\s+(?:and\s+)?options?)?(?:\s+in\s+[A-Za-z0-9_ .:\\-]+)?|(?:list|show|discover|scan)\s+(?:the\s+)?options?\s+in\s+[A-Za-z0-9_ .-]+\.(?:bat|cmd|ps1))[?.!]*$",
@@ -178,6 +183,9 @@ pub fn classify_igris_command(text: &str) -> &'static str {
     if NEGATED_OR_EXPLANATORY_RE.is_match(&cleaned) {
         return "blocked_or_negated";
     }
+    if QUICK_ACTION_RE.is_match(&cleaned) {
+        return "quick_action";
+    }
     if APP_UPDATES_RE.is_match(&cleaned) {
         return "app_updates";
     }
@@ -245,6 +253,9 @@ mod tests {
 
     #[test]
     fn classifies_direct_commands() {
+        assert_eq!(classify_igris_command("add task Lab"), "quick_action");
+        assert_eq!(classify_igris_command("start a timer for 2 minutes"), "quick_action");
+        assert_ne!(classify_igris_command("do not save note Test"), "quick_action");
         assert_eq!(classify_igris_command("list my scripts"), "list_scripts");
         assert_eq!(classify_igris_command("Hey Igris, show my procedures"), "list_procedures");
         assert_eq!(classify_igris_command("show blocked websites"), "show_blocked");

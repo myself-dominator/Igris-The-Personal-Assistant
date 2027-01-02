@@ -793,6 +793,16 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
+            <SettingRow label="Command pause" description="How long the voice shortcut waits after you stop speaking. Manual dictation ends when you stop it.">
+              <select aria-label="Command pause" className="rounded border px-2 py-1"
+                value={settings.voicePauseMs ?? 450}
+                onChange={event => { updateSettings({ voicePauseMs: Number(event.target.value) }); showSaved(); }}>
+                <option value={300}>Short · 0.3 s</option>
+                <option value={450}>Normal · 0.45 s</option>
+                <option value={650}>Relaxed · 0.65 s</option>
+                <option value={1000}>Long · 1 s</option>
+              </select>
+            </SettingRow>
             {(transcriptionModels.length > 0 || settings.transcriptionModel) && (
               <SettingRow label="Transcription model" description="Smaller models respond faster. A newly selected model may download on first use.">
                 <select

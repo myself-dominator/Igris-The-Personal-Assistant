@@ -17,6 +17,7 @@ from starlette.responses import FileResponse, JSONResponse
 
 from igris.core.paths import get_config_dir
 from igris.server.auth_middleware import _api_keys_match
+from igris.server.open_sessions import Presence, registry
 from igris.server.tasks_routes import _get_task_store
 
 router = APIRouter(prefix="/companion", tags=["companion"])
@@ -190,7 +191,21 @@ def revoke_devices(request: Request) -> JSONResponse:
     with closing(_open_store(create=True)) as connection, connection:
         connection.execute("DELETE FROM code")
         connection.execute("DELETE FROM device")
+    registry(request.app).revoke_companions()
     return JSONResponse({"revoked": True}, headers=_PRIVATE)
+
+
+@router.post("/presence")
+def companion_presence(body: Presence, request: Request) -> JSONResponse:
+    _same_origin(request)
+    if _is_pc(request):
+        _require_pc_key(request)
+        kind = "companion-pc"
+    elif _is_paired(request):
+        kind = "companion"
+    else:
+        raise HTTPException(401, "Pair this device first.")
+    return registry(request.app).pulse(kind, body)
 
 
 @router.get("/activity")

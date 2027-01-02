@@ -6,9 +6,23 @@ const TOPIC_SUFFIX = /\s+(?:(?:release|launch) date|(?:latest|new|recent) (?:new
 const REFERENCES = /\b(?:it|its|them|their|this|that|these|those|above|previous|same|former|latter|both|there)\b/i;
 const FOLLOWUP_ONLY = /^(?:yes|no|why|when|where|which one|what next|what now|what else|more|next|again|go on|continue|today|tomorrow|yesterday|release date|date|price|cost|trailer|cast|summary|details|news|updates)$/i;
 
+export function withoutLocalNotes(messages: readonly ChatMessage[]): ChatMessage[] {
+  // Derive the boundary from saved turns too, including pre-upgrade sessions.
+  let privateTurn = false;
+  return messages.filter(message => {
+    if (message.role === 'user') {
+      privateTurn = /^(?:(?:hey\s+)?igris[,:!]?\s+)?(?:please\s+)?(?:save|open) note(?:\s|:|$)/i.test(message.content.trim());
+    }
+    return !privateTurn;
+  });
+}
+
 export function recentChatContext(messages: readonly ChatMessage[]): ChatMessage[] {
   const context: ChatMessage[] = [];
-  let remaining = 12_000;
+  const latest = messages[messages.length - 1]?.content ?? '';
+  const needsHistory = /\b(earlier|previous|before|history|conversation|above|summari[sz]e|recap)\b/i.test(latest);
+  // Always keep the latest request intact. Allow more evidence for explicit recall.
+  let remaining = needsHistory ? 12_000 : 3_072;
   for (const message of messages.slice(-32).reverse()) {
     if (!message.content.trim()) continue;
     if (context.length) {
@@ -19,7 +33,7 @@ export function recentChatContext(messages: readonly ChatMessage[]): ChatMessage
       }
     }
     context.push(message);
-    remaining -= message.content.length;
+    if (context.length > 1) remaining -= message.content.length;
   }
   return context.reverse();
 }

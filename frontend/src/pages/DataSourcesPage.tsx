@@ -916,7 +916,11 @@ function DataSourcesSection() {
   useEffect(() => {
     void loadConnectors();
     const interval = setInterval(() => void loadConnectors(), 10000);
-    return () => clearInterval(interval);
+    window.addEventListener('igris-shared-change', loadConnectors);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('igris-shared-change', loadConnectors);
+    };
   }, [loadConnectors]);
 
   useEffect(() => {

@@ -21,6 +21,7 @@ import json
 import sqlite3
 import threading
 import uuid
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -115,6 +116,9 @@ class JobManager:
         self._closed = False
         self._cancel_events: Dict[str, threading.Event] = {}
         self._threads: Dict[str, threading.Thread] = {}
+        self._pending: deque[str] = deque()
+        self._active: set[str] = set()
+        self._finished = threading.Condition(self._lock)
         self._broadcast_fn = broadcast_fn
         self._notify_fn = notify_fn
         with self._lock:
@@ -129,7 +133,18 @@ class JobManager:
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._pending.clear()
+            for event in self._cancel_events.values():
+                event.set()
+            self._finished.notify_all()
             self._conn.close()
+
+    def _start_pending(self) -> None:
+        # Called under the manager lock. Only active jobs own OS threads.
+        while not self._closed and self._pending and len(self._active) < 4:
+            next_id = self._pending.popleft()
+            self._active.add(next_id)
+            self._threads[next_id].start()
 
     def _emit_job(self, job: Dict[str, Any]) -> None:
         if self._broadcast_fn is None:
@@ -231,6 +246,11 @@ class JobManager:
         with self._lock:
             if self._closed:
                 return None
+            current = self._conn.execute(
+                "SELECT status FROM background_jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if not current or current["status"] in TERMINAL_STATUSES:
+                return None
             self._conn.execute(
                 f"UPDATE background_jobs SET {', '.join(sets)} WHERE id = ?",
                 params,
@@ -286,6 +306,17 @@ class JobManager:
                 return row is not None and row["status"] == "cancelled"
 
         def _runner() -> None:
+            try:
+                _execute()
+            finally:
+                with self._lock:
+                    self._cancel_events.pop(job_id, None)
+                    self._threads.pop(job_id, None)
+                    self._active.discard(job_id)
+                    self._finished.notify_all()
+                    self._start_pending()
+
+        def _execute() -> None:
             if cancel_event.is_set() or _already_cancelled():
                 if not _already_cancelled():
                     self._update_job(
@@ -294,14 +325,13 @@ class JobManager:
                         message="Job cancelled before starting.",
                         finished=True,
                     )
-                with self._lock:
-                    self._cancel_events.pop(job_id, None)
-                    self._threads.pop(job_id, None)
                 return
 
-            self._update_job(
+            started = self._update_job(
                 job_id, status="running", message="Running in background.", started=True
             )
+            if not started or cancel_event.is_set():
+                return
             notif_id: Optional[str] = None
             try:
                 result = work_fn(cancel_event) or {}
@@ -393,26 +423,27 @@ class JobManager:
                     notification_id=notif_id,
                     finished=True,
                 )
-            finally:
-                with self._lock:
-                    self._cancel_events.pop(job_id, None)
-                    self._threads.pop(job_id, None)
 
         thread = threading.Thread(
             target=_runner, name=f"igris-job-{job_id[:8]}", daemon=True
         )
         with self._lock:
+            if self._closed:
+                return queued
             self._threads[job_id] = thread
-        thread.start()
+            self._pending.append(job_id)
+            self._start_pending()
         return queued
 
     def wait_for_job(
         self, job_id: str, timeout: float = 10.0
     ) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            t = self._threads.get(job_id)
-        if t is not None:
-            t.join(timeout=timeout)
+        with self._finished:
+            self._finished.wait_for(
+                lambda: self._closed or job_id not in self._threads, timeout
+            )
+            if self._closed:
+                return None
         return self.get_job(job_id)
 
     def cancel_job(self, job_id: str) -> Dict[str, Any]:
@@ -436,12 +467,12 @@ class JobManager:
             ev = self._cancel_events.get(job_id)
             if ev is not None:
                 ev.set()
-        updated = self._update_job(
-            job_id,
-            status="cancelled",
-            message="Cancellation requested by user.",
-            finished=True,
-        )
+            updated = self._update_job(
+                job_id,
+                status="cancelled",
+                message="Cancellation requested by user.",
+                finished=True,
+            )
         return {
             "ok": True,
             "status": "cancelled",

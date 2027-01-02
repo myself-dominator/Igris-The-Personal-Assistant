@@ -23,6 +23,7 @@ from igris.functions.file_operations import (
     parse_direct_file_command,
 )
 from igris.functions.job_runner import JobManager
+from igris.functions.quick_actions import QUICK, run_quick_action
 from igris.functions.rust_bridge import classify_igris_command, rust_backend_active
 from igris.functions.script_procedures import ScriptProcedureStore
 from igris.functions.web_blocker import (
@@ -52,6 +53,7 @@ from igris.tasks.local_scripts import (
     find_matching_scripts,
     match_script_task,
 )
+from igris.tasks.store import TaskStore
 from igris.tools.approval_store import ApprovalStore
 
 _JOB_ID_RE = re.compile(r"\b([a-f0-9]{6,32})\b", re.IGNORECASE)
@@ -112,6 +114,8 @@ def python_classify_fallback(text: str) -> str:
         )
     if _NEG_FALLBACK_RE.search(cleaned):
         return "blocked_or_negated"
+    if QUICK.fullmatch(cleaned):
+        return "quick_action"
     if _LIST_SCRIPTS_FALLBACK_RE.fullmatch(cleaned):
         return "list_scripts"
     if _LIST_PROCS_FALLBACK_RE.fullmatch(cleaned):
@@ -186,6 +190,8 @@ def handle_direct_command(
     text: str,
     *,
     procedure_store: ScriptProcedureStore,
+    task_store: Optional[TaskStore] = None,
+    request_id: str = "",
     job_manager: Optional[JobManager] = None,
     approval_store: Optional[ApprovalStore] = None,
     scripts_root: Path = DEFAULT_SCRIPTS_ROOT,
@@ -219,6 +225,12 @@ def handle_direct_command(
         }
 
     intent = classify_igris_command(text)
+    # Older installed Rust extensions may not know the new command family.
+    if intent == "quick_action" or QUICK.fullmatch(text.strip()):
+        result = run_quick_action(text, task_store, allow_mutation, request_id)
+        if result is not None:
+            return result
+        return {"handled": False, "intent": "none"}
     if intent == "blocked_or_negated":
         return {"handled": False, "intent": intent}
 

@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
+from datetime import datetime, timezone
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Dict, Optional
+
+from igris.connectors.retry import retry_state, sync_delay
 
 # ``Request`` must be importable at *module* scope so that FastAPI can resolve
 # the stringized ``request: Request`` annotations on the OAuth endpoints below.
@@ -257,6 +261,9 @@ def create_connectors_router():
     _sync_cancel_events: Dict[str, threading.Event] = {}
     _sync_state: Dict[str, Dict[str, Any]] = {}
     _sync_lock = threading.Lock()
+    _sync_stop = threading.Event()
+    _poll_ids = ("gmail", "gcalendar", "google_tasks")
+    _poll_thread: Optional[threading.Thread] = None
     _sync_generations: Dict[str, int] = {}
     # Connector lifecycle mutations are rare and touch shared credential,
     # instance, checkpoint, and source-ownership state. Serializing them
@@ -311,6 +318,8 @@ def create_connectors_router():
             if _sync_generations.get(connector_id, 0) != generation:
                 return False
             _sync_state[connector_id] = state
+            if connector_id in _poll_ids and state.get("state") != "cancelled":
+                retry_state(connector_id, state)
             return True
 
     def _translate_sync_error(raw: str) -> str:
@@ -323,7 +332,7 @@ def create_connectors_router():
             return "Permission denied — check API scopes."
         if "timeout" in raw.lower():
             return "Connection timed out."
-        return raw
+        return "Sync failed. Check the source and retry."
 
     @_serialized_sync
     def _start_sync(connector_id: str, instance: Any) -> str:
@@ -339,6 +348,9 @@ def create_connectors_router():
             existing = _sync_threads.get(connector_id)
             if existing and existing.is_alive():
                 return "already_syncing"
+            previous = _sync_state.get(connector_id, {})
+            if previous.get("retry_after", 0) > time.time():
+                return "retry_pending"
             # Detect a disconnect that completes while the checkpoint baseline
             # below is being read, before this start has published its thread.
             # Without a generation token that race can launch a writer after
@@ -386,6 +398,7 @@ def create_connectors_router():
                     start_generation,
                     {
                         "state": final_state,
+                        "next_poll": time.time() + 120,
                         "error": None,
                         "baseline_items": baseline_items,
                     },
@@ -402,6 +415,8 @@ def create_connectors_router():
                         },
                     )
                     return
+                failures = previous.get("failures", 0) + 1
+                delay = sync_delay(exc, failures)
                 error_msg = _translate_sync_error(str(exc))
                 logger.error("Sync failed for %s: %s", connector_id, error_msg)
                 _publish_sync_state(
@@ -409,6 +424,9 @@ def create_connectors_router():
                     start_generation,
                     {
                         "state": "error",
+                        "failures": failures,
+                        "retry_after": time.time() + delay if delay else 0,
+                        "next_poll": time.time() + delay if delay else float("inf"),
                         "error": error_msg,
                         "baseline_items": baseline_items,
                     },
@@ -501,8 +519,68 @@ def create_connectors_router():
         )
         return {"approval_id": action.id, "subject": subject, "account": address}
 
+    def _poll_sources() -> None:
+        # Stagger account checks. Use the same generation guard as manual sync.
+        while not _sync_stop.wait(2):
+            for connector_id in _poll_ids:
+                if _sync_stop.is_set():
+                    return
+                try:
+                    with _lifecycle_lock:
+                        with _sync_lock:
+                            state = _sync_state.get(connector_id, {})
+                            if state.get("next_poll", 0) > time.time():
+                                continue
+                            thread = _sync_threads.get(connector_id)
+                            if thread and thread.is_alive():
+                                continue
+                        if _disconnect_pending(connector_id):
+                            continue
+                        _ensure_connectors_registered()
+                        if not ConnectorRegistry.contains(connector_id):
+                            continue
+                        instance = _get_or_create(connector_id)
+                        if instance.is_connected():
+                            _start_sync(connector_id, instance)
+                        else:
+                            with _sync_lock:
+                                _sync_state[connector_id] = {
+                                    "next_poll": time.time() + 120
+                                }
+                except Exception:
+                    logger.warning("Could not schedule sync for %s", connector_id)
+                    with _sync_lock:
+                        _sync_state.setdefault(connector_id, {})["next_poll"] = (
+                            time.time() + 120
+                        )
+
+    @router.on_event("startup")
+    def start_polling() -> None:
+        nonlocal _poll_thread
+        if _poll_thread is not None and _poll_thread.is_alive():
+            return
+        for source in _poll_ids:
+            previous = retry_state(source)
+            if previous:
+                with _sync_lock:
+                    _sync_state.setdefault(source, previous)
+        _sync_stop.clear()
+        _poll_thread = threading.Thread(
+            target=_poll_sources, name="igris-incremental-sync", daemon=True
+        )
+        _poll_thread.start()
+
+    @router.on_event("shutdown")
+    def stop_polling() -> None:
+        _sync_stop.set()
+        with _sync_lock:
+            for event in _sync_cancel_events.values():
+                event.set()
+        if _poll_thread is not None:
+            _poll_thread.join(timeout=2)
+
     @router.get("")
-    async def list_connectors():
+    def list_connectors():
         """List all registered connectors with their connection status."""
         _ensure_connectors_registered()
         results = []
@@ -829,6 +907,8 @@ def create_connectors_router():
             _sync_cancel_events.pop(connector_id, None)
             _sync_threads.pop(connector_id, None)
             _sync_state.pop(connector_id, None)
+            if connector_id in _poll_ids:
+                retry_state(connector_id, {})
 
         return {
             "connector_id": connector_id,
@@ -999,7 +1079,7 @@ def create_connectors_router():
         return {"connector_id": connector_id, "status": status}
 
     @router.get("/{connector_id}/sync")
-    async def sync_status(connector_id: str):
+    def sync_status(connector_id: str):
         """Return the current sync status for a connector."""
         _ensure_connectors_registered()
         if not ConnectorRegistry.contains(connector_id):
@@ -1106,6 +1186,13 @@ def create_connectors_router():
             "items_total": items_total,
             "new_items_synced": new_items_synced,
             "last_sync": last_sync_str,
+            "poll_seconds": 120 if connector_id in _poll_ids else None,
+            "needs_review": bg.get("next_poll") == float("inf"),
+            "retry_at": (
+                datetime.fromtimestamp(bg["retry_after"], timezone.utc).isoformat()
+                if bg.get("retry_after", 0) > time.time()
+                else None
+            ),
             "oldest_item_date": oldest_item_date,
             "error": effective_error,
         }
