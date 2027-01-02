@@ -771,6 +771,45 @@ class TaskStore:
         assert row is not None
         return self._row_to_task(row)
 
+    def add_timer_with_task(
+        self, timer_title: str, end: datetime, title: str, request_id: str
+    ) -> Dict[str, Any]:
+        """One receipt for a local timer and task. Both inserts succeed or neither."""
+        stamp = _now_utc().isoformat()
+        timer_id = uuid.uuid4().hex[:12]
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            for idx, label in enumerate((timer_title, title)):
+                key = f"pair:{idx}:{request_id}" if request_id else None
+                if key:
+                    prior = self._conn.execute(
+                        "SELECT * FROM personal_tasks WHERE request_id = ?", (key,)
+                    ).fetchone()
+                    if prior:
+                        if prior["title"] != label:
+                            raise ValueError("Request already used for another action.")
+                        if not idx:
+                            timer_id = prior["id"]
+                        continue
+                self._conn.execute(
+                    "INSERT INTO personal_tasks "
+                    "(id, title, remind_at, created_at, updated_at, request_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        uuid.uuid4().hex[:12] if idx else timer_id,
+                        label,
+                        None if idx else end.isoformat(),
+                        stamp,
+                        stamp,
+                        key,
+                    ),
+                )
+            timer = self.get_task(timer_id)
+            if not timer:
+                raise ValueError("Check your task list before retrying.")
+        self.reminders_changed.set()
+        return timer
+
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self._conn.execute(
@@ -1053,6 +1092,7 @@ class TaskStore:
         task_id: Optional[str] = None,
         channels: Optional[Dict[str, Any]] = None,
         followup_minutes: Optional[int] = None,
+        briefing_slot: Optional[str] = None,
         now: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         notif_id = uuid.uuid4().hex[:12]
@@ -1061,7 +1101,17 @@ class TaskStore:
         channels = {**(channels or {}), "important": followup_minutes is not None}
         if followup_minutes is not None:
             channels["voice_priority"] = True
-        with self._lock:
+        with self._lock, self._conn:
+            if briefing_slot:
+                claim = self._conn.execute(
+                    "INSERT INTO personal_state(key, value) "
+                    "VALUES ('last_briefing_slot', ?) ON CONFLICT(key) DO UPDATE "
+                    "SET value = excluded.value "
+                    "WHERE personal_state.value < excluded.value",
+                    (briefing_slot,),
+                )
+                if not claim.rowcount:
+                    return {}
             self._conn.execute(
                 """
                 INSERT INTO task_notifications

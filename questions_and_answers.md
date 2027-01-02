@@ -21,6 +21,14 @@ Update `questions_and_answers.md` in the same task whenever you encounter an Igr
 
 ## Current operations and troubleshooting
 
+### Can I start a timer while Igris prepares a report?
+
+**Keep timers responsive during briefings and redact tool diagnostics** · 1.27.33.13 · 2 January 2027
+
+- Try “Set a ten-minute timer and add lab report to my tasks.” This specific local pair saves both items in one SQLite transaction. A retry with the same request ID reuses the two rows. Repeating a sentence as a new request starts a new action. Other multi-step instructions still need separate review.
+- Scheduled briefings collect inbox and calendar data on a separate worker. The reminder scheduler stays available while providers respond. The local briefing receipt and occurrence are written together before delivery. A restart after that point does not resend the scheduled email. Check Notifications if external delivery is uncertain.
+- The security job identified both findings in Ollama warning logs. Streamed and full replies now use a fixed diagnostic without model-provided tool names or arguments. Verification covers TypeScript, the production web build, 237 frontend tests and 75 focused Python tests including a stalled inbox, duplicate slot and reopened database. The desktop preview had no live backend. Live voice, cloud writes, target-verified drafting and signed upgrade checks remain open in #49.
+
 ### Why did the navigation cover part of the home screen?
 
 **Fix compact navigation and preserve sync retry deadlines** · 1.27.33.12 · 2 January 2027

@@ -10,14 +10,23 @@ from typing import Any
 from igris.tasks.store import TaskStore
 
 _PREFIX = r"(?:(?:hey\s+)?igris[,:!]?\s+)?(?:please\s+)?"
+_NUMBERS = "one two three four five six seven eight nine ten fifteen twenty thirty"
+_COUNTS = dict(zip(_NUMBERS.split(), [*range(1, 11), 15, 20, 30], strict=True))
+_AMOUNT = r"(?:[1-9]\d{0,5}|" + "|".join(_COUNTS) + ")"
 QUICK = re.compile(
-    _PREFIX + r"(?P<action>(?:set|start)(?: a)? timer|add(?: a)? task|"
+    _PREFIX + r"(?P<action>(?:set|start)(?: a)? "
+    rf"(?:(?P<length>{_AMOUNT}[ -](?:second|minute|hour)s?) )?timer|add(?: a)? task|"
     r"save note|open note|show(?: my)? tasks|list(?: my)? tasks|reschedule task)"
     r"(?:\s*:\s*|\s+|$)(?P<body>.*)",
     re.I,
 )
 _DURATION = re.compile(
-    r"(?:for\s+)?([1-9]\d{0,5})\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)",
+    rf"(?:for\s+)?({_AMOUNT})[ -]*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)",
+    re.I,
+)
+_PAIR = re.compile(
+    r"(?P<duration>.*?)\band add (?:"
+    r"(?:a )?task (?P<direct>.+)|(?P<suffix>.+) to my tasks)",
     re.I,
 )
 _MULTIPLE = re.compile(
@@ -37,6 +46,27 @@ def quick_action(
         return "Open Igris locally to use your private tasks and notes."
     action = match["action"].lower()
     body = match["body"].strip()
+    pair = _PAIR.fullmatch(body.rstrip(".!")) if action.endswith("timer") else None
+    task_title = ""
+    if pair:
+        task_title = (pair["direct"] or pair["suffix"]).strip()
+        body = pair["duration"].strip()
+        if (
+            not task_title
+            or len(task_title) > 500
+            or _MULTIPLE.search(task_title)
+            or re.search(
+                r"\b(?:tomorrow|today|at \d|due|every|send|delete|invite|cancel|"
+                r"email|share|run|execute|remind|schedule|then)\b|[?;\n]",
+                task_title,
+                re.I,
+            )
+        ):
+            return "Give the timer and a single unscheduled task. Nothing was changed."
+    if match["length"]:
+        if body:
+            return "Please give one timer duration. Nothing was changed."
+        body = match["length"]
     if _MULTIPLE.search(body) or body.endswith("?"):
         return "Please give one clear command at a time. Nothing was changed."
     try:
@@ -79,14 +109,22 @@ def quick_action(
             duration = _DURATION.fullmatch(body.rstrip(".!"))
             if not duration:
                 return "Give a duration, for example “set timer for 10 minutes”."
-            seconds = (
-                int(duration[1]) * {"s": 1, "m": 60, "h": 3600}[duration[2][0].lower()]
-            )
+            count = _COUNTS.get(duration[1].lower()) or int(duration[1])
+            seconds = count * {"s": 1, "m": 60, "h": 3600}[duration[2][0].lower()]
             if seconds > 86400:
                 return "Choose a timer up to 24 hours or schedule a reminder."
             end = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+            timer_title = f"Timer · {count} {duration[2]}"
+            if task_title:
+                timer = store.add_timer_with_task(
+                    timer_title, end, task_title, request_id
+                )
+                return (
+                    f"Timer set until {timer['remind_at_ist']}. "
+                    f"Added “{task_title}” to your local tasks."
+                )
             task = store.add_task(
-                f"Timer · {duration[1]} {duration[2]}",
+                timer_title,
                 remind_at=end.isoformat(),
                 request_id=request_id,
             )

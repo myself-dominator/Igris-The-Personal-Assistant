@@ -92,7 +92,7 @@ function useResearchCorpusSync(enabled: boolean): {
   return state;
 }
 
-const quickCommand = /^(?:(?:hey\s+)?igris[,:!]?\s+)?(?:please\s+)?(?:(?:set|start)(?: a)? timer|add(?: a)? task|(?:save|open) note|(?:show|list)(?: my)? tasks|reschedule task)(?:\s|:|$)/i;
+const quickCommand = /^(?:(?:hey\s+)?igris[,:!]?\s+)?(?:please\s+)?(?:(?:set|start)(?: a)? (?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)[ -](?:second|minute|hour)s? )?timer|add(?: a)? task|(?:save|open) note|(?:show|list)(?: my)? tasks|reschedule task)(?:\s|:|$)/i;
 
 export function InputArea({ home = false }: { home?: boolean }) {
   const [input, setInput] = useState('');

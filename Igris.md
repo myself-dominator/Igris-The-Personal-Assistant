@@ -8,7 +8,7 @@ Igris streams supported replies, saves conversations, and can recall saved facts
 
 ## Desktop tasks and reminders
 
-Igris can manage tasks, timers, local notes, reminders and background briefings, work with permitted files, run reviewed local scripts, and carry out supported Windows desktop and browser actions. Actions that need permission appear in the approval queue. The Windows app can stay active in the system tray and can start its local backend when opened.
+Igris can manage tasks, timers, local notes, reminders and background briefings, work with permitted files, run reviewed local scripts, and carry out supported Windows desktop and browser actions. It can save a timer and a task together while a scheduled briefing runs. Actions that need permission appear in the approval queue. The Windows app can stay active in the system tray and can start its local backend when opened.
 
 ## Connected sources and notifications
 

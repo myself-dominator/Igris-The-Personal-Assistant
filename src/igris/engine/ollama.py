@@ -328,10 +328,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 fn = tc.get("function", {})
                 raw_args = fn.get("arguments", "{}")
                 if _is_control_token_only_args(raw_args):
-                    logger.warning(
-                        "Dropping control-token arguments for %s",
-                        fn.get("name", ""),
-                    )
+                    logger.warning("Discarded malformed tool arguments.")
                     continue
                 tool_calls.append(
                     {
@@ -536,10 +533,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                             fn = tc.get("function", {}) or {}
                             raw_args = fn.get("arguments", "{}")
                             if _is_control_token_only_args(raw_args):
-                                logger.warning(
-                                    "Dropping control-token arguments for %s",
-                                    fn.get("name", ""),
-                                )
+                                logger.warning("Discarded malformed tool arguments.")
                                 continue
                             args_str = checked_arguments(
                                 fn.get("name", ""), raw_args, payload.get("tools")

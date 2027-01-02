@@ -2,6 +2,7 @@
 
 import json
 import threading
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +11,9 @@ from igris.connectors.retry import retry_state, sync_delay
 from igris.engine.tool_contracts import apply_format, parse_plan, plan_schema
 from igris.functions.job_runner import JobManager
 from igris.functions.quick_actions import quick_action
-from igris.tasks.store import TaskStore
+from igris.tasks.personal_service import PersonalService
+from igris.tasks.store import IST, TaskStore
+from igris.tools.approval_store import ApprovalStore
 
 
 def test_quick_actions_are_local_and_replay_safe(tmp_path):
@@ -120,3 +123,63 @@ def test_jobs_have_a_concurrency_cap_and_cancel_queued_work(tmp_path):
     finally:
         gate.set()
         manager.close()
+
+
+def test_timer_and_task_while_scheduled_inbox_is_blocked(tmp_path):
+    gate = threading.Event()
+    entered = threading.Event()
+    calls = []
+
+    def slow_mail():
+        calls.append(1)
+        entered.set()
+        gate.wait(5)
+        return [], ""
+
+    now = datetime(2026, 12, 21, 13, 0, tzinfo=IST)
+    path = tmp_path / "tasks.db"
+    store = TaskStore(path)
+    approvals = ApprovalStore(db_path=str(tmp_path / "approvals.db"))
+    service = PersonalService(
+        task_store=store,
+        approval_store=approvals,
+        email_fetcher=slow_mail,
+        calendar_fetcher=lambda: ([], None),
+        email_fn=lambda *_: {"status": "fixture"},
+        toast_fn=lambda *_: {"status": "fixture"},
+    )
+    command = "Set a ten-minute timer and add lab report to my tasks."
+    try:
+        service.tick(now=now, background=True)
+        assert entered.wait(2)
+        assert "Added" in quick_action(command, store, True, "first")
+        assert "Nothing" in quick_action(
+            "Set a timer for 4 min and add task lab and send mail", store, True
+        )
+        assert len(store.list_active()) == 2
+        service.tick(now=now, background=True)
+        assert calls == [1]
+        assert not gate.is_set()
+        gate.set()
+        service._briefing_thread.join(timeout=4)
+        assert not service._briefing_thread.is_alive()
+        assert store.get_state("last_briefing_slot") == now.isoformat()
+        assert not service.tick(now=now)["briefing"]
+        assert calls == [1]
+    finally:
+        gate.set()
+        service.stop()
+        store.close()
+        approvals.close()
+    reopened = TaskStore(path)
+    try:
+        assert "Added" in quick_action(command, reopened, True, "first")
+        assert len(reopened.list_active()) == 2
+        assert not reopened.record_notification(
+            kind="briefing",
+            title="retry",
+            body="duplicate",
+            briefing_slot=now.isoformat(),
+        )
+    finally:
+        reopened.close()
