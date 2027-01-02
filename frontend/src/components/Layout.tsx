@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { PanelLeft, PanelRightClose, PanelRightOpen, RefreshCw } from 'lucide-react';
 import { PersonalNotifications } from './PersonalNotifications';
+import { OpenSessions } from './OpenSessions';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
 import { useAppStore } from '../lib/store';
@@ -217,12 +218,11 @@ export function Layout({ onRefresh, refreshCount }: { onRefresh: () => void; ref
               </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              {isTauri() && (
-                <button type="button" onClick={onRefresh} aria-label="Refresh view" title="Refresh view (F5)"
-                  className="p-2 rounded-lg cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
-                  <RefreshCw size={16} aria-hidden="true" />
-                </button>
-              )}
+              <OpenSessions refreshCount={refreshCount} />
+              <button type="button" onClick={onRefresh} aria-label="Refresh view" title={isTauri() ? 'Refresh view (F5)' : 'Refresh view'}
+                className="p-2 rounded-lg cursor-pointer" style={{ color: 'var(--color-text-secondary)' }}>
+                <RefreshCw key={refreshCount} className={refreshCount ? 'refresh-turn' : ''} size={16} aria-hidden="true" />
+              </button>
               <PersonalNotifications />
               {pathname === '/' && (
                 <button

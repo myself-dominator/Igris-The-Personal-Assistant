@@ -3505,6 +3505,8 @@ export function AgentsPage() {
   useEffect(() => {
     refresh();
     fetchTemplates().then(setTemplates).catch(() => {});
+    window.addEventListener('igris-shared-change', refresh);
+    return () => window.removeEventListener('igris-shared-change', refresh);
   }, [refresh]);
 
   const selectedAgent = managedAgents.find((a) => a.id === selectedAgentId);

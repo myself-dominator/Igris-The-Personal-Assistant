@@ -55,6 +55,7 @@ export function ActivityShelf() {
   const [rows, setRows] = useState<Row[]>();
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState<string>();
+  const [rotations, setRotations] = useState(0);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let disposed = false;
@@ -122,7 +123,10 @@ export function ActivityShelf() {
           setFailed(false);
           setSection(name);
         }}>{name}</button>)}
-      <button type="button" aria-label="Refresh activity" onClick={() => setRevision(v => v + 1)}><RefreshCw size={14} /></button>
+      <button type="button" aria-label="Refresh activity" onClick={() => {
+        setRotations(v => v + 1);
+        setRevision(v => v + 1);
+      }}><RefreshCw key={rotations} className={rotations ? 'refresh-turn' : ''} size={14} /></button>
     </div>
     {section === 'Background' && <button className="source-link" type="button" disabled={!!pending || rows?.some(row => row.title === 'Personal briefing' && row.action === 'Cancel')}
       onClick={() => void queueBriefing()}>Prepare briefing</button>}

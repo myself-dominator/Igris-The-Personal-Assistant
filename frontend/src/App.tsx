@@ -1,11 +1,12 @@
 import { lazy, useEffect, useState, useCallback } from 'react';
 import { Routes, Route } from 'react-router';
+import { refreshSharedViews } from './components/OpenSessions';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { Toaster } from './components/ui/sonner';
-import { useAppStore } from './lib/store';
+import { loadSettings, useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, isTauri } from './lib/api';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 
@@ -31,9 +32,9 @@ export default function App() {
   const fontSize = useAppStore((s) => s.settings.fontSize);
   const [refreshCount, setRefreshCount] = useState(0);
   const refreshView = useCallback(() => {
-    void syncHistory();
+    refreshSharedViews();
     setRefreshCount((previous) => previous + 1);
-  }, [syncHistory]);
+  }, []);
 
   // Igris uses a dark-only theme regardless of persisted legacy settings or OS preference.
   useEffect(() => {
@@ -60,12 +61,21 @@ export default function App() {
     const refresh = () => {
       if (document.visibilityState === 'visible') void syncHistory();
     };
+    const settingsChanged = (event: StorageEvent) => {
+      if (event.key === 'igris-settings' && event.storageArea === localStorage) {
+        useAppStore.setState({ settings: loadSettings() });
+      }
+    };
     refresh();
+    window.addEventListener('storage', settingsChanged);
+    window.addEventListener('igris-history-updated', refresh);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', refresh);
     const interval = window.setInterval(refresh, 5000);
     return () => {
+      window.removeEventListener('storage', settingsChanged);
+      window.removeEventListener('igris-history-updated', refresh);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);

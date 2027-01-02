@@ -860,3 +860,81 @@
   .igris-input { padding: 8px; }
   .igris-quick, .igris-composer button[aria-pressed] { font-size: 11px; padding: 6px 8px; }
 }
+
+/* The panel has a fixed footprint, including when it docks below chat. */
+.system-panel { container: panel / size; }
+.system-body {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  padding: clamp(9px, 2cqh, 18px) 12px; gap: clamp(8px, 1.8cqh, 18px);
+}
+.system-body > section { flex: none; min-width: 0; }
+.system-body .siri-aura-stage { height: clamp(52px, 15cqh, 128px); }
+.system-body .jarvis-star-logo { width: auto; height: 85%; }
+.system-body .siri-aura-halo { max-height: 100%; }
+.system-body .grid > div { min-width: 0; padding: 7px 8px; }
+.system-body .grid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.system-body .grid svg { flex: none; }
+.system-dial { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
+.system-dial > div { width: min(95cqw, 94cqh, 210px); }
+.system-dial [aria-hidden] { top: 70%; margin: 0; }
+.system-time {
+  margin-top: auto; padding: 8px 0; text-align: center; font-weight: 500;
+  font-size: clamp(22px, 12cqw, 34px); font-variant-numeric: tabular-nums; letter-spacing: .035em;
+}
+.system-panel[data-busy=false] .system-time { display: none; }
+.agent-next, .sessions-toggle {
+  display: inline-flex; align-items: center; gap: 4px; padding: 8px; cursor: pointer;
+  color: var(--color-text-secondary); border-radius: 9px; font-size: 12px;
+}
+.agent-next:hover, .sessions-toggle:hover { background: var(--color-bg-secondary); color: var(--color-text); }
+.sessions-toggle span { font-size: 11px; font-variant-numeric: tabular-nums; }
+.sessions-dialog {
+  margin: auto; width: min(420px, 94vw); max-height: 80dvh; border-radius: 18px;
+  background: var(--color-bg); border: 1px solid var(--color-border); color: var(--color-text);
+  box-shadow: 0 20px 64px #0007;
+}
+.sessions-dialog::backdrop { background: #0008; backdrop-filter: blur(4px); }
+.sessions-dialog > div { padding: 16px 20px; }
+.sessions-dialog h2 { font-size: 18px; font-weight: 600; letter-spacing: -.025em; }
+.sessions-dialog p { font-size: 12px; line-height: 1.6; color: var(--color-text-secondary); }
+.sessions-dialog ul { margin-top: 14px; }
+.sessions-dialog li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--color-border); }
+.sessions-dialog strong { font-size: 14px; font-weight: 540; }
+.sessions-dialog em { color: #65d6aa; font-size: 11px; font-style: normal; margin-left: 8px; }
+@keyframes refresh-turn { to { transform: rotate(360deg); } }
+.refresh-turn { transform-origin: center; animation: refresh-turn .58s ease-in-out; }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes refresh-nudge { 50% { transform: rotate(20deg); color: var(--color-accent); } }
+  .refresh-turn { animation: refresh-nudge .28s ease-out; }
+}
+@container panel (max-height: 655px) {
+  .system-body { gap: 8px; padding: 8px 10px; }
+  .system-body .siri-aura-stage { height: 58px; }
+  .system-body h4 { margin-bottom: 4px; }
+  .system-body .grid { gap: 4px; }
+  .system-body .grid > div { padding: 4px 6px; }
+}
+@container panel (max-height: 545px) {
+  .system-device { display: none; }
+  .system-body .system-dial { display: none; }
+  .system-panel[data-busy=false] .system-time { display: block; }
+  .system-body .system-time { padding: 0; }
+}
+@container panel (max-height: 410px) {
+  .system-session, .system-body .siri-aura-stage { display: none; }
+  .system-panel > div:first-child { padding-block: 6px; }
+}
+@container panel (max-height: 255px) {
+  .system-panel > div:first-child, .system-body [aria-label="Running agents"] > div:first-child { display: none; }
+  .system-body { gap: 4px; padding-block: 4px; }
+  .system-body .system-time { font-size: 20px; }
+}
+@container panel (max-height: 150px) and (min-width: 300px) {
+  .system-body { display: grid; grid-template-columns: 1fr auto; align-content: center; }
+  .system-body [aria-label="Voice activity"] { grid-column: 1/-1; }
+  .system-body .system-time { margin: auto; }
+}
+@media (max-width: 425px) {
+  .igris-connection { font-size: 0; gap: 0; }
+  .sessions-toggle { padding-inline: 5px; }
+}

@@ -237,6 +237,7 @@ export function PersonalNotifications() {
 
   useEffect(() => {
     void loadAll();
+    window.addEventListener('igris-shared-change', loadAll);
     const refreshTimer = setInterval(() => void loadAll(), 30000);
     let cancelled = false;
     let controller: AbortController | null = null;
@@ -269,7 +270,7 @@ export function PersonalNotifications() {
             }
             if (eventName === 'tasks_updated') {
               void loadAll();
-            } else if (eventName === 'history_updated') {
+            } else if (eventName === 'chat_history_changed' || eventName === 'history_updated') {
               window.dispatchEvent(new Event('igris-history-updated'));
             } else if (eventName === 'job_updated' && dataStr) {
               try {
@@ -315,6 +316,7 @@ export function PersonalNotifications() {
     void connectStream();
     return () => {
       cancelled = true;
+      window.removeEventListener('igris-shared-change', loadAll);
       clearInterval(refreshTimer);
       controller?.abort();
       if (retryTimer) clearTimeout(retryTimer);

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ManagedAgent } from '../../lib/api';
 
 const mockVoice = vi.hoisted(() => ({
+  streaming: true,
   ttsState: 'idle' as 'idle' | 'loading' | 'speaking' | 'paused',
   speechState: 'idle' as 'idle' | 'recording' | 'transcribing',
   stop: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock('../../lib/store', () => ({
           },
         },
       ],
-      streamState: { isStreaming: true, phase: 'Auto-routed: Notepad → Windows Operator · hermes3:8b...', elapsedMs: 3000 },
+      streamState: { isStreaming: mockVoice.streaming, phase: 'Auto-routed: Notepad → Windows Operator · hermes3:8b...', elapsedMs: 3000 },
     }),
 }));
 
@@ -82,13 +83,15 @@ describe('SystemPanel', () => {
     expect(html).toContain('Open preview for Windows Operator');
     expect(html).toContain('1 active');
     expect(html.indexOf('Device')).toBeLessThan(html.indexOf('Running Live'));
-    expect(html.indexOf('Running Live')).toBeLessThan(html.indexOf('Analog clock showing'));
+    expect(html.indexOf('Running Live')).toBeLessThan(html.indexOf('Digital clock showing'));
     expect(html).not.toContain('Output Tokens');
     expect(html).not.toContain('Throughput');
     expect(html).not.toContain('tok/s');
     expect(html).not.toContain('Latency');
     expect(html).toContain('18.4');
-    expect(html).toContain('Analog clock showing');
+    expect(html).not.toContain('Analog clock showing');
+    expect(html).toContain('Digital clock showing');
+    expect(html).not.toContain('overflow-y-auto');
     expect(html).not.toContain('Cost Comparison');
     expect(html).not.toContain('Leaderboard');
     expect(html).toContain('aria-label="Voice activity"');
@@ -97,6 +100,18 @@ describe('SystemPanel', () => {
     expect(html.indexOf('Voice activity')).toBeLessThan(html.indexOf('Session'));
     expect(formatSessionUptime(65_000)).toBe('01:05');
     expect(formatSessionUptime(3_665_000)).toBe('1:01:05');
+  });
+
+  it('restores the analog clock after work finishes', () => {
+    mockVoice.streaming = false;
+    try {
+      const html = renderToStaticMarkup(<MemoryRouter><SystemPanel /></MemoryRouter>);
+      expect(html).toContain('Analog clock showing');
+      expect(html).not.toContain('Running Live');
+      expect(html).toContain('data-busy="false"');
+    } finally {
+      mockVoice.streaming = true;
+    }
   });
 
   it('derives only running live agents and excludes idle or archived agents', () => {

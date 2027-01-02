@@ -164,7 +164,7 @@ interface Settings {
   timeZone: string;
 }
 
-function loadSettings(): Settings {
+export function loadSettings(): Settings {
   const defaults: Settings = {
     theme: 'dark',
     apiUrl: '',

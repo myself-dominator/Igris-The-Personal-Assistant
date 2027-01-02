@@ -21,6 +21,66 @@ Update `questions_and_answers.md` in the same task whenever you encounter an Igr
 
 ## Current operations and troubleshooting
 
+### What changed in the current desktop build?
+
+**Show open Igris sessions, refresh shared work and fit the system panel** · 1.27.33.14 · 2 January 2027
+
+The home screen has shortcuts for tasks, timers and notes. Use **Tasks** for open items, **Background** for jobs and **Sources** for account status. Choose **New chat** to return to that screen. Your saved chats stay in the sidebar.
+
+### How can I see where Igris is open?
+
+1. Select the screen and phone icon beside Refresh. The number includes this window.
+2. Look for **This window**. Each row shows the app type, system, opening time and last contact. Two tabs can show the same computer twice.
+3. Open a second window on the same backend. Give it a few seconds. Add a sample task in one window. Check the task list and chat history in the other. Complete the task and check the first window again.
+
+A visible desktop or development window checks in about every three seconds. A paired companion checks about every five seconds. A hidden window normally checks every 25 seconds. If a window closes without telling the service, its last entry expires after 15 seconds for a visible window or 90 seconds for a hidden one. An app put to sleep can disappear and reappear later. A service restart clears this temporary list. The list holds up to 64 recent windows per server process. It does not store your messages or show your network address.
+
+### Why is a window missing or showing different information?
+
+- Check that each window uses the same running backend and an updated copy of Igris. If **Session list unavailable** appears, check the backend address and local server key in Settings. Refresh after the service is ready. An older backend may still answer health checks but lack the session list.
+- For the desktop and local development preview, use the supported local address. A normal web browser opening the packaged frontend shows a desktop launch message. A paired phone uses the separate **Companion** page over private HTTPS. Pair it using a fresh code from the PC. The phone sees recent activity and open sessions. Private chats and approvals stay on the PC. Revoking paired devices stops their access.
+- The backend sends a change notice when it saves a chat. The app now listens for the correct event and checks for missed changes. When the backend reports a successful update, visible windows refresh shared lists. Returning to a hidden window gives it a chance to catch up. This does not repeat a command.
+- A saved chat, a completed reply and the assistant name can appear in another local window. Your unsent draft, selected chat and live audio stay in the window you are using. Saved browser settings follow tabs in the same browser profile at the same address. Separate backends do not exchange data. This build does not provide a cloud login or merge conflicting edits made while offline.
+
+### Why does the clock change and where are the other agents?
+
+The old panel grew taller as agents appeared. The new panel stays within the available height. It uses an analog clock when idle and a digital clock during work. Short windows can also use the digital clock when idle. If four agents are running, **1/4** means you are viewing the first. Select the arrow for the next one. Select the agent name to open Agents. The panel hides less important readings first when space is tight. Widen the app or use the panel button to reopen it.
+
+### What do the refresh buttons do?
+
+Use the top button to refresh the view, or press F5 or Ctrl+R in the desktop app. Your chat draft stays in place. The smaller button beside Sources checks only the selected activity list. The arrow turns once per tap. With reduced motion on, it makes a small turn and returns. This motion acknowledges the tap. Check the connection indicator and any error message to see whether the request worked.
+
+### How do I check the GitHub connection?
+
+The project uses [Test](https://github.com/myself-dominator/Igris-The-Personal-Assistant/tree/Test) for changes and Master for the stable branch. In the project folder, run the following checks before changing local history.
+
+```powershell
+git status --short --branch
+git remote -v
+git ls-remote --heads igris Test Master
+```
+
+The current checkout still used the earlier repository address. This workspace could read Git history but could not write the Git configuration or index. Direct Git HTTPS also failed. The GitHub connection could read the current Test branch. Its Q&A contained two sections missing locally. We restored those records before adding this update.
+
+When the checkout is writable and GitHub is reachable, the correct address and comparison commands are below. Fetching updates the remote references. It leaves your working files alone.
+
+```powershell
+git remote set-url igris https://github.com/myself-dominator/Igris-The-Personal-Assistant.git
+git fetch igris Test
+git log --oneline --left-right Test...igris/Test
+git diff --stat igris/Test
+```
+
+Review local changes before merging. Keep both histories if they differ. A successful GitHub upload does not repair local Git settings. See [issue #52](https://github.com/myself-dominator/Igris-The-Personal-Assistant/issues/52).
+
+### What was checked for 1.27.33.14?
+
+- TypeScript and the production web build passed. All 238 frontend tests, 51 Windows desktop tests and 73 Rust security tests passed. The native Windows development build started with a temporary profile and its window responded. The test process was then closed.
+- All 294 focused Python tests passed. They covered session privacy, timeouts, phone pairing and revocation, shared history, approval rules, tasks, notification tracking, speech routes and selected connectors. Windows blocked the local socket pair used by the normal Python test loop. The temporary test runner used polling for wake-ups. The shipped code keeps the standard loop.
+- In an isolated development preview, two windows listed each other. Adding a sample task in one updated chat history and the task list in the other. A draft survived refresh. With four sample agents the selector moved to the next agent. The panel fit at 1366 × 768, 1280 × 720, 740 × 400 and 390 × 780. Both refresh controls showed the smaller rotation with reduced motion enabled.
+- The wider Python run had 9,815 passes, 163 failures, 161 errors, 279 skips and 37 excluded tests. The isolated runner lacked some packages. In particular, 152 errors reported a missing respx_mock test fixture. With the installed Rust extension added to the test path, a separate memory run had 252 passes and 14 skips. One PDF test still needed pypdf. Other failures include Windows permissions, external programs and assertions in command, agent and connector tests. These counts cover different runs and overlap. Do not add them or treat this as a clean release.
+- Still open are installed-app sign-in, live microphone and tray shortcut use, speaker playback and interruption, real provider accounts and incoming alerts, an actual paired phone, Linux desktop operation and a signed upgrade. The tests used sample data. No real mail was sent or moved to Trash. No installer was published.
+
 ### Can I start a timer while Igris prepares a report?
 
 **Keep timers responsive during briefings and redact tool diagnostics** · 1.27.33.13 · 2 January 2027
@@ -611,8 +671,8 @@ In the follow-up live verification on `Test` (`369893f8`), `/health`, `/companio
 
 | Check | Evidence so far | What would close it |
 | --- | --- | --- |
-| Windows sign-in and the earlier CPU spike | New task started manually and the follow-up verified its `-OpenBrowser` action | At the next normal sign-in, observe the task, browser launch, service health, and CPU use |
-| Browser profile and restored data | Live state path and sample of migrated connector status checked | At the existing URL and in the regular browser profile, review expected saved chats, settings, and preferences |
+| Windows sign-in and CPU use | The current desktop app can start its own service. Earlier tests used a browser launcher. | At the next normal sign-in, check that only the chosen launcher runs. Check the tray, service health and CPU use. |
+| Restored data and shared windows | Two test windows shared a chat and a task. | Check the installed desktop profile for the expected chats and connections. Compare a paired phone with the same backend. |
 | Microphone, background shortcut, speech, and idle prompt | Endpoints, shortcut registration, test WAV and audio probe checked separately | Test a quiet utterance, an unfocused shortcut, audible speech, Stop/Resume, and an eligible idle prompt |
 | Toast and actual timed reminders | Persistence, repeat rules, and schedule configuration checked in code or with sample data | Use one synthetic reminder to verify delivery after deleting its origin chat and restarting. Observe the toast and the one-time repeat |
 | 1 PM and 9 PM IST delivery, sign-in speech, and real email rendering | Both configured slots observed. Earlier email tests used sample data | Observe the two scheduled windows and the next normal sign-in. Check delivery channels actually enabled for the account |
@@ -620,7 +680,7 @@ In the follow-up live verification on `Test` (`369893f8`), `/health`, `/companio
 | Native Windows app and multi-step automation | Existing ChatGPT window, Calculator, and scripted cases exercised | Verify a cold installed-app launch and a benign multi-step run through the live service. Any account action requires separate authorization and verification |
 | Google Drive content limitations | Source inventory and sample retrieval worked | A format-specific check distinguishes exported text from filename-only entries. Live listings already handle paging and partial coverage |
 | Recovery after real failure | Five synthetic recovery checks passed | In a maintenance window, stop an owned Igris service, then verify its recovery and the logs |
-| Packaged Windows release and signed updates | Tauri frontend and native extension built. Cargo download blocked the installer | Build and install the package, exercise tray and deep links, verify saved-key migration with a test credential, and test a signed update |
+| Windows release and signed updates | The 1.27.33.14 development executable opened and responded. | Check the packaged release, tray, deep links, test credential migration and signed update on the installed app. |
 | Final retirement of legacy items | Old task disabled and rollback files retained | Review the remaining live checks and the rollback copy before deciding whether to remove it |
 
 ## Source records

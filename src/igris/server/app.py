@@ -24,6 +24,8 @@ from igris.server.comparison import comparison_router
 from igris.server.connectors_router import create_connectors_router
 from igris.server.dashboard import dashboard_router
 from igris.server.digest_routes import create_digest_router
+from igris.server.open_sessions import SharedChanges
+from igris.server.open_sessions import router as sessions_router
 from igris.server.research_router import router as research_router
 from igris.server.routes import router
 from igris.server.tasks_routes import create_tasks_router
@@ -505,6 +507,8 @@ def create_app(
     app.include_router(create_tasks_router())
     app.include_router(companion_router)
     app.include_router(chat_history_router)
+    app.include_router(sessions_router)
+    app.add_middleware(SharedChanges)
     app.include_router(upload_router)
     app.include_router(research_router)
     app.include_router(analytics_router)
